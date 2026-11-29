@@ -13,10 +13,10 @@ import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.j
 import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
 import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
-import { clearHwPhotos, hwPhotosHtml } from './hwphoto.js';
+import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.30.0';
+const ADMIN_VERSION = '2.31.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -296,9 +296,9 @@ const BK_COLS = ['leads', 'calls', 'config', 'students', 'sinfo', 'members', 'us
 const kDev = ua => { ua = ua || ''; const m = /;\s*([^;)]+?)\s+Build\//.exec(ua) || /\(([^;)]+);/.exec(ua); return (m ? m[1] : '기기') + (/Android/.test(ua) ? ' · 안드로이드' : /iPad|iPhone/.test(ua) ? ' · iOS' : /Windows/.test(ua) ? ' · 윈도우' : ''); };
 function kioskCard() {
   if (!isOwnerMe()) return ''; const on = (D.cfg && D.cfg.kiosks) || []; const ks = D.kiosk || [];
-  const live = ks.filter(k => on.includes(k.id)), wait = ks.filter(k => !on.includes(k.id) && Date.now() - (k.ts || 0) < 7 * 864e5);
+  const live = ks.filter(k => on.includes(k.id)), wait = on.length ? [] : ks.filter(k => !on.includes(k.id) && Date.now() - (k.ts || 0) < 7 * 864e5);
   return '<section class="card"><h2>출결 태블릿 <span class="sub">입구 태블릿에서 등원·하원 누르고 휴대폰 뒤 4자리 입력</span></h2>' +
-    '<p class="sub" style="margin:0 0 10px">태블릿 크롬에서 <b>themilchak-math.github.io/kiosk.html</b> 을 열면 6자리 번호가 나와요. 그 번호가 아래에 보이면 <b>연결</b>을 누르세요. 태블릿 전용 계정은 출결 기록과 학생 이름·수업 일정만 볼 수 있어요.</p>' +
+    '<p class="sub" style="margin:0 0 10px">' + (on.length ? '출결 태블릿은 <b>1대만</b> 연결돼요. 다른 기기로 바꾸려면 아래에서 <b>연결 해제</b>를 먼저 누르세요.' : '태블릿 크롬에서 <b>themilchak-math.github.io/kiosk.html</b> 을 열면 6자리 번호가 나와요. 그 번호가 아래에 보이면 <b>연결</b>을 누르세요. 출결 태블릿은 1대만 연결돼요.') + ' 태블릿 전용 계정은 출결 기록과 학생 이름·수업 일정만 볼 수 있어요.</p>' +
     (wait.length ? wait.map(k => '<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border:1.5px solid var(--pri);border-radius:10px;margin-bottom:6px"><b style="font-size:20px;letter-spacing:3px">' + esc(k.code) + '</b><span class="sub" style="flex:1">' + esc(kDev(k.ua)) + ' · ' + esc(new Date(k.ts).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) + ' 요청</span><button class="btn sm" data-a="kOk" data-id="' + esc(k.id) + '">연결</button><button class="btn xs ghost" data-a="kDel" data-id="' + esc(k.id) + '">지우기</button></div>').join('') : '') +
     (live.length ? live.map(k => '<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px">' + chip('연결됨', 'ok') + '<span style="flex:1">' + esc(kDev(k.ua)) + '</span><button class="btn xs ghost" data-a="kOff" data-id="' + esc(k.id) + '">' + (V.kOff === k.id ? '한 번 더 누르면 해제' : '연결 해제') + '</button></div>').join('') : (wait.length ? '' : '<p class="sub" style="margin:0">연결된 태블릿이 없어요</p>')) +
     '</section>';
@@ -484,14 +484,17 @@ function recentLogs() {
 
 function hwTable(list) {
   if (!list.length) return '<p class="empty">숙제가 없어요</p>';
-  return '<table><thead><tr><th>학생</th><th>숙제</th><th>범위</th><th>마감</th><th>상태</th><th>학생 메모 · 제출 사진</th><th></th></tr></thead><tbody>' + list.map(h => { const s = stu(h.sid); return '<tr><td><b>' + esc(s ? s.name : '?') + '</b></td><td>' + esc(h.title) + '</td><td>' + esc(h.range) + '</td><td>' + fmtD(h.due) + '</td><td>' + hwChip(h) + (h.redoN ? ' <span class="sub">' + (h.redoN + 1) + '번째</span>' : '') + '</td><td>' + esc(h.note || '') + (h.redo && h.st === 'todo' ? '<div class="sub" style="color:var(--bad)">↩ ' + esc(h.redo.c || '다시 제출 요청') + '</div>' : '') + (h.st === 'done' ? hwPhotosHtml(h, esc) : '') +
+  return '<table><thead><tr><th>학생</th><th>숙제</th><th>범위</th><th>마감</th><th>상태</th><th>학생 메모 · 제출 사진</th><th></th></tr></thead><tbody>' + list.map(h => { const s = stu(h.sid); return '<tr><td><b>' + esc(s ? s.name : '?') + '</b></td><td>' + esc(h.title) + '</td><td>' + esc(h.range) + '</td><td>' + fmtD(h.due) + '</td><td>' + hwChip(h) + (h.redoN ? ' <span class="sub">' + (h.redoN + 1) + '번째</span>' : '') + '</td><td>' + esc(h.note || '') + (h.redo && h.st === 'todo' ? '<div class="sub" style="color:var(--bad)">↩ ' + esc(h.redo.c || '다시 제출 요청') + '</div>' : '') + (h.st === 'done' ? hwPhotosHtml(h, esc) : '') + resHtml(h, esc) +
+    (V.hwChk === h.id ? '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center">' + HW_GRADES.map(([k, l, e]) => '<button class="btn xs' + ((V.hwG || 'good') === k ? '' : ' ghost') + '" data-a="hwG" data-v="' + k + '">' + e + ' ' + l + '</button>').join('') + '<input id="hwW" type="number" min="0" max="99" placeholder="틀린 수" style="width:80px"><input id="hwC" placeholder="한 줄 코멘트 (선택)" style="flex:1;min-width:160px"><button class="btn xs" data-a="hwCheck" data-id="' + h.id + '">확인 완료</button><button class="btn xs ghost" data-a="hwChkX">취소</button></div>' : '') +
     (V.hwRedo === h.id ? '<div style="display:flex;gap:6px;margin-top:6px"><input id="hwRc" placeholder="학생에게 남길 말 (예: 3, 7번 풀이 과정 써서)" style="flex:1"><button class="btn xs" data-a="hwRedoGo" data-id="' + h.id + '">요청</button><button class="btn xs ghost" data-a="hwRedoX">취소</button></div>' : '') +
-    '</td><td class="r">' + (h.st === 'done' ? '<button class="btn xs" data-a="hwCheck" data-id="' + h.id + '">확인</button> <button class="btn xs ghost" data-a="hwRedo" data-id="' + h.id + '">다시 제출</button> ' : '') + '<button class="btn xs ghost" data-a="hwDel" data-id="' + h.id + '">삭제</button></td></tr>'; }).join('') + '</tbody></table>';
+    '</td><td class="r">' + (h.st === 'done' ? '<button class="btn xs" data-a="hwChk" data-id="' + h.id + '">확인</button> <button class="btn xs ghost" data-a="hwRedo" data-id="' + h.id + '">다시 제출</button> ' : '') + '<button class="btn xs ghost" data-a="hwDel" data-id="' + h.id + '">삭제</button></td></tr>'; }).join('') + '</tbody></table>';
 }
 function pHw() {
   const f = V.hwF; const list = D.hw.filter(h => f === 'all' || h.sid === f).sort((a, b) => (a.st === 'checked') - (b.st === 'checked') || (a.due > b.due ? 1 : -1));
   return '<h1>숙제</h1><section class="card"><h2>숙제 내기</h2><form id="hwF" class="form"><div class="ck">' + active().map(s => '<label><input type="checkbox" name="hwS" value="' + s.id + '"> ' + esc(s.name) + '</label>').join('') + '</div><div class="row3"><input id="hwT" placeholder="숙제 제목 (예: 쎈 B단계 유형 3)"><input id="hwR" placeholder="범위 (예: p.40~45 짝수)"><input type="date" id="hwD" value="' + off(2) + '"><button class="btn" type="submit">숙제 내기</button></div></form></section>' +
-    '<section class="card"><div class="bar"><b>숙제 목록</b><select id="hwFilter">' + opt('all', f, '전체 학생') + active().map(s => opt(s.id, f, s.name)).join('') + '</select></div>' + hwTable(list) + '</section>';
+    '<section class="card"><div class="bar"><b>숙제 목록</b><select id="hwFilter">' + opt('all', f, '전체 학생') + active().map(s => opt(s.id, f, s.name)).join('') + '</select>' + (isOwnerMe() ? '<label class="sw" style="margin-left:auto"><input type="checkbox" id="hwLateN"' + (D.cfg && D.cfg.hwLate === false ? '' : ' checked') + '> 기한 지나면 학부모님께 알림</label>' : '') + '</div>' + hwTable(list) +
+    '<p class="sub" style="margin:10px 0 0">📚 기한 전날 저녁 8시 반에 학생에게 "내일까지 숙제" 알림이 가요.' + (D.cfg && D.cfg.hwLate === false ? '' : ' 기한이 지나도 안 내면 다음 날 저녁 학부모님께도 한 번 알려요.') + '</p></section>' +
+    (() => { const ym = V.hwStM || TODAY.slice(0, 7); const [y, m] = ym.split('-').map(Number); return '<section class="card"><div class="bar"><b>숙제 성실도</b><button class="btn xs ghost" data-a="hwStM" data-v="-1">‹</button><b class="mon">' + y + '년 ' + m + '월</b><button class="btn xs ghost" data-a="hwStM" data-v="1">›</button><span class="sub">마감일 기준 · 기한 내 제출은 사진 제출 기능 이후 숙제만 계산돼요</span></div>' + hwStatsHtml(hwStats(D.hw, D.students, ym), esc) + '</section>'; })();
 }
 
 /* ---------- 학교별 시험기간 ---------- */
@@ -1068,7 +1071,7 @@ function render() {
   if (V.toast) html += '<div class="toast">' + esc(V.toast) + '</div>';
   const same = app.dataset.p === V.page + V.screen;
   app.innerHTML = html; app.dataset.p = V.page + V.screen;
-  Object.entries(keep).forEach(([id, k]) => { const el = document.getElementById(id); if (!el || el.disabled || id.startsWith('fn_') || id === 'dashD' || id === 'exSel') return; if ('c' in k) { if (id !== 'autoN') el.checked = k.c; } else { el.value = k.v; if (el.tagName === 'SELECT' && el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0; } });
+  Object.entries(keep).forEach(([id, k]) => { const el = document.getElementById(id); if (!el || el.disabled || id.startsWith('fn_') || id === 'dashD' || id === 'exSel') return; if ('c' in k) { if (id !== 'autoN' && id !== 'hwLateN') el.checked = k.c; } else { el.value = k.v; if (el.tagName === 'SELECT' && el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0; } });
   app.querySelectorAll('input[name=hwS],input[name=schCk]').forEach(el => { if (el.value in hw) el.checked = hw[el.value]; });
   { const lf = document.getElementById('leadF'); if (lf && V.modal === 'lead' && !V.editId) window.__leadV(lf); }
   if (focusId) { const el = document.getElementById(focusId); if (el) el.focus(); }
@@ -1101,6 +1104,8 @@ async function syncP4() {
   if (!isOwnerMe() || !D.students.length || !D.membersLoaded) return;
   for (const st of D.students) { if (st.left) continue; const want = p4Of(st.id); if (JSON.stringify(want) !== JSON.stringify(st.p4 || [])) await updateDoc(doc(db, 'students', st.id), { p4: want }).catch(e => console.warn('p4', e)); }
 }
+// 숙제 기한 알림 목록 맞추기 + 하루 한 번 주인 없는 숙제 사진 정리
+let hwT = null; const hwSoon = () => { clearTimeout(hwT); hwT = setTimeout(() => { if (!D.hwLoaded || !D.students.length) return; syncHwReminders(auth, D.hw, D.students, !(D.cfg && D.cfg.hwLate === false)).catch(() => { }); cleanHwOrphans(auth, D.hw).catch(() => { }); }, 4000); };
 const L = (q, fn) => unsubs.push(onSnapshot(q, fn, e => console.warn('구독 오류', e.code)));
 function subscribe() {
   L(doc(db, 'config', 'main'), d => { D.cfg = d.exists() ? d.data() : null; sr(); });
@@ -1109,7 +1114,7 @@ function subscribe() {
   L(collection(db, 'students'), s => { D.students = docs(s).sort((a, b) => a.name.localeCompare(b.name, 'ko')); p4Soon(); if (isOwnerMe()) { const nl = D.students.filter(x => x.left && !x.leftAt); if (nl.length) { const b = writeBatch(db); nl.forEach(x => b.update(doc(db, 'students', x.id), { leftAt: TODAY })); b.commit().catch(e => console.warn(e)); } } sr(); });
   L(query(collection(db, 'att'), where('date', '>=', off(-400))), s => { D.att = {}; docs(s).forEach(x => { (D.att[x.date] || (D.att[x.date] = {}))[x.sid] = x; }); D.attLoaded = true; sr(); });
   L(query(collection(db, 'msgs'), where('ts', '>=', now() - 150 * 864e5)), s => { D.threads = {}; docs(s).forEach(m => (D.threads[m.th] || (D.threads[m.th] = [])).push(m)); Object.values(D.threads).forEach(t => t.sort((a, b) => (a.ts || 0) - (b.ts || 0))); if (V.chat && V.page === 'msg') markRead(V.chat); sr(); });
-  L(collection(db, 'hw'), s => { D.hw = docs(s); sr(); });
+  L(collection(db, 'hw'), s => { D.hw = docs(s); D.hwLoaded = true; sr(); hwSoon(); });
   L(collection(db, 'logs'), s => { D.logs = docs(s); sr(); });
   L(collection(db, 'notices'), s => { D.notices = docs(s); sr(); });
   L(query(collection(db, 'reqs'), where('st', '==', 'pending')), s => { D.req = docs(s); sr(); });
@@ -1330,7 +1335,7 @@ app.addEventListener('click', async e => {
       V.page = 'students'; V.modal = 'invite'; V.inviteSids = [r.sid]; V.invQR = null; render(); return toast(l.name + ' 등록 완료' + (r.auto ? ' · 형제 부모님 계정에 자동 연결' : '') + ' · 설치 안내 문자를 보내 주세요');
     }
     if (a === 'goPurge') { V.page = 'students'; V.stuV = 'list'; V.openLeft = true; return render(); }
-    if (a === 'kOk') { await setDoc(doc(db, 'config', 'main'), { kiosks: arrayUnion(id) }, { merge: true }); return toast('출결 태블릿을 연결했어요'); }
+    if (a === 'kOk') { if (((D.cfg && D.cfg.kiosks) || []).length) return toast('출결 태블릿은 1대만 연결돼요. 지금 태블릿을 먼저 해제해 주세요'); await setDoc(doc(db, 'config', 'main'), { kiosks: [id] }, { merge: true }); for (const k of (D.kiosk || [])) if (k.id !== id) deleteDoc(doc(db, 'kiosk', k.id)).catch(() => { }); return toast('출결 태블릿을 연결했어요'); }
     if (a === 'kDel') { await deleteDoc(doc(db, 'kiosk', id)); return toast('연결 요청을 지웠어요'); }
     if (a === 'kOff') { if (V.kOff !== id) { V.kOff = id; render(); return setTimeout(() => { if (V.kOff === id) { V.kOff = null; render(); } }, 4000); } V.kOff = null; await setDoc(doc(db, 'config', 'main'), { kiosks: arrayRemove(id) }, { merge: true }); await deleteDoc(doc(db, 'kiosk', id)).catch(() => { }); return toast('태블릿 연결을 해제했어요'); }
     if (a === 'bkDl') { try { await backupDownload(); return toast('백업 파일을 내려받았어요'); } catch (e) { return toast('받지 못했어요: ' + (e.code || e.message)); } }
@@ -1382,8 +1387,18 @@ app.addEventListener('click', async e => {
     }
     if (a === 'togSh') { const x = D.logs.find(l => l.id === id); await updateDoc(doc(db, 'logs', id), { sh: !x.sh }); return; }
     if (a === 'delLog') { await deleteDoc(doc(db, 'logs', id)); return toast('기록을 삭제했어요'); }
-    if (a === 'hwCheck') { const h = D.hw.find(x => x.id === id); const n = h ? (h.photos || []).length : 0; await updateDoc(doc(db, 'hw', id), { st: 'checked', photos: [], chkAt: now() }); if (n) clearHwPhotos(auth, id); return toast('숙제 확인 완료' + (n ? ' · 사진 ' + n + '장 삭제' : '')); }
-    if (a === 'hwRedo') { V.hwRedo = id; render(); const i = document.getElementById('hwRc'); if (i) i.focus(); return; }
+    if (a === 'hwChk') { V.hwChk = id; V.hwG = 'good'; V.hwRedo = null; return render(); }
+    if (a === 'hwChkX') { V.hwChk = null; return render(); }
+    if (a === 'hwG') { V.hwG = v; const w = (document.getElementById('hwW') || {}).value, c = (document.getElementById('hwC') || {}).value; render(); if (w != null && document.getElementById('hwW')) document.getElementById('hwW').value = w; if (c != null && document.getElementById('hwC')) document.getElementById('hwC').value = c; return; }
+    if (a === 'hwCheck') {
+      const h = D.hw.find(x => x.id === id); if (!h) return; const n = (h.photos || []).length;
+      const wv = ((document.getElementById('hwW') || {}).value || '').trim(); const res = { g: V.hwG || 'good', w: wv === '' ? null : Math.max(0, Math.min(99, +wv | 0)), c: ((document.getElementById('hwC') || {}).value || '').trim().slice(0, 200) };
+      await updateDoc(doc(db, 'hw', id), { st: 'checked', photos: [], chkAt: now(), res }); if (n) clearHwPhotos(auth, id);
+      const t = '[숙제 확인] ' + h.title + ' · ' + resText(res); msg(h.sid + '|student', h.sid, 's', t).catch(() => { }); push([h.sid + '|student'], t, { title: TNAME() + ' 숙제', tag: 'hw' + id });
+      V.hwChk = null; return toast('숙제 확인 완료' + (n ? ' · 사진 ' + n + '장 삭제' : ''));
+    }
+    if (a === 'hwStM') { const [y, m] = (V.hwStM || TODAY.slice(0, 7)).split('-').map(Number); const d = new Date(y, m - 1 + (+v), 1); V.hwStM = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); return render(); }
+    if (a === 'hwRedo') { V.hwChk = null; V.hwRedo = id; render(); const i = document.getElementById('hwRc'); if (i) i.focus(); return; }
     if (a === 'hwRedoX') { V.hwRedo = null; return render(); }
     if (a === 'hwRedoGo') {
       const h = D.hw.find(x => x.id === id); if (!h) return; const c = ((document.getElementById('hwRc') || {}).value || '').trim();
@@ -1421,6 +1436,7 @@ app.addEventListener('change', async e => {
   if (e.target.id === 'schAllCk') { document.querySelectorAll('input[name=schCk]').forEach(x => x.checked = e.target.checked); return; }
   const t = e.target;
   try {
+    if (t.id === 'hwLateN') { await updateDoc(doc(db, 'config', 'main'), { hwLate: t.checked }); hwSoon(); return toast(t.checked ? '기한 지난 숙제 학부모 알림 켬' : '기한 지난 숙제 학부모 알림 끔'); }
     if (t.id === 'autoN') { await updateDoc(doc(db, 'config', 'main'), { autoNotify: t.checked }); return toast(t.checked ? '자동 알림 켬' : '자동 알림 끔'); }
     if (t.id === 'hwFilter') { V.hwF = t.value; return render(); }
     if (t.classList.contains('lw')) {

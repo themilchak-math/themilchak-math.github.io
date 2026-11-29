@@ -6,6 +6,9 @@
 // - POST /file-del { keys }  : 첨부 삭제 (원장·부원장만)
 // - POST /hw-photo?hw=<id>   : 숙제 사진 제출 (그 숙제의 학생 본인만, 장당 8MB·숙제당 10장)
 // - POST /hw-clear { hw }    : 숙제 사진 모두 삭제 (원장·부원장만 — 확인·다시 제출 때)
+// - GET  /hw-orphans          : 숙제 사진 폴더 목록 (원장·부원장 — 주인 없는 사진 정리용)
+// - POST /hwr-sync { items, late } : 아직 안 낸 숙제 목록 동기화 (원장·부원장 기기) → 기한 전날 학생 알림, 기한 지나면 학부모 알림
+// - POST /hwr-del { id }      : 학생이 제출하면 그 숙제 알림 빼기 (그 숙제를 읽을 수 있는 사람)
 // - GET  /usage              : 저장소 사용량 (원장·부원장만)
 // - POST /remind { id, uid, at(ms), subs, title, body, url, tag } : 예약 알림 (원장·부원장만) — 상담 10분 전 알림
 // - POST /remind-del { id }  : 예약 취소 (원장·부원장, 또는 그 상담을 요청한 학부모)
@@ -152,10 +155,36 @@ async function mealNudge(env) {
   await sendAll(env, subs, { title: '🍚 오늘 저녁 식대 확인', body: '저녁을 안 먹은 사람만 빼고 [저장]을 눌러 주세요 · 나머지는 식사로 체크돼요', url: './?meal=1', tag: 'meal' });
   return 1;
 }
+// 숙제 기한 알림: 매일 저녁 8시 반(한국 시간)에 한 번
+const kstDay = (t, add) => new Date(t + 9 * 3600e3 + (add || 0) * 864e5).toISOString().slice(0, 10);
+const md = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
+async function hwNudge(env) {
+  const now = Date.now(); const k = new Date(now + 9 * 3600e3); if (k.getUTCHours() !== 20 || k.getUTCMinutes() < 30 || k.getUTCMinutes() > 40) return 0;
+  const today = kstDay(now), tmr = kstDay(now, 1); if (await env.KV.get('hwr:' + today)) return 0;
+  await env.KV.put('hwr:' + today, '1', { expirationTtl: 172800 });
+  const st = (await env.KV.get('hwr', 'json')) || { items: [], subs: {} }; const sent = (await env.KV.get('hwrsent', 'json')) || {};
+  const by = {}; let n = 0;
+  for (const it of st.items || []) {
+    if (it.due === tmr && !sent[it.id + '|t']) { (by[it.sid] = by[it.sid] || { t: [], l: [] }).t.push(it); sent[it.id + '|t'] = today; }
+    if (st.late && it.due < today && !sent[it.id + '|l']) { (by[it.sid] = by[it.sid] || { t: [], l: [] }).l.push(it); sent[it.id + '|l'] = today; }
+  }
+  for (const [sid, g] of Object.entries(by)) {
+    const sub = (st.subs || {})[sid] || {}; const nm = (g.t[0] || g.l[0]).name || '';
+    if (g.t.length) { n += await sendAll(env, sub.s || [], { title: '📚 내일까지 숙제 ' + g.t.length + '개', body: g.t.map(x => x.title).join(', ') + ' · 다 했으면 사진으로 제출해 주세요', url: './?tab=hw', tag: 'hwdue' }).then(() => 1, () => 0); }
+    if (g.l.length) {
+      const body = nm + ' 학생이 기한까지 제출하지 않은 숙제가 있어요: ' + g.l.map(x => x.title + '(' + md(x.due) + ')').join(', ');
+      await sendAll(env, sub.p || [], { title: '[숙제 알림]', body, url: './', tag: 'hwlate' }).catch(() => { });
+      await sendAll(env, sub.s || [], { title: '⏰ 기한 지난 숙제 ' + g.l.length + '개', body: g.l.map(x => x.title).join(', ') + ' · 얼른 제출해 주세요', url: './?tab=hw', tag: 'hwlate' }).catch(() => { }); n++;
+    }
+  }
+  // 오래된 표시 정리 (30일)
+  const cut = kstDay(now, -30); for (const [key, d] of Object.entries(sent)) if (d < cut) delete sent[key];
+  await env.KV.put('hwrsent', JSON.stringify(sent)); return n;
+}
 async function isTeacherReq(req) { try { await requireTeacher(req); return true; } catch (e) { return false; } }
 
 export default {
-  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.all([runReminders(env), runMsgReminders(env), mealNudge(env)])); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.all([runReminders(env), runMsgReminders(env), mealNudge(env), hwNudge(env)])); },
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors(req) });
@@ -268,6 +297,28 @@ export default {
         await requireTeacher(req); const { hw } = await req.json(); const hid = String(hw || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40); if (!hid) return json(req, { deleted: 0 });
         const l = await env.FILES.list({ prefix: 'h/' + hid + '/', limit: 100 }); const ks = l.objects.map(o => o.key); if (ks.length) await env.FILES.delete(ks);
         return json(req, { deleted: ks.length });
+      }
+      if (url.pathname === '/hw-orphans' && req.method === 'GET') {
+        await requireTeacher(req); const by = {}; let cur = null;
+        do { const l = await env.FILES.list({ prefix: 'h/', cursor: cur, limit: 1000, include: ['httpMetadata'] }); l.objects.forEach(o => { const h = o.key.split('/')[1]; const b = by[h] || (by[h] = { hw: h, n: 0, last: 0, size: 0 }); b.n++; b.size += o.size; b.last = Math.max(b.last, +new Date(o.uploaded)); }); cur = l.truncated ? l.cursor : null; } while (cur);
+        return json(req, { list: Object.values(by) });
+      }
+      if (url.pathname === '/hwr-sync' && req.method === 'POST') {
+        const tok = (req.headers.get('Authorization') || '').replace(/^Bearer /, ''); await requireTeacher(req);
+        const { items, late } = await req.json(); const its = (Array.isArray(items) ? items : []).slice(0, 300).filter(x => x && /^[A-Za-z0-9_-]{4,40}$/.test(String(x.id)) && /^\d{4}-\d{2}-\d{2}$/.test(String(x.due)))
+          .map(x => ({ id: String(x.id), sid: String(x.sid || '').slice(0, 40), title: String(x.title || '').slice(0, 60), name: String(x.name || '').slice(0, 20), due: String(x.due) }));
+        const subs = {}; for (const sid of [...new Set(its.map(x => x.sid))].slice(0, 60)) {
+          const a = await fsDoc('push/' + encodeURIComponent(sid + '|student'), tok); const b = await fsDoc('push/' + encodeURIComponent(sid + '|parent'), tok);
+          subs[sid] = { s: ((a && a.subs) || []).filter(x => x && x.endpoint).slice(0, 10), p: ((b && b.subs) || []).filter(x => x && x.endpoint).slice(0, 10) };
+        }
+        await env.KV.put('hwr', JSON.stringify({ items: its, subs, late: late !== false, at: Date.now() })); return json(req, { ok: true, n: its.length });
+      }
+      if (url.pathname === '/hwr-del' && req.method === 'POST') {
+        const tok = (req.headers.get('Authorization') || '').replace(/^Bearer /, ''); await verifyIdToken(tok);
+        const { id } = await req.json(); const hid = String(id || ''); if (!/^[A-Za-z0-9_-]{4,40}$/.test(hid)) return json(req, { ok: true });
+        const hw = await fsDoc('hw/' + hid, tok); if (!hw) return json(req, { error: 'no' }, 403);
+        const st = (await env.KV.get('hwr', 'json')); if (st && st.items) { st.items = st.items.filter(x => x.id !== hid); await env.KV.put('hwr', JSON.stringify(st)); }
+        return json(req, { ok: true });
       }
       if ((url.pathname.startsWith('/file/b/') || url.pathname.startsWith('/file/h/')) && req.method === 'GET') {
         await verifyIdToken(url.searchParams.get('a') || '');

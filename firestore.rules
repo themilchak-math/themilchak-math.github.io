@@ -250,7 +250,9 @@ service cloud.firestore {
     }
     match /kiosk/{uid} {
       // 출결 태블릿 연결 요청: 태블릿이 자기 계정으로 연결 코드를 올리고, 원장님이 관리자에서 승인
-      allow create: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['code', 'ts', 'ua'])
+      // 태블릿은 1대만: 이미 연결된 태블릿이 있으면 새 연결 요청을 만들 수 없어요
+      allow create: if signedIn() && request.auth.uid == uid && get(cfgPath()).data.get('kiosks', []).size() == 0
+        && request.resource.data.keys().hasOnly(['code', 'ts', 'ua'])
         && request.resource.data.code is string && request.resource.data.code.size() == 6 && request.resource.data.ua is string && request.resource.data.ua.size() < 300;
       allow read: if isOwner() || (signedIn() && request.auth.uid == uid);
       allow update, delete: if isOwner();

@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(학생 관리 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.3.2';
+export const KIOSK_VERSION = '1.4.0';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -51,7 +51,7 @@ onAuthStateChanged(auth, async u => {
   unsub.forEach(f => f()); unsub = [];
   if (!u) { try { await makeAccount(); } catch (e) { render('연결 계정을 만들지 못했어요: ' + (e.code || e.message)); } return; }
   // 설정(연결 승인 여부)은 로그인한 계정이면 누구나 읽을 수 있어요
-  unsub.push(onSnapshot(doc(db, 'config', 'main'), d => { const was = paired(); D.cfg = d.exists() ? d.data() : {}; if (paired() && !was) { subscribe(); setTimeout(flushQueue, 5000); } if (!paired()) { unsubData(); ensureReq(u).then(render).catch(e => render('연결 요청 실패: ' + (e.code || e.message))); } render(); }, e => render('설정을 읽지 못했어요: ' + (e.code || e.message))));
+  unsub.push(onSnapshot(doc(db, 'config', 'main'), d => { const was = paired(); D.cfg = d.exists() ? d.data() : {}; if (paired() && !was) { subscribe(); setTimeout(flushQueue, 5000); } if (!paired()) { unsubData(); if ((D.cfg.kiosks || []).length) { D.kreq = null; D.blocked = true; render(); } else { D.blocked = false; ensureReq(u).then(render).catch(e => { if (e && e.code === 'permission-denied') { D.blocked = true; render(); } else render('연결 요청 실패: ' + (e.code || e.message)); }); } } render(); }, e => render('설정을 읽지 못했어요: ' + (e.code || e.message))));
 });
 
 let dataUnsub = [];
@@ -87,6 +87,10 @@ function render(errMsg) {
   if (!errMsg && V.ov && V.ov.t === 'pin' && V.ov === V.lastOv && document.querySelector('.box.pin')) { V.dirty = true; return; } // 입력 중엔 뒤 화면을 다시 그리지 않음
   V.dirty = false; queueMicrotask(() => { V.lastOv = V.ov; });
   if (!auth.currentUser || !D.cfg) { el.innerHTML = '<div class="pair"><div class="box"><p>' + esc(errMsg || '연결 중…') + '</p></div></div>'; return; }
+  if (!paired() && D.blocked) {
+    el.innerHTML = '<div class="pair"><div class="box"><div style="font-size:52px">🔒</div><p><b>이미 다른 출결 태블릿이 연결돼 있어요</b></p><p>출결 태블릿은 1대만 쓸 수 있어요.<br>이 기기로 바꾸려면 원장님이 관리자에서<br>지금 태블릿의 <b>연결 해제</b>를 먼저 눌러 주세요.</p><small>해제되면 이 화면에 연결 번호가 나와요 · v' + KIOSK_VERSION + '</small></div></div>';
+    return;
+  }
   if (!paired()) {
     el.innerHTML = '<div class="pair"><div class="box"><div style="font-size:52px">📲</div><p><b>출결 태블릿 연결이 필요해요</b></p>' +
       '<div class="code">' + esc((D.kreq && D.kreq.code) || '······') + '</div>' +
@@ -154,22 +158,24 @@ function notify(s, t, teacherText) {
   msgP(s.id, t).catch(e => console.warn('msg', e));
 }
 // 저장: 인터넷이 있으면 서버 확인까지 기다리고(6초 넘으면 저장 대기로 보고), 없으면 태블릿에 저장만 하고 넘어가요
-async function commit(p) {
-  if (!navigator.onLine) { p.catch(e => console.warn('나중 저장 실패', e)); V.queued = true; return; }
+// 나중에 올라간 기록이 서버에서 거부되면(예: 그사이 결석 처리) 원장님께 알려요
+const lateFail = label => e => { console.warn('나중 저장 실패', e); pushOrQueue(['teacher'], '[출결 태블릿] 인터넷이 끊겼을 때 누른 기록이 저장되지 않았어요: ' + label + ' (' + ((e && e.code) || '오류') + ') · 확인해 주세요', { tag: 'kfail' }); };
+async function commit(p, label) {
+  if (!navigator.onLine) { p.catch(lateFail(label)); V.queued = true; return; }
   const r = await Promise.race([p.then(() => 'ok'), new Promise(z => setTimeout(() => z('slow'), 6000))]);
-  if (r === 'slow') { V.queued = true; p.catch(e => console.warn('나중 저장 실패', e)); }
+  if (r === 'slow') { V.queued = true; p.catch(lateFail(label)); }
 }
 
 /* ---------- 등원·하원 ---------- */
 async function doIn(s) {
   const t = hm(); const day = D.day;
-  await commit(setDoc(doc(db, 'att', day + '_' + s.id), { sid: s.id, date: day, st: '출석', at: t, by: 'kiosk', logged: false, ts: serverTimestamp() }));
+  await commit(setDoc(doc(db, 'att', day + '_' + s.id), { sid: s.id, date: day, st: '출석', at: t, by: 'kiosk', logged: false, ts: serverTimestamp() }), s.name + ' 등원 ' + t);
   notify(s, '[등원 알림] ' + s.name + ' 학생이 ' + t + '에 등원했습니다.', '[등원] ' + s.name + ' 학생 ' + t + ' 등원 (출결 태블릿)');
   return t;
 }
 async function doOut(s) {
   const t = hm(); const day = D.day;
-  await commit(updateDoc(doc(db, 'att', day + '_' + s.id), { out: t }));
+  await commit(updateDoc(doc(db, 'att', day + '_' + s.id), { out: t }), s.name + ' 하원 ' + t);
   const sm = lessonSummary(D.logs.filter(l => l.sid === s.id && l.date === day && l.sh));
   notify(s, '[하원 알림] ' + s.name + ' 학생이 ' + lateLabel(t) + '에 하원했습니다.' + (sm ? '\n' + sm : ''), '[하원] ' + s.name + ' 학생 ' + lateLabel(t) + ' 하원 (출결 태블릿)');
   return t;
@@ -185,7 +191,7 @@ async function record(s, out) {
     if (D.reqs[s.id]) { V.ov = { t: 'info', name: s.name, msg: '이미 ' + D.reqs[s.id].at + '에 등원 승인을 요청했어요.\n원장님이 승인하면 등원돼요.' }; render(); return closeIn(4500); }
     V.busy = true;
     try {
-      const t = hm(); await commit(addDoc(collection(db, 'reqs'), { sid: s.id, uid: auth.currentUser.uid, at: t, date: D.day, st: 'pending', ts: Date.now(), by: 'kiosk' }));
+      const t = hm(); await commit(addDoc(collection(db, 'reqs'), { sid: s.id, uid: auth.currentUser.uid, at: t, date: D.day, st: 'pending', ts: Date.now(), by: 'kiosk' }), s.name + ' 등원 승인 요청 ' + t);
       pushOrQueue(['teacher'], '[등원 요청] ' + s.name + ' 학생 ' + t + ' 등원 · 오늘 수업 예정 아님 (출결 태블릿) · 승인해 주세요', { tag: 'req' });
       V.ov = { t: 'info', name: s.name, msg: '오늘은 수업 예정일이 아니에요.\n원장님께 등원 승인을 요청했어요.\n승인되면 등원으로 기록돼요.' };
     } catch (x) { V.ov = { t: 'err', msg: '요청하지 못했어요 (' + (x.code || x.message) + '). 원장님께 말해 주세요.' }; }
