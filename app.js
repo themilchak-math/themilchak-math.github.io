@@ -14,7 +14,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.10.4';
+const APP_VERSION = '2.10.5';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -258,7 +258,7 @@ function tHome(){
   const day=curDay();const P=dayPlan(day);const a=P.a;
   const present=D.students.filter(s=>a[s.id]&&a[s.id].st!=='결석').length;const expIn=P.exp.filter(x=>a[x.id]&&a[x.id].st!=='결석').length;
   const extraIn=Math.max(0,present-expIn);const inL=D.students.filter(s=>a[s.id]&&a[s.id].st!=='결석');const allOut=present>0&&P.exp.every(x=>a[x.id])&&inL.every(s=>a[s.id].out);
-  const kpiApp=()=>P.plan&&!P.exp.length&&!present?'<div><b style="font-size:17px;color:#8a8fa3">😴 수업 없음</b><span>오늘 예정된 수업이 없어요</span></div>'
+  const kpiApp=()=>!D.attLoaded?'<div><b style="font-size:17px;color:#8a8fa3">…</b><span>출결 불러오는 중</span></div>':P.plan&&!P.exp.length&&!present?'<div><b style="font-size:17px;color:#8a8fa3">😴 수업 없음</b><span>오늘 예정된 수업이 없어요</span></div>'
     :allOut?'<div><b style="font-size:17px;color:#1a7f4b">✅ 수업 종료</b><span>'+present+'명 모두 하원</span></div>'
     :'<div><b>'+(P.plan?present+'/'+(P.exp.length+extraIn):present+'/'+D.students.length)+'</b><span>'+(P.plan?'예정 등원'+(P.ex.length?' (보충 '+P.ex.length+')':'')+(extraIn?' · 예정 외 '+extraIn:''):'등원')+'</span></div>';
   const notYet=P.exp.filter(x=>!a[x.id]);const rg=notYet.filter(x=>!P.exSet.has(x.id)),sp=notYet.filter(x=>P.exSet.has(x.id));
@@ -626,7 +626,7 @@ let schedT=null;const schedSoon=()=>{clearTimeout(schedT);schedT=setTimeout(()=>
 function subTeacher(){
   resetD();
   L(collection(db,'students'),s=>{D.students=docs(s).filter(x=>!x.left);sortStu();if(!stu(U.logS))U.logS=D.students[0]?D.students[0].id:null;sr()});
-  L(query(collection(db,'att'),where('date','>=',off(-200))),s=>{D.att={};docs(s).forEach(x=>{(D.att[x.date]||(D.att[x.date]={}))[x.sid]=x});sr()});
+  L(query(collection(db,'att'),where('date','>=',off(-200))),s=>{D.att={};docs(s).forEach(x=>{(D.att[x.date]||(D.att[x.date]={}))[x.sid]=x});D.attLoaded=true;sr()});
   L(query(collection(db,'msgs'),where('ts','>=',now()-150*864e5)),s=>{D.threads={};docs(s).forEach(m=>(D.threads[m.th]||(D.threads[m.th]=[])).push(m));Object.values(D.threads).forEach(sortMsgs);if(U.chat)markRead(U.chat);sr()});
   L(collection(db,'hw'),s=>{D.hw=docs(s);sr()});
   L(collection(db,'logs'),s=>{D.logs=docs(s);sr()});
@@ -655,7 +655,7 @@ function subFamily(){
     L(query(collection(db,'hw'),where('sid','==',sid)),s=>{D.hw=D.hw.filter(h=>h.sid!==sid).concat(docs(s));sr()});
     L(query(collection(db,'logs'),where('sid','==',sid),where('sh','==',true)),s=>{D.logs=D.logs.filter(h=>h.sid!==sid).concat(docs(s));sr()});
     L(query(collection(db,'abs'),where('sid','==',sid)),s=>{D.abs=D.abs.filter(x=>x.sid!==sid).concat(docs(s));sr()});
-    L(doc(db,'sched',sid),d=>{D.sched=D.sched||{};D.sched[sid]=d.exists()?d.data():null;sr()});
+    L(doc(db,'sched',sid),d=>{D.sched=D.sched||{};D.sched[sid]=d.exists()?d.data():null;sr();setTimeout(autoCheckin,300)});
     L(query(collection(db,'reqs'),where('sid','==',sid),where('st','==','pending')),s=>{D.req=D.req.filter(h=>h.sid!==sid).concat(docs(s).filter(q=>q.date===TODAY));sr()});
   });
   ME.ths.forEach(th=>L(query(collection(db,'msgs'),where('th','==',th)),s=>{D.threads[th]=sortMsgs(docs(s));if(U.chat===th)markRead(th);sr()}));
@@ -798,8 +798,10 @@ async function myIp(){
 const wifiOn=()=>!!(D.cfg&&D.cfg.wifiAuto&&(D.cfg.wifiIps||[]).length);
 // 교습소 와이파이 확인됨 → 승인 없이 등원 기록 + 원장님·학부모님 알림
 // 정규 요일·보충이 아닌 날 등원은 원장님 승인 필요 (일정 정보가 없으면 그대로 허용)
-const plannedToday=sid=>!D.sched||!(sid in D.sched)||plannedOn((D.sched||{})[sid],TODAY,(D.exams||[]).some(e=>evKind(e)==='off'&&onDay(e,TODAY)))!==false;
+const schedReady=sid=>!!D.sched&&(sid in D.sched);
+const plannedToday=sid=>plannedOn((D.sched||{})[sid],TODAY,(D.exams||[]).some(e=>evKind(e)==='off'&&onDay(e,TODAY)))!==false;
 async function wifiIn(s){
+  if(!schedReady(s.id)){U.wifiState=null;toast('수업 일정을 불러오는 중이에요. 잠시 후 다시 눌러 주세요');return}
   if(!plannedToday(s.id)){if(!myReq(s.id)){const t=hm();await addDoc(collection(db,'reqs'),{sid:s.id,uid:ME.uid,at:t,date:TODAY,st:'pending',ts:now()});push(['teacher'],'[등원 요청] '+s.name+' 학생 '+t+' 등원 · 오늘 수업 예정 아님 · 승인해 주세요',{tag:'req'})}U.wifiState='req';toast('오늘은 수업 예정일이 아니라 원장님께 등원 승인을 요청했어요');return}
   const q0=myReq(s.id);const t=q0&&q0.at?q0.at:hm();await setDoc(doc(db,'att',TODAY+'_'+s.id),{sid:s.id,date:TODAY,st:'출석',at:t,by:'wifi',logged:false,ts:serverTimestamp()});
   const q=myReq(s.id);if(q)deleteDoc(doc(db,'reqs',q.id)).catch(()=>{});
@@ -808,7 +810,7 @@ async function wifiIn(s){
   U.wifiState='ok';toast('교습소 와이파이 확인 · 등원 완료!');
 }
 async function autoCheckin(){
-  if(U.role!=='student'||!wifiOn()||U.wifiBusy)return;const s=stu(U.me);if(!s||!U.attReady)return;
+  if(U.role!=='student'||!wifiOn()||U.wifiBusy)return;const s=stu(U.me);if(!s||!U.attReady||!schedReady(s.id))return;
   if((D.att[TODAY]||{})[s.id])return;
   U.wifiBusy=true;U.wifiState='checking';sr();
   try{const ip=await myIp();

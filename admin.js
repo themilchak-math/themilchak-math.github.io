@@ -15,7 +15,7 @@ import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.28.2';
+const ADMIN_VERSION = '2.29.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -206,7 +206,7 @@ function pDash() {
   const noOut = st.filter(isIn).filter(s => !a[s.id].out).length; const past = day < off(0);
   const allOut = present > 0 && !notYet.length && (!noOut || past);
   const noClass = exp && !exp.length && !present; const offDay = D.exams.some(e => evKind(e) === 'off' && onDay(e, day));
-  const kpi = noClass ? '<div><b style="color:#8a8fa3">' + (offDay ? '🏖 휴무일' : '😴 수업 없는 날') + '</b><span>' + dayLbl + (offDay ? ' 교습소 전체 휴무' : ' 예정된 수업이 없어요') + '</span></div>' : allOut ? '<div><b style="color:#1a7f4b">✅ ' + dayLbl + ' 수업 종료</b><span>' + (noOut ? '등원 ' + present + '명 · <b style="display:inline;font:inherit;color:#e5484d">하원 기록 없음 ' + noOut + '명</b>' : '등원한 ' + present + '명 모두 하원했어요') + (absN ? ' · 결석 통보 ' + absN + '명' : '') + '</span></div>' : exp ? '<div><b>' + present + '/' + (exp.length + Math.max(0, present - expIn)) + '</b><span>' + dayLbl + ' 등원 (' + WD[new Date(day + 'T00:00').getDay()] + '요일 예정 ' + exp.length + '명' + (ex.length ? ' · 보충 ' + ex.length + '명 포함' : '') + (absN ? ' · 결석 통보 ' + absN + '명 제외' : '') + (present > expIn ? ' · 예정 외 ' + (present - expIn) + '명 추가' : '') + ')</span></div>' : '<div><b>' + present + '/' + st.length + '</b><span>' + dayLbl + ' 등원 (정산에 요일을 넣으면 예정 인원 기준)</span></div>';
+  const kpi = !D.attLoaded ? '<div><b style="color:#8a8fa3">…</b><span>출결 불러오는 중</span></div>' : noClass ? '<div><b style="color:#8a8fa3">' + (offDay ? '🏖 휴무일' : '😴 수업 없는 날') + '</b><span>' + dayLbl + (offDay ? ' 교습소 전체 휴무' : ' 예정된 수업이 없어요') + '</span></div>' : allOut ? '<div><b style="color:#1a7f4b">✅ ' + dayLbl + ' 수업 종료</b><span>' + (noOut ? '등원 ' + present + '명 · <b style="display:inline;font:inherit;color:#e5484d">하원 기록 없음 ' + noOut + '명</b>' : '등원한 ' + present + '명 모두 하원했어요') + (absN ? ' · 결석 통보 ' + absN + '명' : '') + '</span></div>' : exp ? '<div><b>' + present + '/' + (exp.length + Math.max(0, present - expIn)) + '</b><span>' + dayLbl + ' 등원 (' + WD[new Date(day + 'T00:00').getDay()] + '요일 예정 ' + exp.length + '명' + (ex.length ? ' · 보충 ' + ex.length + '명 포함' : '') + (absN ? ' · 결석 통보 ' + absN + '명 제외' : '') + (present > expIn ? ' · 예정 외 ' + (present - expIn) + '명 추가' : '') + ')</span></div>' : '<div><b>' + present + '/' + st.length + '</b><span>' + dayLbl + ' 등원 (정산에 요일을 넣으면 예정 인원 기준)</span></div>';
   const rk = x => exSet.has(x.id) ? 2 : expSet.has(x.id) ? 3 : absT.has(x.id) ? 1 : 0; const order = exp ? [...st].sort((x, y) => (rk(y) - rk(x)) || (exSet.has(x.id) && exSet.has(y.id) ? ex.indexOf(x.id) - ex.indexOf(y.id) : x.name.localeCompare(y.name, 'ko'))) : st;
   return '<h1>' + esc(TNAME()) + ' </h1>' + purgeAlert() + leadDash() + (D.calls.filter(callOpen).length ? '<section class="card hl"><h2>📞 전화 상담 요청 ' + D.calls.filter(callOpen).length + '</h2>' + callsHtml(D.calls.filter(callOpen), { attr: 'data-a', sm: 'xs', esc, fmtD, fmtP }) + '</section>' : '') +
     dayBar(day, isT) + (() => { const l = D.exams.filter(e => onDay(e, day)); return l.length ? '<section class="card' + (l.some(e => evKind(e) === 'off') ? ' hl' : '') + '"><h2>' + dayLbl + ' 일정</h2><p>' + l.map(e => kindChip(e) + ' <b>' + esc((evKind(e) !== 'off' && e.school ? e.school + ' ' : '') + e.title) + '</b>' + (e.memo ? ' <span class="sub">' + esc(e.memo) + '</span>' : '')).join(' &nbsp; ') + '</p></section>' : ''; })() +
@@ -290,7 +290,7 @@ function mealCardAdm(day) {
   if (V.mealDay !== day) { V.mealDay = day; V.mealNo = new Set(done ? people.filter(p => !mealAte(fin, day, p.key)).map(p => p.key) : []); }
   return mealCardHtml({ day, people, no: V.mealNo, done, fin, attr: 'data-a', esc, fmtD, busy: V.mealBusy }).replace('<div class="card', '<section class="card').replace(/<\/div>$/, '</section>');
 }
-const BK_COLS = ['leads', 'calls', 'config', 'students', 'sinfo', 'members', 'users', 'staff', 'att', 'abs', 'reqs', 'extra', 'logs', 'hw', 'exams', 'notices', 'msgs', 'fin', 'apply', 'forms', 'push'];
+const BK_COLS = ['leads', 'calls', 'config', 'students', 'sinfo', 'members', 'users', 'staff', 'att', 'abs', 'reqs', 'extra', 'logs', 'hw', 'exams', 'notices', 'msgs', 'fin', 'apply', 'forms', 'push', 'sched', 'kiosk'];
 // 출결 태블릿 연결: 태블릿(kiosk.html)이 연결 코드를 올리면 원장님이 승인 → config/main.kiosks에 계정 추가
 const kDev = ua => { ua = ua || ''; const m = /;\s*([^;)]+?)\s+Build\//.exec(ua) || /\(([^;)]+);/.exec(ua); return (m ? m[1] : '기기') + (/Android/.test(ua) ? ' · 안드로이드' : /iPad|iPhone/.test(ua) ? ' · iOS' : /Windows/.test(ua) ? ' · 윈도우' : ''); };
 function kioskCard() {
@@ -1104,7 +1104,7 @@ function subscribe() {
   L(doc(db, 'config', 'hid'), d => { D.hid = d.exists() ? d.data() : {}; sr(); });
   setTimeout(() => { syncTeacherSubs(db, auth); if (isOwnerMe()) syncOwnerSub(auth); }, 4000);
   L(collection(db, 'students'), s => { D.students = docs(s).sort((a, b) => a.name.localeCompare(b.name, 'ko')); p4Soon(); if (isOwnerMe()) { const nl = D.students.filter(x => x.left && !x.leftAt); if (nl.length) { const b = writeBatch(db); nl.forEach(x => b.update(doc(db, 'students', x.id), { leftAt: TODAY })); b.commit().catch(e => console.warn(e)); } } sr(); });
-  L(query(collection(db, 'att'), where('date', '>=', off(-400))), s => { D.att = {}; docs(s).forEach(x => { (D.att[x.date] || (D.att[x.date] = {}))[x.sid] = x; }); sr(); });
+  L(query(collection(db, 'att'), where('date', '>=', off(-400))), s => { D.att = {}; docs(s).forEach(x => { (D.att[x.date] || (D.att[x.date] = {}))[x.sid] = x; }); D.attLoaded = true; sr(); });
   L(query(collection(db, 'msgs'), where('ts', '>=', now() - 150 * 864e5)), s => { D.threads = {}; docs(s).forEach(m => (D.threads[m.th] || (D.threads[m.th] = [])).push(m)); Object.values(D.threads).forEach(t => t.sort((a, b) => (a.ts || 0) - (b.ts || 0))); if (V.chat && V.page === 'msg') markRead(V.chat); sr(); });
   L(collection(db, 'hw'), s => { D.hw = docs(s); sr(); });
   L(collection(db, 'logs'), s => { D.logs = docs(s); sr(); });

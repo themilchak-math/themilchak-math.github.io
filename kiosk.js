@@ -3,16 +3,18 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(학생 관리 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.2.0';
+export const KIOSK_VERSION = '1.3.0';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
 import { sendPush } from './push.js';
 import { plannedOn } from './sched.js';
 
 const app = initializeApp(firebaseConfig, 'kiosk');
-const auth = getAuth(app); const db = getFirestore(app);
+const auth = getAuth(app);
+// 인터넷이 끊겨도 누른 기록을 태블릿에 저장해 두었다가 연결되면 자동으로 올라가게 (Firestore 로컬 저장)
+let db; try { db = initializeFirestore(app, { localCache: persistentLocalCache() }); } catch (e) { db = getFirestore(app); }
 const MAIL = '@themilchak-math.app';
 const DAY_CUT = 3;
 const PREL = ['father', 'mother'];
@@ -48,7 +50,7 @@ onAuthStateChanged(auth, async u => {
   unsub.forEach(f => f()); unsub = [];
   if (!u) { try { await makeAccount(); } catch (e) { render('연결 계정을 만들지 못했어요: ' + (e.code || e.message)); } return; }
   // 설정(연결 승인 여부)은 로그인한 계정이면 누구나 읽을 수 있어요
-  unsub.push(onSnapshot(doc(db, 'config', 'main'), d => { const was = paired(); D.cfg = d.exists() ? d.data() : {}; if (paired() && !was) subscribe(); if (!paired()) { unsubData(); ensureReq(u).then(render).catch(e => render('연결 요청 실패: ' + (e.code || e.message))); } render(); }, e => render('설정을 읽지 못했어요: ' + (e.code || e.message))));
+  unsub.push(onSnapshot(doc(db, 'config', 'main'), d => { const was = paired(); D.cfg = d.exists() ? d.data() : {}; if (paired() && !was) { subscribe(); setTimeout(flushQueue, 5000); } if (!paired()) { unsubData(); ensureReq(u).then(render).catch(e => render('연결 요청 실패: ' + (e.code || e.message))); } render(); }, e => render('설정을 읽지 못했어요: ' + (e.code || e.message))));
 });
 
 let dataUnsub = [];
@@ -109,6 +111,9 @@ function ovHtml() {
     '<div class="dots' + (o.shake ? ' shake' : '') + '">' + [0, 1, 2, 3].map(i => '<span class="' + (i < o.code.length ? 'on' : '') + '">' + (o.code[i] || '') + '</span>').join('') + '</div>' +
     (o.msg ? '<div class="pmsg">' + esc(o.msg) + '</div>' : '<div class="pmsg"> </div>') +
     '<div class="pad">' + KEYS.map(k => k === 'del' ? '<button data-a="k" data-v="del" class="fn">지우기</button>' : k === 'x' ? '<button data-a="cancel" class="fn">취소</button>' : '<button data-a="k" data-v="' + k + '">' + k + '</button>').join('') + '</div></div></div>';
+  if (o.t === 'conf') return '<div class="ov' + fadeCls() + '"><div class="box pin ' + (o.out ? 'o' : 'i') + '"><div class="ttl">' + (o.out ? '🏠 하원' : '👋 등원') + '</div><div class="n" style="margin-top:14px">' + esc(o.name) + ' <small style="font-size:.4em;color:var(--sub);font-weight:500;letter-spacing:0">' + esc(o.grade) + '</small></div><div class="q">맞나요?</div>' +
+    '<div class="row"><button class="no" data-a="confno" style="flex:1;font-size:26px;padding:26px 0">아니에요</button><button class="go' + (o.out ? ' out' : '') + '" data-a="confok" style="flex:1.4;border-radius:20px;font-size:30px;font-weight:900;padding:26px 0">맞아요</button></div>' +
+    '<div class="cbar"><i id="cfbar"></i></div><div class="cd" id="cfcd"></div></div></div>';
   if (o.t === 'pick') return '<div class="ov' + fadeCls() + '"><div class="box pin ' + (o.out ? 'o' : 'i') + '"><div class="ttl">' + (o.out ? '🏠 하원' : '👋 등원') + '</div><div class="q">누구인가요?</div><div class="pick">' + o.list.map(s => '<button data-a="pick" data-id="' + esc(s.id) + '">' + esc(s.name) + '<small>' + esc(s.grade || '') + '</small></button>').join('') + '</div><button class="no" data-a="cancel" style="width:100%;margin-top:14px">취소</button></div></div>';
   if (o.t === 'done') return '<div class="ov' + fadeCls() + '" data-a="cancel"><div class="box ok' + (o.out ? ' bye' : '') + '"><div class="bigi">' + (o.out ? '👋' : '✅') + '</div><div class="n">' + esc(o.name) + '</div><div class="q">' + esc(o.msg) + '</div></div></div>';
   if (o.t === 'info') return '<div class="ov' + fadeCls() + '" data-a="cancel"><div class="box"><div class="n" style="font-size:40px">' + esc(o.name || '') + '</div><div class="q" style="margin-bottom:0">' + esc(o.msg) + '</div></div></div>';
@@ -129,23 +134,39 @@ function beep(out) {
 
 /* ---------- 알림 ---------- */
 const msgP = (sid, t) => Promise.all(PREL.map(r => addDoc(collection(db, 'msgs'), { th: sid + '|' + r, sid, f: 's', t, at: ds(new Date()) + ' ' + hm(), ts: Date.now(), r: false })));
+// 알림: 인터넷이 끊겨 있으면 태블릿에 모아 뒀다가 연결되면 보내요 (메시지 기록은 Firestore가 알아서 나중에 올려요)
+const KQ = 'tmm-kiosk-push';
+const kqGet = () => { try { return JSON.parse(localStorage.getItem(KQ) || '[]'); } catch (e) { return []; } };
+const kqSet = l => { try { localStorage.setItem(KQ, JSON.stringify(l.slice(-60))); } catch (e) { } };
+function pushOrQueue(targets, text, opts) { if (navigator.onLine) sendPush(db, auth, targets, text, opts); else kqSet(kqGet().concat([{ targets, text, opts, at: Date.now() }])); }
+async function flushQueue() {
+  if (!navigator.onLine || !auth.currentUser) return; const l = kqGet(); if (!l.length) return; kqSet([]);
+  for (const x of l) { if (Date.now() - x.at > 6 * 36e5) continue; await sendPush(db, auth, x.targets, x.text + ' (인터넷 연결 지연)', x.opts); }
+}
+window.addEventListener('online', () => setTimeout(flushQueue, 3000));
 function notify(s, t, teacherText) {
-  sendPush(db, auth, ['teacher'], teacherText, { tag: 'att' });
+  pushOrQueue(['teacher'], teacherText, { tag: 'att' });
   if (D.cfg && D.cfg.autoNotify === false) return;
-  sendPush(db, auth, [s.id + '|parent'], t, { prune: false });
+  pushOrQueue([s.id + '|parent'], t, { prune: false });
   msgP(s.id, t).catch(e => console.warn('msg', e));
+}
+// 저장: 인터넷이 있으면 서버 확인까지 기다리고(6초 넘으면 저장 대기로 보고), 없으면 태블릿에 저장만 하고 넘어가요
+async function commit(p) {
+  if (!navigator.onLine) { p.catch(e => console.warn('나중 저장 실패', e)); V.queued = true; return; }
+  const r = await Promise.race([p.then(() => 'ok'), new Promise(z => setTimeout(() => z('slow'), 6000))]);
+  if (r === 'slow') { V.queued = true; p.catch(e => console.warn('나중 저장 실패', e)); }
 }
 
 /* ---------- 등원·하원 ---------- */
 async function doIn(s) {
   const t = hm(); const day = D.day;
-  await setDoc(doc(db, 'att', day + '_' + s.id), { sid: s.id, date: day, st: '출석', at: t, by: 'kiosk', logged: false, ts: serverTimestamp() });
+  await commit(setDoc(doc(db, 'att', day + '_' + s.id), { sid: s.id, date: day, st: '출석', at: t, by: 'kiosk', logged: false, ts: serverTimestamp() }));
   notify(s, '[등원 알림] ' + s.name + ' 학생이 ' + t + '에 등원했습니다.', '[등원] ' + s.name + ' 학생 ' + t + ' 등원 (출결 태블릿)');
   return t;
 }
 async function doOut(s) {
   const t = hm(); const day = D.day;
-  await updateDoc(doc(db, 'att', day + '_' + s.id), { out: t });
+  await commit(updateDoc(doc(db, 'att', day + '_' + s.id), { out: t }));
   notify(s, '[하원 알림] ' + s.name + ' 학생이 ' + lateLabel(t) + '에 하원했습니다.', '[하원] ' + s.name + ' 학생 ' + lateLabel(t) + ' 하원 (출결 태블릿)');
   return t;
 }
@@ -160,8 +181,8 @@ async function record(s, out) {
     if (D.reqs[s.id]) { V.ov = { t: 'info', name: s.name, msg: '이미 ' + D.reqs[s.id].at + '에 등원 승인을 요청했어요.\n원장님이 승인하면 등원돼요.' }; render(); return closeIn(4500); }
     V.busy = true;
     try {
-      const t = hm(); await addDoc(collection(db, 'reqs'), { sid: s.id, uid: auth.currentUser.uid, at: t, date: D.day, st: 'pending', ts: Date.now(), by: 'kiosk' });
-      sendPush(db, auth, ['teacher'], '[등원 요청] ' + s.name + ' 학생 ' + t + ' 등원 · 오늘 수업 예정 아님 (출결 태블릿) · 승인해 주세요', { tag: 'req' });
+      const t = hm(); await commit(addDoc(collection(db, 'reqs'), { sid: s.id, uid: auth.currentUser.uid, at: t, date: D.day, st: 'pending', ts: Date.now(), by: 'kiosk' }));
+      pushOrQueue(['teacher'], '[등원 요청] ' + s.name + ' 학생 ' + t + ' 등원 · 오늘 수업 예정 아님 (출결 태블릿) · 승인해 주세요', { tag: 'req' });
       V.ov = { t: 'info', name: s.name, msg: '오늘은 수업 예정일이 아니에요.\n원장님께 등원 승인을 요청했어요.\n승인되면 등원으로 기록돼요.' };
     } catch (x) { V.ov = { t: 'err', msg: '요청하지 못했어요 (' + (x.code || x.message) + '). 원장님께 말해 주세요.' }; }
     V.busy = false; render(); return closeIn(5000);
@@ -172,7 +193,8 @@ async function record(s, out) {
   // 학생 앱과 같은 규칙: 오늘 학습 기록이 저장돼야 하원할 수 있어요
   if (out && !r.logged) { V.ov = { t: 'info', name: s.name, msg: '아직 오늘 학습 기록이 없어서 하원할 수 없어요.\n원장님께 학습 기록을 부탁드려요.' }; render(); return closeIn(5000); }
   V.busy = true;
-  try { const t = out ? await doOut(s) : await doIn(s); beep(out); V.ov = { t: 'done', name: s.name, out, msg: out ? lateLabel(t) + ' 하원 · 오늘도 수고했어요!' : t + ' 등원 · 오늘도 화이팅!' }; }
+  V.queued = false;
+  try { const t = out ? await doOut(s) : await doIn(s); beep(out); V.ov = { t: 'done', name: s.name, out, msg: (out ? lateLabel(t) + ' 하원 · 오늘도 수고했어요!' : t + ' 등원 · 오늘도 화이팅!') + (V.queued ? '\n(인터넷이 끊겨 있어요 · 연결되면 자동으로 기록돼요)' : '') }; }
   catch (x) { V.ov = { t: 'err', msg: '기록하지 못했어요 (' + (x.code || x.message) + '). 다시 해 보거나 원장님께 말해 주세요.' }; }
   V.busy = false; render(); closeIn(V.ov.t === 'err' ? 5000 : 2800);
 }
@@ -182,13 +204,21 @@ function pinPaint() {
   const dt = box.querySelector('.dots'); if (dt) dt.classList.toggle('shake', !!o.shake);
   const m = box.querySelector('.pmsg'); if (m) m.textContent = o.msg || ' ';
 }
+// 한 명만 맞으면: 이름을 크게 보여 주고 3초 뒤 자동 확인 (다른 사람이면 '아니에요')
+function confirmOne(s, out) {
+  V.ov = { t: 'conf', sid: s.id, name: s.name, grade: s.grade || '', out, n: 3 }; render();
+  const o = V.ov; clearTimeout(V.timer);
+  const tick = () => { if (V.ov !== o) return; const c = $('cfcd'); if (o.n <= 0) return record(s, out); if (c) c.textContent = o.n + '초 뒤 자동으로 ' + (out ? '하원' : '등원') + '돼요'; const b = $('cfbar'); if (b) b.style.width = ((3 - o.n + 1) / 3 * 100) + '%'; o.n--; V.timer = setTimeout(tick, 1000); };
+  tick();
+}
 function submit() {
   const o = V.ov; const hits = findBy(o.code);
   if (!hits.length) { o.msg = '등록된 번호가 없어요. 다시 입력해 주세요'; o.code = ''; o.shake = true; pinPaint(); setTimeout(() => { if (V.ov === o) { o.shake = false; pinPaint(); } }, 500); return idle(); }
   // 형제 등 같은 번호가 여러 명이면: 지금 할 수 있는 학생(등원이면 아직 안 온, 하원이면 수업중)을 먼저 보고, 그래도 여럿이면 고르기
   const can = hits.filter(s => { const r = D.att[s.id]; return o.out ? (r && r.st !== '결석' && !r.out && r.logged) : (!r && !D.reqs[s.id]); });
   const pool = can.length ? can : hits;
-  if (pool.length === 1) return record(pool[0], o.out);
+  if (can.length === 1) return confirmOne(can[0], o.out); // 처리할 수 있는 학생이면 이름 확인
+  if (pool.length === 1) return record(pool[0], o.out); // 이미 등원·하원했거나 기록 전이면 바로 안내
   V.ov = { t: 'pick', out: o.out, list: pool.sort((a, b) => a.name.localeCompare(b.name, 'ko')) }; render(); idle();
 }
 document.addEventListener('click', async e => {
@@ -203,6 +233,8 @@ document.addEventListener('click', async e => {
     if (el.dataset.v === 'del') o.code = o.code.slice(0, -1); else if (o.code.length < 4) o.code += el.dataset.v;
     pinPaint(); idle(); if (o.code.length === 4) setTimeout(() => { if (V.ov === o && o.code.length === 4) submit(); }, 150); return;
   }
+  if (a === 'confok' && V.ov && V.ov.t === 'conf') { clearTimeout(V.timer); const s = D.students.find(x => x.id === V.ov.sid); if (s) return record(s, V.ov.out); }
+  if (a === 'confno' && V.ov && V.ov.t === 'conf') { clearTimeout(V.timer); V.ov = { t: 'pin', out: V.ov.out, code: '', msg: '번호를 다시 입력해 주세요' }; render(); return idle(); }
   if (a === 'pick' && V.ov && V.ov.t === 'pick') { const s = D.students.find(x => x.id === el.dataset.id); if (s) return record(s, V.ov.out); }
 });
 
@@ -220,8 +252,16 @@ async function hardReload() {
   try { await Promise.all(['./kiosk.js', './push.js', './sched.js', './firebase-config.js', './kiosk.html'].map(f => fetch(f, { cache: 'reload' }))); } catch (x) { }
   location.reload();
 }
-setInterval(async () => { if (V.ov || document.visibilityState !== 'visible') return; const v = await serverVer(); if (v && v !== KIOSK_VERSION && !V.ov) hardReload(); }, 180000);
-setTimeout(async () => { const v = await serverVer(); if (v && v !== KIOSK_VERSION && !V.ov && !sessionStorage.getItem('kv-' + v)) { try { sessionStorage.setItem('kv-' + v, '1'); } catch (e) { } hardReload(); } }, 4000);
+// 같은 새 버전으로는 30분에 한 번만 다시 열어요 (서버 쪽 파일이 늦게 바뀌어 계속 새로고침되는 것 방지)
+function tryUpdate(v) {
+  if (!v || v === KIOSK_VERSION || V.ov) return;
+  let last = {}; try { last = JSON.parse(localStorage.getItem('tmm-kiosk-upd') || '{}'); } catch (e) { }
+  if (last.v === v && Date.now() - last.at < 30 * 6e4) return;
+  try { localStorage.setItem('tmm-kiosk-upd', JSON.stringify({ v, at: Date.now() })); } catch (e) { }
+  hardReload();
+}
+setInterval(async () => { if (V.ov || document.visibilityState !== 'visible') return; tryUpdate(await serverVer()); }, 180000);
+setTimeout(async () => tryUpdate(await serverVer()), 4000);
 // 혹시 몰라 하루 한 번(새벽 4시쯤) 새로고침 → 새 버전 반영
 setInterval(() => { const d = new Date(); if (d.getHours() === 4 && d.getMinutes() < 5 && !V.ov) location.reload(); }, 240000);
 try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('./kiosk-sw.js', { scope: './kiosk.html' }).catch(() => { }); } catch (e) { }
