@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(학생 관리 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.1.2';
+export const KIOSK_VERSION = '1.1.3';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -77,6 +77,8 @@ const mini = (s, x) => '<div class="m ' + x.k + '"><b>' + esc(s.name) + (x.p ===
 
 function render(errMsg) {
   const el = $('app'); if (!el) return;
+  if (!errMsg && V.ov && V.ov.t === 'pin' && V.ov === V.lastOv && document.querySelector('.box.pin')) { V.dirty = true; return; } // 입력 중엔 뒤 화면을 다시 그리지 않음
+  V.dirty = false; queueMicrotask(() => { V.lastOv = V.ov; });
   if (!auth.currentUser || !D.cfg) { el.innerHTML = '<div class="pair"><div class="box"><p>' + esc(errMsg || '연결 중…') + '</p></div></div>'; return; }
   if (!paired()) {
     el.innerHTML = '<div class="pair"><div class="box"><div style="font-size:52px">📲</div><p><b>출결 태블릿 연결이 필요해요</b></p>' +
@@ -101,16 +103,18 @@ function render(errMsg) {
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'x'];
 function ovHtml() {
   const o = V.ov; if (!o) return '';
-  if (o.t === 'pin') return '<div class="ov"><div class="box pin ' + (o.out ? 'o' : 'i') + '"><div class="ttl">' + (o.out ? '🏠 하원' : '👋 등원') + '</div><div class="q">내 휴대폰 번호 <b>뒤 4자리</b></div>' +
+  if (o.t === 'pin') return '<div class="ov' + fadeCls() + '"><div class="box pin ' + (o.out ? 'o' : 'i') + '"><div class="ttl">' + (o.out ? '🏠 하원' : '👋 등원') + '</div><div class="q">내 휴대폰 번호 <b>뒤 4자리</b></div>' +
     '<div class="dots' + (o.shake ? ' shake' : '') + '">' + [0, 1, 2, 3].map(i => '<span class="' + (i < o.code.length ? 'on' : '') + '">' + (o.code[i] || '') + '</span>').join('') + '</div>' +
     (o.msg ? '<div class="pmsg">' + esc(o.msg) + '</div>' : '<div class="pmsg"> </div>') +
     '<div class="pad">' + KEYS.map(k => k === 'del' ? '<button data-a="k" data-v="del" class="fn">지우기</button>' : k === 'x' ? '<button data-a="cancel" class="fn">취소</button>' : '<button data-a="k" data-v="' + k + '">' + k + '</button>').join('') + '</div></div></div>';
-  if (o.t === 'pick') return '<div class="ov"><div class="box pin ' + (o.out ? 'o' : 'i') + '"><div class="ttl">' + (o.out ? '🏠 하원' : '👋 등원') + '</div><div class="q">누구인가요?</div><div class="pick">' + o.list.map(s => '<button data-a="pick" data-id="' + esc(s.id) + '">' + esc(s.name) + '<small>' + esc(s.grade || '') + '</small></button>').join('') + '</div><button class="no" data-a="cancel" style="width:100%;margin-top:14px">취소</button></div></div>';
-  if (o.t === 'done') return '<div class="ov" data-a="cancel"><div class="box ok' + (o.out ? ' bye' : '') + '"><div class="bigi">' + (o.out ? '👋' : '✅') + '</div><div class="n">' + esc(o.name) + '</div><div class="q">' + esc(o.msg) + '</div></div></div>';
-  if (o.t === 'info') return '<div class="ov" data-a="cancel"><div class="box"><div class="n" style="font-size:40px">' + esc(o.name || '') + '</div><div class="q" style="margin-bottom:0">' + esc(o.msg) + '</div></div></div>';
-  if (o.t === 'err') return '<div class="ov" data-a="cancel"><div class="box err"><div class="q" style="margin:0">' + esc(o.msg) + '</div></div></div>';
+  if (o.t === 'pick') return '<div class="ov' + fadeCls() + '"><div class="box pin ' + (o.out ? 'o' : 'i') + '"><div class="ttl">' + (o.out ? '🏠 하원' : '👋 등원') + '</div><div class="q">누구인가요?</div><div class="pick">' + o.list.map(s => '<button data-a="pick" data-id="' + esc(s.id) + '">' + esc(s.name) + '<small>' + esc(s.grade || '') + '</small></button>').join('') + '</div><button class="no" data-a="cancel" style="width:100%;margin-top:14px">취소</button></div></div>';
+  if (o.t === 'done') return '<div class="ov' + fadeCls() + '" data-a="cancel"><div class="box ok' + (o.out ? ' bye' : '') + '"><div class="bigi">' + (o.out ? '👋' : '✅') + '</div><div class="n">' + esc(o.name) + '</div><div class="q">' + esc(o.msg) + '</div></div></div>';
+  if (o.t === 'info') return '<div class="ov' + fadeCls() + '" data-a="cancel"><div class="box"><div class="n" style="font-size:40px">' + esc(o.name || '') + '</div><div class="q" style="margin-bottom:0">' + esc(o.msg) + '</div></div></div>';
+  if (o.t === 'err') return '<div class="ov' + fadeCls() + '" data-a="cancel"><div class="box err"><div class="q" style="margin:0">' + esc(o.msg) + '</div></div></div>';
   return '';
 }
+// 새로 열 때만 나타나기 효과 (숫자 누를 때·데이터 갱신 때 다시 그려져도 깜빡이지 않게)
+function fadeCls() { const f = V.ov && V.ov !== V.lastOv; return f ? ' fade' : ''; }
 function closeIn(ms) { clearTimeout(V.timer); V.timer = setTimeout(() => { V.ov = null; render(); }, ms); }
 // 입력 중 20초 동안 아무것도 안 누르면 처음 화면으로
 function idle() { clearTimeout(V.timer); V.timer = setTimeout(() => { V.ov = null; render(); }, 20000); }
@@ -159,9 +163,15 @@ async function record(s, out) {
   catch (x) { V.ov = { t: 'err', msg: '기록하지 못했어요 (' + (x.code || x.message) + '). 다시 해 보거나 원장님께 말해 주세요.' }; }
   V.busy = false; render(); closeIn(V.ov.t === 'err' ? 5000 : 2800);
 }
+function pinPaint() {
+  const o = V.ov; const box = document.querySelector('.box.pin'); if (!o || o.t !== 'pin' || !box) return render();
+  box.querySelectorAll('.dots span').forEach((sp, i) => { sp.className = i < o.code.length ? 'on' : ''; sp.textContent = o.code[i] || ''; });
+  const dt = box.querySelector('.dots'); if (dt) dt.classList.toggle('shake', !!o.shake);
+  const m = box.querySelector('.pmsg'); if (m) m.textContent = o.msg || ' ';
+}
 function submit() {
   const o = V.ov; const hits = findBy(o.code);
-  if (!hits.length) { o.msg = '등록된 번호가 없어요. 다시 입력해 주세요'; o.code = ''; o.shake = true; render(); setTimeout(() => { if (V.ov === o) { o.shake = false; render(); } }, 500); return idle(); }
+  if (!hits.length) { o.msg = '등록된 번호가 없어요. 다시 입력해 주세요'; o.code = ''; o.shake = true; pinPaint(); setTimeout(() => { if (V.ov === o) { o.shake = false; pinPaint(); } }, 500); return idle(); }
   // 형제 등 같은 번호가 여러 명이면: 지금 할 수 있는 학생(등원이면 아직 안 온, 하원이면 수업중)을 먼저 보고, 그래도 여럿이면 고르기
   const can = hits.filter(s => { const r = D.att[s.id]; return o.out ? (r && r.st !== '결석' && !r.out && r.logged) : !r; });
   const pool = can.length ? can : hits;
@@ -177,7 +187,7 @@ document.addEventListener('click', async e => {
   if (a === 'k' && V.ov && V.ov.t === 'pin') {
     const o = V.ov; o.msg = '';
     if (el.dataset.v === 'del') o.code = o.code.slice(0, -1); else if (o.code.length < 4) o.code += el.dataset.v;
-    render(); idle(); if (o.code.length === 4) setTimeout(() => { if (V.ov === o && o.code.length === 4) submit(); }, 150); return;
+    pinPaint(); idle(); if (o.code.length === 4) setTimeout(() => { if (V.ov === o && o.code.length === 4) submit(); }, 150); return;
   }
   if (a === 'pick' && V.ov && V.ov.t === 'pick') { const s = D.students.find(x => x.id === el.dataset.id); if (s) return record(s, V.ov.out); }
 });

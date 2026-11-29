@@ -48,7 +48,8 @@ footer{display:flex;align-items:center;gap:12px;padding:12px 5vw 18px;color:#5d6
 footer button{font-size:13px;color:var(--sub);border:1px solid var(--line);border-radius:999px;padding:6px 12px}
 footer span{margin-left:auto}
 /* 번호 입력·확인 */
-.ov{position:fixed;inset:0;background:#0b0e1bf2;display:flex;align-items:center;justify-content:center;z-index:10;animation:f .15s}
+.ov{position:fixed;inset:0;background:#0b0e1bf2;display:flex;align-items:center;justify-content:center;z-index:10}.ov.fade{animation:f .15s}
+.pad button{touch-action:manipulation}
 @keyframes f{from{opacity:0}to{opacity:1}}
 .box{background:#1f2440;border-radius:32px;padding:5vh 6vw 4vh;width:min(720px,90vw);text-align:center;border:2px solid var(--line)}
 .box .n{font-size:clamp(44px,8vw,64px);font-weight:900;letter-spacing:-2px}
