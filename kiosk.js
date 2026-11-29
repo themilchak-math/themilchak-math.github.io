@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(학생 관리 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.1.3';
+export const KIOSK_VERSION = '1.1.4';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -97,7 +97,7 @@ function render(errMsg) {
     '<div class="hint">누른 다음 <b>내 휴대폰 번호 뒤 4자리</b>를 입력하면 부모님께 알림이 가요</div>' +
     '<section class="board"><h2>오늘 수업 <span>지금 수업중 ' + nIn + '명</span></h2>' + (offDay(D.day) ? '<div class="empty">오늘은 교습소 휴무일이에요</div>' : '') +
     (today.length ? '<div class="mgrid">' + today.map(o => mini(o.s, o.x)).join('') + '</div>' : '<div class="empty">오늘 예정된 학생이 없어요</div>') + '</section>' +
-    '<footer><button data-a="fs">전체화면</button><span>v' + KIOSK_VERSION + '</span></footer>' +
+    '<footer><button data-a="fs">전체화면</button><span>v' + KIOSK_VERSION + '</span><button data-a="reload">⟳ 새로고침</button></footer>' +
     ovHtml() + (V.online ? '' : '<div class="off">인터넷 연결이 끊겼어요 · 원장님께 말해 주세요</div>');
 }
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'x'];
@@ -183,6 +183,7 @@ document.addEventListener('click', async e => {
   const a = el.dataset.a;
   if (a === 'fs') { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch (x) { } return; }
   if (a === 'cancel') { clearTimeout(V.timer); V.ov = null; return render(); }
+  if (a === 'reload') { el.textContent = '불러오는 중…'; try { const r = await navigator.serviceWorker?.getRegistration('./kiosk.html'); await r?.update(); } catch (x) { } location.reload(); return; }
   if (a === 'start') { V.ov = { t: 'pin', out: el.dataset.v === 'out', code: '' }; render(); return idle(); }
   if (a === 'k' && V.ov && V.ov.t === 'pin') {
     const o = V.ov; o.msg = '';
