@@ -300,7 +300,7 @@ export default {
       }
       if (url.pathname === '/hw-orphans' && req.method === 'GET') {
         await requireTeacher(req); const by = {}; let cur = null;
-        do { const l = await env.FILES.list({ prefix: 'h/', cursor: cur, limit: 1000, include: ['httpMetadata'] }); l.objects.forEach(o => { const h = o.key.split('/')[1]; const b = by[h] || (by[h] = { hw: h, n: 0, last: 0, size: 0 }); b.n++; b.size += o.size; b.last = Math.max(b.last, +new Date(o.uploaded)); }); cur = l.truncated ? l.cursor : null; } while (cur);
+        do { const l = await env.FILES.list(Object.assign({ prefix: 'h/', limit: 1000 }, cur ? { cursor: cur } : {})); l.objects.forEach(o => { const h = o.key.split('/')[1]; const b = by[h] || (by[h] = { hw: h, n: 0, last: 0, size: 0 }); b.n++; b.size += o.size; b.last = Math.max(b.last, +new Date(o.uploaded)); }); cur = l.truncated ? l.cursor : null; } while (cur);
         return json(req, { list: Object.values(by) });
       }
       if (url.pathname === '/hwr-sync' && req.method === 'POST') {
@@ -336,7 +336,7 @@ export default {
       }
       if (url.pathname === '/usage') {
         await requireTeacher(req); let bytes = 0, n = 0, cur;
-        for (const pre of ['b/', 'h/']) { cur = null; do { const l = await env.FILES.list({ prefix: pre, cursor: cur, limit: 1000 }); l.objects.forEach(o => { bytes += o.size; n++; }); cur = l.truncated ? l.cursor : null; } while (cur); }
+        for (const pre of ['b/', 'h/']) { cur = null; do { const l = await env.FILES.list(Object.assign({ prefix: pre, limit: 1000 }, cur ? { cursor: cur } : {})); l.objects.forEach(o => { bytes += o.size; n++; }); cur = l.truncated ? l.cursor : null; } while (cur); }
         return json(req, { bytes, n, free: 10 * 1024 ** 3 });
       }
       return json(req, { ok: true, service: 'themilchak push', files: !!env.FILES });
