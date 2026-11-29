@@ -105,9 +105,12 @@ service cloud.firestore {
         || (isKiosk() && resource.data.st != '결석' && resource.data.logged == true && !('out' in resource.data) && onlyKeys(['out']));
     }
     match /reqs/{id} {
-      allow read: if isTeacher() || linked(resource.data.sid);
-      allow create: if isStudentOf(request.resource.data.sid) && request.resource.data.uid == request.auth.uid
-        && request.resource.data.st == 'pending';
+      allow read: if isTeacher() || linked(resource.data.sid) || isKiosk();
+      allow create: if (isStudentOf(request.resource.data.sid) && request.resource.data.uid == request.auth.uid
+        && request.resource.data.st == 'pending')
+        // 출결 태블릿: 수업 예정이 아닌 날 등원 승인 요청
+        || (isKiosk() && request.resource.data.uid == request.auth.uid && request.resource.data.st == 'pending' && request.resource.data.by == 'kiosk'
+        && request.resource.data.keys().hasOnly(['sid', 'uid', 'at', 'date', 'st', 'ts', 'by']));
       allow update: if isTeacher();
       allow delete: if isTeacher() || (isStudentOf(resource.data.sid) && resource.data.uid == request.auth.uid && resource.data.st == 'pending');
     }

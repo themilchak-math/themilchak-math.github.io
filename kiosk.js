@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(학생 관리 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.1.5';
+export const KIOSK_VERSION = '1.2.0';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -25,7 +25,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const lateLabel = t => t && t < '0' + DAY_CUT + ':00' ? '새벽 ' + t : t;
 const $ = id => document.getElementById(id);
 
-const D = { cfg: null, students: [], att: {}, sched: {}, exams: [], kreq: null, day: off(0) };
+const D = { cfg: null, students: [], att: {}, sched: {}, exams: [], reqs: {}, kreq: null, day: off(0) };
 const V = { ov: null, busy: false, online: navigator.onLine, timer: null };
 let unsub = [];
 
@@ -58,6 +58,7 @@ function subscribe() {
   const er = e => { console.warn(e); if (e && e.code === 'permission-denied') render(); };
   dataUnsub.push(onSnapshot(collection(db, 'students'), s => { D.students = s.docs.map(d => Object.assign({ id: d.id }, d.data())).filter(x => !x.left); render(); }, er));
   dataUnsub.push(onSnapshot(query(collection(db, 'att'), where('date', '==', D.day)), s => { D.att = {}; s.docs.forEach(d => { const x = d.data(); D.att[x.sid] = x; }); render(); }, er));
+  dataUnsub.push(onSnapshot(query(collection(db, 'reqs'), where('date', '==', D.day)), s => { D.reqs = {}; s.docs.forEach(d => { const x = d.data(); if (x.st === 'pending') D.reqs[x.sid] = Object.assign({ id: d.id }, x); }); render(); }, er));
   dataUnsub.push(onSnapshot(collection(db, 'sched'), s => { D.sched = {}; s.docs.forEach(d => { D.sched[d.id] = d.data(); }); render(); }, er));
   dataUnsub.push(onSnapshot(collection(db, 'exams'), s => { D.exams = s.docs.map(d => d.data()); render(); }, er));
 }
@@ -71,6 +72,7 @@ function stateOf(s) {
   if (r && r.st === '결석') return { k: 'abs', st: '결석', p };
   if (r && r.out) return { k: 'out', st: '하원 ' + lateLabel(r.out), p };
   if (r) return { k: 'in', st: '등원 ' + r.at + (r.logged ? ' · 기록 완료' : ''), p };
+  if (D.reqs[s.id]) return { k: 'req', st: '승인 대기 ' + D.reqs[s.id].at, p };
   return { k: p ? 'exp' : 'none', st: p ? '아직 안 왔어요' : '', p };
 }
 const mini = (s, x) => '<div class="m ' + x.k + '"><b>' + esc(s.name) + (x.p === 'extra' ? ' <i>보충</i>' : '') + '</b><span>' + esc(x.st) + '</span></div>';
@@ -89,8 +91,8 @@ function render(errMsg) {
   }
   const d = new Date(D.day + 'T00:00');
   const list = D.students.map(s => ({ s, x: stateOf(s) }));
-  const order = { in: 0, exp: 1, out: 2, abs: 3, none: 4 };
-  const today = list.filter(o => o.x.p || D.att[o.s.id]).sort((a, b) => order[a.x.k] - order[b.x.k] || a.s.name.localeCompare(b.s.name, 'ko'));
+  const order = { req: 0, in: 1, exp: 2, out: 3, abs: 4, none: 5 };
+  const today = list.filter(o => o.x.p || D.att[o.s.id] || D.reqs[o.s.id]).sort((a, b) => order[a.x.k] - order[b.x.k] || a.s.name.localeCompare(b.s.name, 'ko'));
   const nIn = list.filter(o => o.x.k === 'in').length;
   el.innerHTML = '<header><div class="brand">더밀착수학<small>출결</small></div><div class="clock"><b id="clk">' + hm() + '</b><span>' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + WD[d.getDay()] + '요일</span></div></header>' +
     '<div class="big"><button class="bin" data-a="start" data-v="in"><em>👋</em>등원<small>올 때 누르기</small></button><button class="bout" data-a="start" data-v="out"><em>🏠</em>하원<small>갈 때 누르기</small></button></div>' +
@@ -153,6 +155,17 @@ function findBy(code) { return D.students.filter(s => (s.p4 || []).includes(code
 async function record(s, out) {
   const r = D.att[s.id];
   if (!out && r) { V.ov = r.st === '결석' ? { t: 'info', name: s.name, msg: '오늘 결석으로 처리돼 있어요. 원장님께 말해 주세요.' } : { t: 'info', name: s.name, msg: '이미 ' + r.at + '에 등원했어요.' + (r.out ? '' : ' 갈 때는 하원을 눌러 주세요.') }; render(); return closeIn(4000); }
+  // 정규 요일·보충이 아닌 날은 원장님 승인 요청 (일정 정보가 없으면 그대로 허용)
+  if (!out && !r && plannedOn(D.sched[s.id], D.day, offDay(D.day)) === false) {
+    if (D.reqs[s.id]) { V.ov = { t: 'info', name: s.name, msg: '이미 ' + D.reqs[s.id].at + '에 등원 승인을 요청했어요.\n원장님이 승인하면 등원돼요.' }; render(); return closeIn(4500); }
+    V.busy = true;
+    try {
+      const t = hm(); await addDoc(collection(db, 'reqs'), { sid: s.id, uid: auth.currentUser.uid, at: t, date: D.day, st: 'pending', ts: Date.now(), by: 'kiosk' });
+      sendPush(db, auth, ['teacher'], '[등원 요청] ' + s.name + ' 학생 ' + t + ' 등원 · 오늘 수업 예정 아님 (출결 태블릿) · 승인해 주세요', { tag: 'req' });
+      V.ov = { t: 'info', name: s.name, msg: '오늘은 수업 예정일이 아니에요.\n원장님께 등원 승인을 요청했어요.\n승인되면 등원으로 기록돼요.' };
+    } catch (x) { V.ov = { t: 'err', msg: '요청하지 못했어요 (' + (x.code || x.message) + '). 원장님께 말해 주세요.' }; }
+    V.busy = false; render(); return closeIn(5000);
+  }
   if (out && !r) { V.ov = { t: 'info', name: s.name, msg: '오늘 등원 기록이 없어요. 원장님께 말해 주세요.' }; render(); return closeIn(4500); }
   if (out && r.st === '결석') { V.ov = { t: 'info', name: s.name, msg: '오늘 결석으로 처리돼 있어요. 원장님께 말해 주세요.' }; render(); return closeIn(4000); }
   if (out && r.out) { V.ov = { t: 'info', name: s.name, msg: '이미 ' + lateLabel(r.out) + '에 하원했어요.' }; render(); return closeIn(3500); }
@@ -173,7 +186,7 @@ function submit() {
   const o = V.ov; const hits = findBy(o.code);
   if (!hits.length) { o.msg = '등록된 번호가 없어요. 다시 입력해 주세요'; o.code = ''; o.shake = true; pinPaint(); setTimeout(() => { if (V.ov === o) { o.shake = false; pinPaint(); } }, 500); return idle(); }
   // 형제 등 같은 번호가 여러 명이면: 지금 할 수 있는 학생(등원이면 아직 안 온, 하원이면 수업중)을 먼저 보고, 그래도 여럿이면 고르기
-  const can = hits.filter(s => { const r = D.att[s.id]; return o.out ? (r && r.st !== '결석' && !r.out && r.logged) : !r; });
+  const can = hits.filter(s => { const r = D.att[s.id]; return o.out ? (r && r.st !== '결석' && !r.out && r.logged) : (!r && !D.reqs[s.id]); });
   const pool = can.length ? can : hits;
   if (pool.length === 1) return record(pool[0], o.out);
   V.ov = { t: 'pick', out: o.out, list: pool.sort((a, b) => a.name.localeCompare(b.name, 'ko')) }; render(); idle();
