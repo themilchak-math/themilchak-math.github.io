@@ -14,7 +14,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.10.2';
+const APP_VERSION = '2.10.3';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -257,6 +257,10 @@ function mealCardApp(){
 function tHome(){
   const day=curDay();const P=dayPlan(day);const a=P.a;
   const present=D.students.filter(s=>a[s.id]&&a[s.id].st!=='결석').length;const expIn=P.exp.filter(x=>a[x.id]&&a[x.id].st!=='결석').length;
+  const extraIn=Math.max(0,present-expIn);const inL=D.students.filter(s=>a[s.id]&&a[s.id].st!=='결석');const allOut=present>0&&P.exp.every(x=>a[x.id])&&inL.every(s=>a[s.id].out);
+  const kpiApp=()=>P.plan&&!P.exp.length&&!present?'<div><b style="font-size:17px;color:#8a8fa3">😴 수업 없음</b><span>오늘 예정된 수업이 없어요</span></div>'
+    :allOut?'<div><b style="font-size:17px;color:#1a7f4b">✅ 수업 종료</b><span>'+present+'명 모두 하원</span></div>'
+    :'<div><b>'+(P.plan?present+'/'+(P.exp.length+extraIn):present+'/'+D.students.length)+'</b><span>'+(P.plan?'예정 등원'+(P.ex.length?' (보충 '+P.ex.length+')':'')+(extraIn?' · 예정 외 '+extraIn:''):'등원')+'</span></div>';
   const notYet=P.exp.filter(x=>!a[x.id]);const rg=notYet.filter(x=>!P.exSet.has(x.id)),sp=notYet.filter(x=>P.exSet.has(x.id));
   const cand=D.students.filter(x=>P.rk(x)<2&&!(a[x.id]&&a[x.id].st!=='결석'));
   const toCheck=D.hw.filter(h=>h.st==='done');
@@ -266,7 +270,7 @@ function tHome(){
   (isOwnerMe()&&stPending().length?'<div class="card" style="border-color:var(--warn)"><h3>부원장 가입 승인 <small>'+stPending().length+'건</small></h3>'+staffRows().replace(/<div class="row"/g,'<div class="row"')+'</div>':'')+
   (mPending().length?'<div class="card" style="border-color:var(--warn)"><h3>가입 승인 대기 <small>'+mPending().length+'건</small></h3>'+mReqRows()+'</div>':'')+
   (pending().length?'<div class="card" style="border-color:var(--acc)"><h3>등원 승인 대기 <small>'+pending().length+'건</small></h3>'+reqRows()+'</div>':'')+(isOwnerMe()&&(D.apply||[]).length?'<div class="card" style="border-color:var(--acc)"><h3>신규 등록 신청 <small>'+D.apply.length+'건</small></h3>'+D.apply.map(a=>'<div class="row"><div class="grow"><div class="nm">'+esc(a.name)+' <small class="sub">'+esc(a.school)+' '+esc(a.grade)+'</small></div><div class="sub">'+esc(a.memo||'')+'</div></div></div>').join('')+'<p class="sub" style="margin:8px 0 0">PC 관리자 › 학생 관리에서 [승인]을 누르면 등록이 한 번에 끝나요.</p></div>':'')+absTeacherCard()+
-  '<div class="stats"><div><b>'+(P.plan?expIn+'/'+P.exp.length:present+'/'+D.students.length)+'</b><span>'+(P.plan?'예정 등원'+(P.ex.length?' (보충 '+P.ex.length+')':''):'등원')+'</span></div><div><b>'+toCheck.length+'</b><span>확인할 숙제</span></div><div><b>'+unreadTeacher()+'</b><span>새 메시지</span></div></div>'+
+  '<div class="stats">'+kpiApp()+'<div><b>'+toCheck.length+'</b><span>확인할 숙제</span></div><div><b>'+unreadTeacher()+'</b><span>새 메시지</span></div></div>'+
   (P.ev.length?'<div class="card"'+(P.ev.some(e=>evKind(e)==='off')?' style="border-color:var(--acc)"':'')+'><h3>일정</h3>'+P.ev.map(e=>examRow(e,false)).join('')+'</div>':'')+
   '<div class="card"><h3>출결</h3>'+dayNav(day)+
   (P.plan||P.ex.length?'<div style="margin:0 0 10px;padding:10px;border-radius:12px;background:var(--soft);border:1px solid var(--line)"><div class="sub" style="font-weight:700;margin-bottom:4px">아직 안 온 학생</div>'+(notYet.length?rg.map(x=>'<b>'+esc(x.name)+'</b>'+noshowBtn(x,day)).join(' · ')+(sp.length?(rg.length?' &nbsp; ':'')+'<span class="chip c-pri">보충</span> '+sp.map(x=>'<b>'+esc(x.name)+'</b>'+noshowBtn(x,day)+' <button class="btn sm ghost" style="padding:2px 8px" data-act="exDel" data-id="'+x.id+'">×</button>').join(' · '):''):'<span class="sub">'+(P.reg&&!P.reg.length&&P.ev.some(e=>evKind(e)==='off')?'교습소 휴무일이에요':'예정된 학생이 모두 왔어요')+'</span>')+'</div>':'')+
