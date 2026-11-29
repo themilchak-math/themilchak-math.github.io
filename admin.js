@@ -15,7 +15,7 @@ import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.28.0';
+const ADMIN_VERSION = '2.28.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -296,7 +296,7 @@ const kDev = ua => { ua = ua || ''; const m = /;\s*([^;)]+?)\s+Build\//.exec(ua)
 function kioskCard() {
   if (!isOwnerMe()) return ''; const on = (D.cfg && D.cfg.kiosks) || []; const ks = D.kiosk || [];
   const live = ks.filter(k => on.includes(k.id)), wait = ks.filter(k => !on.includes(k.id) && Date.now() - (k.ts || 0) < 7 * 864e5);
-  return '<section class="card"><h2>출결 태블릿 <span class="sub">입구 태블릿에서 학생이 이름을 눌러 등원·하원</span></h2>' +
+  return '<section class="card"><h2>출결 태블릿 <span class="sub">입구 태블릿에서 등원·하원 누르고 휴대폰 뒤 4자리 입력</span></h2>' +
     '<p class="sub" style="margin:0 0 10px">태블릿 크롬에서 <b>themilchak-math.github.io/kiosk.html</b> 을 열면 6자리 번호가 나와요. 그 번호가 아래에 보이면 <b>연결</b>을 누르세요. 태블릿 전용 계정은 출결 기록과 학생 이름·수업 일정만 볼 수 있어요.</p>' +
     (wait.length ? wait.map(k => '<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border:1.5px solid var(--pri);border-radius:10px;margin-bottom:6px"><b style="font-size:20px;letter-spacing:3px">' + esc(k.code) + '</b><span class="sub" style="flex:1">' + esc(kDev(k.ua)) + ' · ' + esc(new Date(k.ts).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) + ' 요청</span><button class="btn sm" data-a="kOk" data-id="' + esc(k.id) + '">연결</button><button class="btn xs ghost" data-a="kDel" data-id="' + esc(k.id) + '">지우기</button></div>').join('') : '') +
     (live.length ? live.map(k => '<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px">' + chip('연결됨', 'ok') + '<span style="flex:1">' + esc(kDev(k.ua)) + '</span><button class="btn xs ghost" data-a="kOff" data-id="' + esc(k.id) + '">' + (V.kOff === k.id ? '한 번 더 누르면 해제' : '연결 해제') + '</button></div>').join('') : (wait.length ? '' : '<p class="sub" style="margin:0">연결된 태블릿이 없어요</p>')) +
@@ -1091,12 +1091,19 @@ const fail = (e, m) => { console.error(e); toast(m || '저장하지 못했어요
 /* ---------- 데이터 ---------- */
 let unsubs = [];
 let schedT = null; const schedSoon = () => { clearTimeout(schedT); schedT = setTimeout(() => syncSched(db, { students: D.students, fin: isOwnerMe() ? D.fin : null, extra: D.extra, sched: D.sched, owner: isOwnerMe() && !!D.finLoaded, today: TODAY }), 1500); };
+// 출결 태블릿 번호 입력용: 학생별 휴대폰 뒤 4자리(학생 번호, 없으면 부모님 번호)를 students.p4에 맞춰 둠 (원장님 기기만)
+let p4T = null; const p4Soon = () => { if (!isOwnerMe()) return; clearTimeout(p4T); p4T = setTimeout(syncP4, 2000); };
+const p4Of = sid => { const ms = (D.members || []).filter(m => m.sid === sid && m.phone); const st = ms.filter(m => m.rel === 'student'); const use = st.length ? st : ms.filter(m => m.rel === 'mother' || m.rel === 'father'); return [...new Set(use.map(m => String(m.phone).replace(/\D/g, '').slice(-4)).filter(x => x.length === 4))].sort(); };
+async function syncP4() {
+  if (!isOwnerMe() || !D.students.length || !D.membersLoaded) return;
+  for (const st of D.students) { if (st.left) continue; const want = p4Of(st.id); if (JSON.stringify(want) !== JSON.stringify(st.p4 || [])) await updateDoc(doc(db, 'students', st.id), { p4: want }).catch(e => console.warn('p4', e)); }
+}
 const L = (q, fn) => unsubs.push(onSnapshot(q, fn, e => console.warn('구독 오류', e.code)));
 function subscribe() {
   L(doc(db, 'config', 'main'), d => { D.cfg = d.exists() ? d.data() : null; sr(); });
   L(doc(db, 'config', 'hid'), d => { D.hid = d.exists() ? d.data() : {}; sr(); });
   setTimeout(() => { syncTeacherSubs(db, auth); if (isOwnerMe()) syncOwnerSub(auth); }, 4000);
-  L(collection(db, 'students'), s => { D.students = docs(s).sort((a, b) => a.name.localeCompare(b.name, 'ko')); if (isOwnerMe()) { const nl = D.students.filter(x => x.left && !x.leftAt); if (nl.length) { const b = writeBatch(db); nl.forEach(x => b.update(doc(db, 'students', x.id), { leftAt: TODAY })); b.commit().catch(e => console.warn(e)); } } sr(); });
+  L(collection(db, 'students'), s => { D.students = docs(s).sort((a, b) => a.name.localeCompare(b.name, 'ko')); p4Soon(); if (isOwnerMe()) { const nl = D.students.filter(x => x.left && !x.leftAt); if (nl.length) { const b = writeBatch(db); nl.forEach(x => b.update(doc(db, 'students', x.id), { leftAt: TODAY })); b.commit().catch(e => console.warn(e)); } } sr(); });
   L(query(collection(db, 'att'), where('date', '>=', off(-400))), s => { D.att = {}; docs(s).forEach(x => { (D.att[x.date] || (D.att[x.date] = {}))[x.sid] = x; }); sr(); });
   L(query(collection(db, 'msgs'), where('ts', '>=', now() - 150 * 864e5)), s => { D.threads = {}; docs(s).forEach(m => (D.threads[m.th] || (D.threads[m.th] = [])).push(m)); Object.values(D.threads).forEach(t => t.sort((a, b) => (a.ts || 0) - (b.ts || 0))); if (V.chat && V.page === 'msg') markRead(V.chat); sr(); });
   L(collection(db, 'hw'), s => { D.hw = docs(s); sr(); });
@@ -1104,7 +1111,7 @@ function subscribe() {
   L(collection(db, 'notices'), s => { D.notices = docs(s); sr(); });
   L(query(collection(db, 'reqs'), where('st', '==', 'pending')), s => { D.req = docs(s); sr(); });
   L(collection(db, 'push'), s => { D.push = Object.fromEntries(s.docs.map(d => [d.id, (d.data().subs || []).map(x => x.endpoint)])); sr(); });
-  L(collection(db, 'members'), s => { D.members = docs(s); sr(); });
+  L(collection(db, 'members'), s => { D.members = docs(s); D.membersLoaded = true; sr(); p4Soon(); });
   L(collection(db, 'exams'), s => { D.exams = docs(s); sr(); });
   L(collection(db, 'staff'), s => { D.staff = docs(s); sr(); });
   L(query(collection(db, 'abs'), where('date', '>=', off(-400))), s => { D.abs = docs(s); sr(); });

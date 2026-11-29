@@ -4,7 +4,7 @@
   "start_url": "./kiosk.html",
   "scope": "./kiosk.html",
   "display": "fullscreen",
-  "orientation": "landscape",
+  "orientation": "portrait",
   "background_color": "#14182b",
   "theme_color": "#14182b",
   "icons": [

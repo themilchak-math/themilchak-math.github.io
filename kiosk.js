@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(학생 관리 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.0.0';
+export const KIOSK_VERSION = '1.1.0';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -70,10 +70,10 @@ function stateOf(s) {
   const r = D.att[s.id]; const p = plannedOn(D.sched[s.id], D.day, offDay(D.day));
   if (r && r.st === '결석') return { k: 'abs', st: '결석', p };
   if (r && r.out) return { k: 'out', st: '하원 ' + lateLabel(r.out), p };
-  if (r) return { k: 'in', st: '등원 ' + r.at, act: '누르면 하원', p };
-  return { k: p ? 'exp' : 'none', st: '누르면 등원', p };
+  if (r) return { k: 'in', st: '등원 ' + r.at, p };
+  return { k: p ? 'exp' : 'none', st: p ? '아직 안 왔어요' : '', p };
 }
-const card = (s, x) => '<button class="s ' + x.k + '" data-a="tap" data-id="' + esc(s.id) + '">' + (x.p === 'extra' ? '<span class="tag">보충</span>' : '') + '<div><div class="n">' + esc(s.name) + '</div><div class="g">' + esc(s.grade || '') + '</div></div><div class="st">' + esc(x.st) + (x.act ? '<small style="display:block;font-weight:500;opacity:.8;margin-top:2px">' + esc(x.act) + '</small>' : '') + '</div></button>';
+const mini = (s, x) => '<div class="m ' + x.k + '"><b>' + esc(s.name) + (x.p === 'extra' ? ' <i>보충</i>' : '') + '</b><span>' + esc(x.st) + '</span></div>';
 
 function render(errMsg) {
   const el = $('app'); if (!el) return;
@@ -87,32 +87,33 @@ function render(errMsg) {
   }
   const d = new Date(D.day + 'T00:00');
   const list = D.students.map(s => ({ s, x: stateOf(s) }));
-  const byName = (a, b) => a.s.name.localeCompare(b.s.name, 'ko');
-  const today = list.filter(o => o.x.p || D.att[o.s.id]).sort(byName);
-  const rest = list.filter(o => !(o.x.p || D.att[o.s.id])).sort(byName);
+  const order = { in: 0, exp: 1, out: 2, abs: 3, none: 4 };
+  const today = list.filter(o => o.x.p || D.att[o.s.id]).sort((a, b) => order[a.x.k] - order[b.x.k] || a.s.name.localeCompare(b.s.name, 'ko'));
   const nIn = list.filter(o => o.x.k === 'in').length;
-  el.innerHTML = '<header><div class="brand">더밀착수학 출결<small>' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WD[d.getDay()] + ') · 지금 수업중 ' + nIn + '명</small></div>' +
-    '<div class="tools"><button data-a="fs">전체화면</button></div>' +
-    '<div class="clock"><b id="clk">' + hm() + '</b><span>v' + KIOSK_VERSION + '</span></div></header>' +
-    '<div class="hint"><b>올 때, 갈 때 내 이름을 꼭 눌러 주세요.</b> 부모님께 등원·하원 알림이 가요.</div>' +
-    '<main>' + (offDay(D.day) ? '<div class="empty">오늘은 교습소 휴무일이에요</div>' : '') +
-    '<h2>오늘 수업</h2>' + (today.length ? '<div class="grid">' + today.map(o => card(o.s, o.x)).join('') + '</div>' : '<div class="empty">오늘 예정된 학생이 없어요. 아래에서 이름을 찾아 눌러 주세요.</div>') +
-    (rest.length ? '<div class="others"><h2>그 밖의 학생</h2><div class="grid">' + rest.map(o => card(o.s, o.x)).join('') + '</div></div>' : '') +
-    '</main>' + ovHtml() + (V.online ? '' : '<div class="off">인터넷 연결이 끊겼어요 · 원장님께 말해 주세요</div>');
+  el.innerHTML = '<header><div class="brand">더밀착수학<small>출결</small></div><div class="clock"><b id="clk">' + hm() + '</b><span>' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + WD[d.getDay()] + '요일</span></div></header>' +
+    '<div class="big"><button class="bin" data-a="start" data-v="in"><em>👋</em>등원<small>올 때 누르기</small></button><button class="bout" data-a="start" data-v="out"><em>🏠</em>하원<small>갈 때 누르기</small></button></div>' +
+    '<div class="hint">누른 다음 <b>내 휴대폰 번호 뒤 4자리</b>를 입력하면 부모님께 알림이 가요</div>' +
+    '<section class="board"><h2>오늘 수업 <span>지금 수업중 ' + nIn + '명</span></h2>' + (offDay(D.day) ? '<div class="empty">오늘은 교습소 휴무일이에요</div>' : '') +
+    (today.length ? '<div class="mgrid">' + today.map(o => mini(o.s, o.x)).join('') + '</div>' : '<div class="empty">오늘 예정된 학생이 없어요</div>') + '</section>' +
+    '<footer><button data-a="fs">전체화면</button><span>v' + KIOSK_VERSION + '</span></footer>' +
+    ovHtml() + (V.online ? '' : '<div class="off">인터넷 연결이 끊겼어요 · 원장님께 말해 주세요</div>');
 }
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'x'];
 function ovHtml() {
   const o = V.ov; if (!o) return '';
-  if (o.t === 'ask') return '<div class="ov" data-a="cancel"><div class="box" data-stop="1"><div class="n">' + esc(o.name) + '</div><div class="q">' + (o.out ? '지금 <b>하원</b>할까요?' : '지금 <b>등원</b>할까요?') + '</div><div class="row"><button class="no" data-a="cancel">아니요</button><button class="go' + (o.out ? ' out' : '') + '" data-a="ok">' + (o.out ? '하원' : '등원') + '</button></div><div class="cd" id="cd"></div></div></div>';
-  if (o.t === 'done') return '<div class="ov" data-a="cancel"><div class="box ok' + (o.out ? ' bye' : '') + '"><div class="big">' + (o.out ? '👋' : '✅') + '</div><div class="n" style="margin-top:12px">' + esc(o.name) + '</div><div class="q">' + esc(o.msg) + '</div></div></div>';
-  if (o.t === 'info') return '<div class="ov" data-a="cancel"><div class="box"><div class="n" style="font-size:40px">' + esc(o.name) + '</div><div class="q" style="margin-bottom:0">' + esc(o.msg) + '</div></div></div>';
+  if (o.t === 'pin') return '<div class="ov"><div class="box pin ' + (o.out ? 'o' : 'i') + '"><div class="ttl">' + (o.out ? '🏠 하원' : '👋 등원') + '</div><div class="q">내 휴대폰 번호 <b>뒤 4자리</b></div>' +
+    '<div class="dots' + (o.shake ? ' shake' : '') + '">' + [0, 1, 2, 3].map(i => '<span class="' + (i < o.code.length ? 'on' : '') + '">' + (o.code[i] || '') + '</span>').join('') + '</div>' +
+    (o.msg ? '<div class="pmsg">' + esc(o.msg) + '</div>' : '<div class="pmsg"> </div>') +
+    '<div class="pad">' + KEYS.map(k => k === 'del' ? '<button data-a="k" data-v="del" class="fn">지우기</button>' : k === 'x' ? '<button data-a="cancel" class="fn">취소</button>' : '<button data-a="k" data-v="' + k + '">' + k + '</button>').join('') + '</div></div></div>';
+  if (o.t === 'pick') return '<div class="ov"><div class="box pin ' + (o.out ? 'o' : 'i') + '"><div class="ttl">' + (o.out ? '🏠 하원' : '👋 등원') + '</div><div class="q">누구인가요?</div><div class="pick">' + o.list.map(s => '<button data-a="pick" data-id="' + esc(s.id) + '">' + esc(s.name) + '<small>' + esc(s.grade || '') + '</small></button>').join('') + '</div><button class="no" data-a="cancel" style="width:100%;margin-top:14px">취소</button></div></div>';
+  if (o.t === 'done') return '<div class="ov" data-a="cancel"><div class="box ok' + (o.out ? ' bye' : '') + '"><div class="bigi">' + (o.out ? '👋' : '✅') + '</div><div class="n">' + esc(o.name) + '</div><div class="q">' + esc(o.msg) + '</div></div></div>';
+  if (o.t === 'info') return '<div class="ov" data-a="cancel"><div class="box"><div class="n" style="font-size:40px">' + esc(o.name || '') + '</div><div class="q" style="margin-bottom:0">' + esc(o.msg) + '</div></div></div>';
   if (o.t === 'err') return '<div class="ov" data-a="cancel"><div class="box err"><div class="q" style="margin:0">' + esc(o.msg) + '</div></div></div>';
   return '';
 }
 function closeIn(ms) { clearTimeout(V.timer); V.timer = setTimeout(() => { V.ov = null; render(); }, ms); }
-function askCountdown() {
-  let n = 8; const tick = () => { const c = $('cd'); if (!V.ov || V.ov.t !== 'ask') return; if (n <= 0) { V.ov = null; return render(); } if (c) c.textContent = n + '초 뒤 자동으로 닫혀요'; n--; V.timer = setTimeout(tick, 1000); };
-  clearTimeout(V.timer); tick();
-}
+// 입력 중 20초 동안 아무것도 안 누르면 처음 화면으로
+function idle() { clearTimeout(V.timer); V.timer = setTimeout(() => { V.ov = null; render(); }, 20000); }
 
 /* ---------- 소리 ---------- */
 let ac = null;
@@ -143,29 +144,40 @@ async function doOut(s) {
   return t;
 }
 
+// 번호 뒤 4자리로 학생 찾기: 학생 본인 번호, 학생 번호가 없으면 부모님 번호 (관리자가 students.p4에 맞춰 둠)
+function findBy(code) { return D.students.filter(s => (s.p4 || []).includes(code)); }
+async function record(s, out) {
+  const r = D.att[s.id];
+  if (!out && r) { V.ov = r.st === '결석' ? { t: 'info', name: s.name, msg: '오늘 결석으로 처리돼 있어요. 원장님께 말해 주세요.' } : { t: 'info', name: s.name, msg: '이미 ' + r.at + '에 등원했어요.' + (r.out ? '' : ' 갈 때는 하원을 눌러 주세요.') }; render(); return closeIn(4000); }
+  if (out && !r) { V.ov = { t: 'info', name: s.name, msg: '오늘 등원 기록이 없어요. 원장님께 말해 주세요.' }; render(); return closeIn(4500); }
+  if (out && r.st === '결석') { V.ov = { t: 'info', name: s.name, msg: '오늘 결석으로 처리돼 있어요. 원장님께 말해 주세요.' }; render(); return closeIn(4000); }
+  if (out && r.out) { V.ov = { t: 'info', name: s.name, msg: '이미 ' + lateLabel(r.out) + '에 하원했어요.' }; render(); return closeIn(3500); }
+  V.busy = true;
+  try { const t = out ? await doOut(s) : await doIn(s); beep(out); V.ov = { t: 'done', name: s.name, out, msg: out ? lateLabel(t) + ' 하원 · 오늘도 수고했어요!' : t + ' 등원 · 오늘도 화이팅!' }; }
+  catch (x) { V.ov = { t: 'err', msg: '기록하지 못했어요 (' + (x.code || x.message) + '). 다시 해 보거나 원장님께 말해 주세요.' }; }
+  V.busy = false; render(); closeIn(V.ov.t === 'err' ? 5000 : 2800);
+}
+function submit() {
+  const o = V.ov; const hits = findBy(o.code);
+  if (!hits.length) { o.msg = '등록된 번호가 없어요. 다시 입력해 주세요'; o.code = ''; o.shake = true; render(); setTimeout(() => { if (V.ov === o) { o.shake = false; render(); } }, 500); return idle(); }
+  // 형제 등 같은 번호가 여러 명이면: 지금 할 수 있는 학생(등원이면 아직 안 온, 하원이면 수업중)을 먼저 보고, 그래도 여럿이면 고르기
+  const can = hits.filter(s => { const r = D.att[s.id]; return o.out ? (r && r.st !== '결석' && !r.out) : !r; });
+  const pool = can.length ? can : hits;
+  if (pool.length === 1) return record(pool[0], o.out);
+  V.ov = { t: 'pick', out: o.out, list: pool.sort((a, b) => a.name.localeCompare(b.name, 'ko')) }; render(); idle();
+}
 document.addEventListener('click', async e => {
-  const el = e.target.closest('[data-a]'); if (!el) return;
-  if (e.target.closest('[data-stop]') && el.dataset.a === 'cancel' && !e.target.closest('button')) return;
+  const el = e.target.closest('[data-a]'); if (!el || V.busy) return;
   const a = el.dataset.a;
   if (a === 'fs') { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch (x) { } return; }
   if (a === 'cancel') { clearTimeout(V.timer); V.ov = null; return render(); }
-  if (a === 'tap') {
-    const s = D.students.find(x => x.id === el.dataset.id); if (!s) return; const r = D.att[s.id];
-    if (r && r.st === '결석') { V.ov = { t: 'info', name: s.name, msg: '오늘 결석으로 처리돼 있어요. 원장님께 말해 주세요.' }; render(); return closeIn(4000); }
-    if (r && r.out) { V.ov = { t: 'info', name: s.name, msg: '오늘 ' + lateLabel(r.out) + '에 이미 하원했어요.' }; render(); return closeIn(3500); }
-    V.ov = { t: 'ask', sid: s.id, name: s.name, out: !!r }; render(); return askCountdown();
+  if (a === 'start') { V.ov = { t: 'pin', out: el.dataset.v === 'out', code: '' }; render(); return idle(); }
+  if (a === 'k' && V.ov && V.ov.t === 'pin') {
+    const o = V.ov; o.msg = '';
+    if (el.dataset.v === 'del') o.code = o.code.slice(0, -1); else if (o.code.length < 4) o.code += el.dataset.v;
+    render(); idle(); if (o.code.length === 4) setTimeout(() => { if (V.ov === o && o.code.length === 4) submit(); }, 150); return;
   }
-  if (a === 'ok') {
-    if (V.busy || !V.ov) return; const o = V.ov; const s = D.students.find(x => x.id === o.sid); if (!s) return;
-    V.busy = true; clearTimeout(V.timer);
-    try {
-      const fresh = D.att[s.id];
-      if (!o.out && fresh) { V.ov = { t: 'info', name: s.name, msg: '이미 ' + fresh.at + '에 등원했어요.' }; }
-      else if (o.out && fresh && fresh.out) { V.ov = { t: 'info', name: s.name, msg: '이미 하원했어요.' }; }
-      else { const t = o.out ? await doOut(s) : await doIn(s); beep(o.out); V.ov = { t: 'done', name: s.name, out: o.out, msg: o.out ? lateLabel(t) + ' 하원 · 오늘도 수고했어요!' : t + ' 등원 · 오늘도 화이팅!' }; }
-    } catch (x) { V.ov = { t: 'err', msg: '기록하지 못했어요 (' + (x.code || x.message) + '). 다시 눌러 주거나 원장님께 말해 주세요.' }; }
-    V.busy = false; render(); closeIn(V.ov && V.ov.t === 'err' ? 5000 : 2600);
-  }
+  if (a === 'pick' && V.ov && V.ov.t === 'pick') { const s = D.students.find(x => x.id === el.dataset.id); if (s) return record(s, V.ov.out); }
 });
 
 /* ---------- 화면 꺼짐 방지·연결 상태 ---------- */
