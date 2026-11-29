@@ -123,7 +123,8 @@ service cloud.firestore {
         && (!('photos' in request.resource.data) || (request.resource.data.photos is list && request.resource.data.photos.size() <= 10)));
     }
     match /logs/{id} {
-      allow read: if isTeacher() || (linked(resource.data.sid) && resource.data.sh == true);
+      allow read: if isTeacher() || (linked(resource.data.sid) && resource.data.sh == true)
+        || (isKiosk() && resource.data.sh == true); // 출결 태블릿: 하원 알림에 붙일 오늘 수업 내용(학부모 공유된 것만)
       allow write: if isTeacher();
     }
     match /notices/{id} {
