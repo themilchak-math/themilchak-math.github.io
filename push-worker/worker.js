@@ -4,6 +4,8 @@
 // - POST /file?name=&type=  : 소식 첨부 올리기 (원장·부원장만) → { k, size }
 // - GET  /file/<k>?a=<토큰> : 첨부 보기 (로그인한 앱 사용자만)
 // - POST /file-del { keys }  : 첨부 삭제 (원장·부원장만)
+// - POST /hw-photo?hw=<id>   : 숙제 사진 제출 (그 숙제의 학생 본인만, 장당 8MB·숙제당 10장)
+// - POST /hw-clear { hw }    : 숙제 사진 모두 삭제 (원장·부원장만 — 확인·다시 제출 때)
 // - GET  /usage              : 저장소 사용량 (원장·부원장만)
 // - POST /remind { id, uid, at(ms), subs, title, body, url, tag } : 예약 알림 (원장·부원장만) — 상담 10분 전 알림
 // - POST /remind-del { id }  : 예약 취소 (원장·부원장, 또는 그 상담을 요청한 학부모)
@@ -249,7 +251,25 @@ export default {
         const obj = await env.FILES.put(k, req.body, { httpMetadata: { contentType: type }, customMetadata: { name } });
         return json(req, { k, size: obj.size });
       }
-      if (url.pathname.startsWith('/file/b/') && req.method === 'GET') {
+      // 숙제 사진: 학생 본인 확인은 Firestore 규칙에 맡겨요 (학생 토큰으로 숙제·내 정보 문서를 읽어 봄)
+      if (url.pathname === '/hw-photo' && req.method === 'POST') {
+        const tok = (req.headers.get('Authorization') || '').replace(/^Bearer /, ''); const u = await verifyIdToken(tok);
+        const hid = (url.searchParams.get('hw') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40); if (!hid) return json(req, { error: 'hw' }, 400);
+        const hw = await fsDoc('hw/' + hid, tok); if (!hw) return json(req, { error: '숙제를 찾을 수 없어요' }, 403);
+        const me = await fsDoc('users/' + u.sub, tok); if (!me || !me.rels || me.rels[hw.sid] !== 'student') return json(req, { error: '학생 본인만 제출할 수 있어요' }, 403);
+        if (hw.st !== 'todo') return json(req, { error: '이미 제출했거나 확인된 숙제예요' }, 409);
+        const len = +(req.headers.get('Content-Length') || 0); if (len > 8 * 1024 * 1024) return json(req, { error: '사진이 너무 커요' }, 413);
+        const type = (req.headers.get('Content-Type') || ''); if (!/^image\//.test(type)) return json(req, { error: '사진만 올릴 수 있어요' }, 415);
+        const pre = 'h/' + hid + '/'; const l = await env.FILES.list({ prefix: pre, limit: 30 }); if (l.objects.length >= 20) return json(req, { error: '사진이 너무 많아요. 원장님께 말해 주세요' }, 429);
+        const k = pre + rid() + '.jpg'; const obj = await env.FILES.put(k, req.body, { httpMetadata: { contentType: type.slice(0, 60) }, customMetadata: { name: '숙제.jpg', sid: String(hw.sid || '') } });
+        return json(req, { k, size: obj.size });
+      }
+      if (url.pathname === '/hw-clear' && req.method === 'POST') {
+        await requireTeacher(req); const { hw } = await req.json(); const hid = String(hw || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40); if (!hid) return json(req, { deleted: 0 });
+        const l = await env.FILES.list({ prefix: 'h/' + hid + '/', limit: 100 }); const ks = l.objects.map(o => o.key); if (ks.length) await env.FILES.delete(ks);
+        return json(req, { deleted: ks.length });
+      }
+      if ((url.pathname.startsWith('/file/b/') || url.pathname.startsWith('/file/h/')) && req.method === 'GET') {
         await verifyIdToken(url.searchParams.get('a') || '');
         const k = decodeURIComponent(url.pathname.slice(6)); const obj = await env.FILES.get(k);
         if (!obj) return new Response('없는 파일이에요', { status: 404, headers: cors(req) });
@@ -265,7 +285,7 @@ export default {
       }
       if (url.pathname === '/usage') {
         await requireTeacher(req); let bytes = 0, n = 0, cur;
-        do { const l = await env.FILES.list({ prefix: 'b/', cursor: cur, limit: 1000 }); l.objects.forEach(o => { bytes += o.size; n++; }); cur = l.truncated ? l.cursor : null; } while (cur);
+        for (const pre of ['b/', 'h/']) { cur = null; do { const l = await env.FILES.list({ prefix: pre, cursor: cur, limit: 1000 }); l.objects.forEach(o => { bytes += o.size; n++; }); cur = l.truncated ? l.cursor : null; } while (cur); }
         return json(req, { bytes, n, free: 10 * 1024 ** 3 });
       }
       return json(req, { ok: true, service: 'themilchak push', files: !!env.FILES });

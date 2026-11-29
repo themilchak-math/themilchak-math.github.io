@@ -117,8 +117,10 @@ service cloud.firestore {
     match /hw/{id} {
       allow read: if isTeacher() || linked(resource.data.sid);
       allow create, delete: if isTeacher();
+      // 학생: 할 일 → 제출(사진 목록·메모·제출 시각만, 사진은 10장까지)
       allow update: if isTeacher() || (isStudentOf(resource.data.sid) && resource.data.st == 'todo'
-        && request.resource.data.st == 'done' && onlyKeys(['st', 'note']));
+        && request.resource.data.st == 'done' && onlyKeys(['st', 'note', 'photos', 'subAt'])
+        && (!('photos' in request.resource.data) || (request.resource.data.photos is list && request.resource.data.photos.size() <= 10)));
     }
     match /logs/{id} {
       allow read: if isTeacher() || (linked(resource.data.sid) && resource.data.sh == true);
