@@ -13,6 +13,8 @@ service cloud.firestore {
     function staffPath() { return /databases/$(database)/documents/staff/$(myPhone0()); }
     function isStaff() { return signedIn() && exists(staffPath()) && get(staffPath()).data.st == 'ok' && get(staffPath()).data.uid == request.auth.uid; }
     function isTeacher() { return isOwner() || isStaff(); }
+    // 출결 태블릿: 원장님이 관리자에서 연결 승인한 기기 계정 (config/main.kiosks). 출결만 쓰고 학생 이름·일정만 읽어요
+    function isKiosk() { return signedIn() && request.auth.uid in get(cfgPath()).data.get('kiosks', []); }
     function mePath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
     function hasProfile() { return signedIn() && exists(mePath()); }
     function me() { return get(mePath()).data; }
@@ -81,20 +83,26 @@ service cloud.firestore {
     }
     match /students/{sid} {
       // 학생 등록·수정·퇴원은 원장님만. 부원장은 수업 기록 저장 때 현재 과정(course)만 바뀔 수 있어요
-      allow read: if isTeacher() || linked(sid);
+      allow read: if isTeacher() || linked(sid) || isKiosk();
       allow create, delete: if isOwner();
       allow update: if isOwner() || (isStaff() && onlyKeys(['course']));
     }
     match /att/{id} {
-      allow read: if isTeacher() || linked(resource.data.sid);
+      allow read: if isTeacher() || linked(resource.data.sid) || isKiosk();
       // 학생: 교습소 와이파이에서 앱을 열면 자기 오늘 등원만 자동 기록
       allow create: if isTeacher() || (isStudentOf(request.resource.data.sid)
         && id == request.resource.data.date + '_' + request.resource.data.sid
         && request.resource.data.st == '출석' && request.resource.data.by == 'wifi' && request.resource.data.logged == false
+        && request.resource.data.keys().hasOnly(['sid', 'date', 'st', 'at', 'by', 'logged', 'ts']) && request.resource.data.ts == request.time)
+        // 출결 태블릿: 등원 새로 기록만
+        || (isKiosk() && id == request.resource.data.date + '_' + request.resource.data.sid
+        && request.resource.data.st == '출석' && request.resource.data.by == 'kiosk' && request.resource.data.logged == false
         && request.resource.data.keys().hasOnly(['sid', 'date', 'st', 'at', 'by', 'logged', 'ts']) && request.resource.data.ts == request.time);
       allow delete: if isTeacher();
       allow update: if isTeacher() || (isStudentOf(resource.data.sid) && resource.data.logged == true
-        && resource.data.st != '결석' && !('out' in resource.data) && onlyKeys(['out']));
+        && resource.data.st != '결석' && !('out' in resource.data) && onlyKeys(['out']))
+        // 출결 태블릿: 하원 시각만
+        || (isKiosk() && resource.data.st != '결석' && !('out' in resource.data) && onlyKeys(['out']));
     }
     match /reqs/{id} {
       allow read: if isTeacher() || linked(resource.data.sid);
@@ -127,7 +135,7 @@ service cloud.firestore {
     }
     match /push/{id} {
       // 알림 받는 기기 목록. 'teacher' 또는 '학생id|student' / '학생id|parent'
-      allow read: if isTeacher() || (signedIn() && id == 'teacher') || (hasProfile() && id.split('[|]')[0] in me().sids);
+      allow read: if isTeacher() || (signedIn() && id == 'teacher') || (hasProfile() && id.split('[|]')[0] in me().sids) || (isKiosk() && id.matches('.*[|]parent'));
       allow create, update: if isTeacher() || (myThread(id) && request.resource.data.keys().hasOnly(['subs']));
       allow delete: if isTeacher();
     }
@@ -136,7 +144,9 @@ service cloud.firestore {
       allow create: if isTeacher()
         || (myThread(request.resource.data.th) && request.resource.data.f == 'o')
         || (hasProfile() && request.resource.data.f == 's' && request.resource.data.sid in me().sids
-            && request.resource.data.th in [request.resource.data.sid + '|parent', request.resource.data.sid + '|mother', request.resource.data.sid + '|father']);
+            && request.resource.data.th in [request.resource.data.sid + '|parent', request.resource.data.sid + '|mother', request.resource.data.sid + '|father'])
+        // 출결 태블릿: 등·하원 자동 알림만 학부모 방에
+        || (isKiosk() && request.resource.data.f == 's' && request.resource.data.th in [request.resource.data.sid + '|mother', request.resource.data.sid + '|father']);
       allow update: if (isTeacher() && onlyKeys(['r']))
         || (myThread(resource.data.th) && resource.data.f != 'o' && onlyKeys(['r']))
         // 학생·학부모: 원장님이 읽기 전인 내 메시지만 '삭제'(숨김) 표시 가능. 공용 학부모 방(|parent)은 제외
@@ -156,7 +166,7 @@ service cloud.firestore {
     }
     match /exams/{id} {
       // 일정(시험기간·휴무·특수 일정): 원장님만 등록, 가입한 가족·부원장은 볼 수 있어요
-      allow read: if isTeacher() || hasProfile();
+      allow read: if isTeacher() || hasProfile() || isKiosk();
       allow write: if isOwner();
     }
     match /sinfo/{sid} {
@@ -175,7 +185,7 @@ service cloud.firestore {
     }
     match /sched/{sid} {
       // 학생별 수업 예정(등원 요일·보충 날짜): 원장님·부원장 기기가 맞춰 두고, 가족은 자기 아이 것만 읽어요
-      allow read: if isTeacher() || linked(sid);
+      allow read: if isTeacher() || linked(sid) || isKiosk();
       allow write: if isTeacher();
     }
     match /calls/{id} {
@@ -231,6 +241,13 @@ service cloud.firestore {
     match /fin/{id} {
       // 정산(원비·식대): 원장님만
       allow read, write: if isOwner();
+    }
+    match /kiosk/{uid} {
+      // 출결 태블릿 연결 요청: 태블릿이 자기 계정으로 연결 코드를 올리고, 원장님이 관리자에서 승인
+      allow create: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['code', 'ts', 'ua'])
+        && request.resource.data.code is string && request.resource.data.code.size() == 6 && request.resource.data.ua is string && request.resource.data.ua.size() < 300;
+      allow read: if isOwner() || (signedIn() && request.auth.uid == uid);
+      allow update, delete: if isOwner();
     }
     match /backups/{id} {
       // 전체 백업: 원장님만

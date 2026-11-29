@@ -15,7 +15,7 @@ import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.27.7';
+const ADMIN_VERSION = '2.28.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -291,6 +291,17 @@ function mealCardAdm(day) {
   return mealCardHtml({ day, people, no: V.mealNo, done, fin, attr: 'data-a', esc, fmtD, busy: V.mealBusy }).replace('<div class="card', '<section class="card').replace(/<\/div>$/, '</section>');
 }
 const BK_COLS = ['leads', 'calls', 'config', 'students', 'sinfo', 'members', 'users', 'staff', 'att', 'abs', 'reqs', 'extra', 'logs', 'hw', 'exams', 'notices', 'msgs', 'fin', 'apply', 'forms', 'push'];
+// 출결 태블릿 연결: 태블릿(kiosk.html)이 연결 코드를 올리면 원장님이 승인 → config/main.kiosks에 계정 추가
+const kDev = ua => { ua = ua || ''; const m = /;\s*([^;)]+?)\s+Build\//.exec(ua) || /\(([^;)]+);/.exec(ua); return (m ? m[1] : '기기') + (/Android/.test(ua) ? ' · 안드로이드' : /iPad|iPhone/.test(ua) ? ' · iOS' : /Windows/.test(ua) ? ' · 윈도우' : ''); };
+function kioskCard() {
+  if (!isOwnerMe()) return ''; const on = (D.cfg && D.cfg.kiosks) || []; const ks = D.kiosk || [];
+  const live = ks.filter(k => on.includes(k.id)), wait = ks.filter(k => !on.includes(k.id) && Date.now() - (k.ts || 0) < 7 * 864e5);
+  return '<section class="card"><h2>출결 태블릿 <span class="sub">입구 태블릿에서 학생이 이름을 눌러 등원·하원</span></h2>' +
+    '<p class="sub" style="margin:0 0 10px">태블릿 크롬에서 <b>themilchak-math.github.io/kiosk.html</b> 을 열면 6자리 번호가 나와요. 그 번호가 아래에 보이면 <b>연결</b>을 누르세요. 태블릿 전용 계정은 출결 기록과 학생 이름·수업 일정만 볼 수 있어요.</p>' +
+    (wait.length ? wait.map(k => '<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border:1.5px solid var(--pri);border-radius:10px;margin-bottom:6px"><b style="font-size:20px;letter-spacing:3px">' + esc(k.code) + '</b><span class="sub" style="flex:1">' + esc(kDev(k.ua)) + ' · ' + esc(new Date(k.ts).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) + ' 요청</span><button class="btn sm" data-a="kOk" data-id="' + esc(k.id) + '">연결</button><button class="btn xs ghost" data-a="kDel" data-id="' + esc(k.id) + '">지우기</button></div>').join('') : '') +
+    (live.length ? live.map(k => '<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px">' + chip('연결됨', 'ok') + '<span style="flex:1">' + esc(kDev(k.ua)) + '</span><button class="btn xs ghost" data-a="kOff" data-id="' + esc(k.id) + '">' + (V.kOff === k.id ? '한 번 더 누르면 해제' : '연결 해제') + '</button></div>').join('') : (wait.length ? '' : '<p class="sub" style="margin:0">연결된 태블릿이 없어요</p>')) +
+    '</section>';
+}
 // 백업: Firestore backups 컬렉션에 저장 (문서 1MB 제한 → 25만 자씩 나눠 저장), 최근 6개만 보관
 const BK_KEEP = 6, BK_CHUNK = 250000;
 async function backupAll() {
@@ -351,7 +362,7 @@ function pStudents() {
     (active().length ? active().map(s => '<tr><td><b>' + esc(s.name) + '</b></td><td>' + esc(s.grade) + '</td><td>' + (s.school ? esc(s.school) : '<span class="sub">-</span>') + '</td><td>' + esc(s.course) + '</td><td>' + memCell(s, 'student') + '</td><td>' + memCell(s, 'father') + '</td><td>' + memCell(s, 'mother') + '</td><td class="r">' + (D.members.some(m => m.sid === s.id && needsInvite(m)) ? '<button class="btn xs" data-a="invite" data-id="' + s.id + '">안내 문자</button> ' : '') + '<button class="btn xs ghost" data-a="modal" data-v="stu" data-id="' + s.id + '">수정</button></td></tr>').join('') : '<tr><td colspan="9" class="empty">아직 등록된 학생이 없어요</td></tr>') +
     '</tbody></table></section>' +
     (left.length ? '<details class="card"' + (V.openLeft ? ' open' : '') + '><summary>퇴원한 학생 ' + left.length + '명' + (dueList().length ? ' · <b style="color:var(--acc)">정보 파기 대상 ' + dueList().length + '명</b>' : '') + '</summary><p class="sub" style="margin:8px 0">개인정보 처리방침에 따라 <b>퇴원 후 1년</b>이 지나면 정보를 지워요. 정산 기록(교습비)은 세금 신고용으로 남아요.</p><table><tbody>' + left.map(s => { const due = isDue(s); return '<tr><td><b>' + esc(s.name) + '</b></td><td>' + esc(s.grade) + '</td><td>' + (s.leftAt ? '퇴원 ' + ymdDot(s.leftAt) : '<span class="sub">퇴원일 기록 없음</span>') + (due ? ' ' + chip('파기 대상', 'bad') : s.leftAt ? ' <span class="sub">(' + ymdDot(addYear(s.leftAt)) + '부터 파기)</span>' : '') + '</td><td class="r" style="white-space:nowrap"><button class="btn xs ghost" data-a="rejoin" data-id="' + s.id + '">복귀</button> <button class="btn xs ghost danger" data-a="purge" data-id="' + s.id + '">' + (V.confirmPurge === s.id ? '한 번 더 누르면 영구 삭제' : '정보 삭제') + '</button></td></tr>'; }).join('') + '</tbody></table></details>' : '') +
-    (isOwnerMe() ? '<section class="card"><h2>데이터 백업</h2><p class="sub" style="margin:0 0 10px">학생·출결·수업 기록·숙제·메시지·정산 등 앱의 모든 기록을 Firebase 서버에 따로 저장해요. 최근 6번의 백업이 보관되고, 그보다 오래된 건 자동으로 지워져요. (게시판 첨부 사진·파일은 포함되지 않아요)</p>' + bkBtn() + (bkWhen() ? ' <button class="btn ghost sm" data-a="bkDl" style="margin-left:6px">⬇ 최근 백업 파일로 받기</button>' : '') + '</section>' : '');
+    kioskCard() + (isOwnerMe() ? '<section class="card"><h2>데이터 백업</h2><p class="sub" style="margin:0 0 10px">학생·출결·수업 기록·숙제·메시지·정산 등 앱의 모든 기록을 Firebase 서버에 따로 저장해요. 최근 6번의 백업이 보관되고, 그보다 오래된 건 자동으로 지워져요. (게시판 첨부 사진·파일은 포함되지 않아요)</p>' + bkBtn() + (bkWhen() ? ' <button class="btn ghost sm" data-a="bkDl" style="margin-left:6px">⬇ 최근 백업 파일로 받기</button>' : '') + '</section>' : '');
 }
 
 function pAtt() {
@@ -1101,6 +1112,7 @@ function subscribe() {
   L(collection(db, 'sched'), s => { D.sched = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); schedSoon(); });
   L(query(collection(db, 'extra'), where('date', '>=', off(-400))), s => { D.extra = {}; s.docs.forEach(d => { D.extra[d.id] = d.data(); }); schedSoon(); sr(); });
   if (isOwnerMe()) L(collection(db, 'leads'), s => { D.leads = docs(s); sr(); });
+  if (isOwnerMe()) L(collection(db, 'kiosk'), s => { D.kiosk = docs(s).sort((a, b) => (b.ts || 0) - (a.ts || 0)); sr(); });
   if (isOwnerMe()) L(collection(db, 'forms'), s => { D.forms = {}; s.docs.forEach(d => { D.forms[d.id] = d.data(); }); sr(); adoptRemote(); });
   if (isOwnerMe()) L(collection(db, 'apply'), s => { D.apply = docs(s).filter(x => x.st === 'new').sort((a, b) => ((a.ts && a.ts.seconds) || 0) - ((b.ts && b.ts.seconds) || 0)); sr(); });
   if (isOwnerMe()) L(collection(db, 'sinfo'), s => { D.sinfo = {}; s.docs.forEach(d => { D.sinfo[d.id] = d.data(); }); sr(); });
@@ -1308,6 +1320,9 @@ app.addEventListener('click', async e => {
       V.page = 'students'; V.modal = 'invite'; V.inviteSids = [r.sid]; V.invQR = null; render(); return toast(l.name + ' 등록 완료' + (r.auto ? ' · 형제 부모님 계정에 자동 연결' : '') + ' · 설치 안내 문자를 보내 주세요');
     }
     if (a === 'goPurge') { V.page = 'students'; V.stuV = 'list'; V.openLeft = true; return render(); }
+    if (a === 'kOk') { await setDoc(doc(db, 'config', 'main'), { kiosks: arrayUnion(id) }, { merge: true }); return toast('출결 태블릿을 연결했어요'); }
+    if (a === 'kDel') { await deleteDoc(doc(db, 'kiosk', id)); return toast('연결 요청을 지웠어요'); }
+    if (a === 'kOff') { if (V.kOff !== id) { V.kOff = id; render(); return setTimeout(() => { if (V.kOff === id) { V.kOff = null; render(); } }, 4000); } V.kOff = null; await setDoc(doc(db, 'config', 'main'), { kiosks: arrayRemove(id) }, { merge: true }); await deleteDoc(doc(db, 'kiosk', id)).catch(() => { }); return toast('태블릿 연결을 해제했어요'); }
     if (a === 'bkDl') { try { await backupDownload(); return toast('백업 파일을 내려받았어요'); } catch (e) { return toast('받지 못했어요: ' + (e.code || e.message)); } }
     if (a === 'backup') { if (V.bkBusy) return; V.bkBusy = '저장 중…'; render(); try { const n = await backupAll(); V.bkBusy = ''; render(); return toast('Firebase에 백업했어요 (' + n + '건)'); } catch (e) { V.bkBusy = ''; render(); return toast('백업하지 못했어요: ' + (e.code || e.message)); } }
     if (a === 'purge') {

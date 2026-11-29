@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#14182b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex">
+<title>더밀착수학 출결</title>
+<link rel="manifest" href="./kiosk.webmanifest">
+<link rel="icon" href="./icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#14182b;--card:#1f2440;--line:#2e3558;--tx:#f3f5ff;--sub:#9aa3c7;--pri:#4d63ff;--ok:#1fbf75;--done:#5b6fb8;--bad:#e5484d;--warn:#f5a524}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:"Noto Sans KR",system-ui,sans-serif;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+#app{min-height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:18px;padding:18px 28px 10px}
+header .brand{font-weight:900;font-size:22px;letter-spacing:-.5px}
+header .brand small{display:block;font-size:13px;font-weight:500;color:var(--sub);letter-spacing:0}
+header .clock{margin-left:auto;text-align:right}
+header .clock b{display:block;font-size:42px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+header .clock span{font-size:15px;color:var(--sub)}
+.tools{display:flex;gap:8px}
+.tools button{font-size:13px;color:var(--sub);border:1px solid var(--line);border-radius:999px;padding:6px 12px}
+.hint{padding:0 28px 12px;color:var(--sub);font-size:16px}
+.hint b{color:var(--tx)}
+main{flex:1;padding:0 22px 26px;overflow:auto}
+h2{font-size:15px;color:var(--sub);font-weight:500;margin:14px 6px 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+.s{position:relative;border-radius:22px;padding:22px 18px 18px;background:var(--card);border:2px solid var(--line);text-align:left;min-height:128px;display:flex;flex-direction:column;justify-content:space-between;transition:transform .08s}
+.s:active{transform:scale(.97)}
+.s .n{font-size:30px;font-weight:900;letter-spacing:-1px;line-height:1.15}
+.s .g{font-size:14px;color:var(--sub);margin-top:2px}
+.s .st{font-size:15px;font-weight:700;margin-top:12px}
+.s.exp{border-color:#4d63ff88}
+.s.exp .st{color:#a9b5ff}
+.s.in{background:#103b2a;border-color:var(--ok)}
+.s.in .st{color:#5df0a6}
+.s.out{background:#1b2038;border-color:#2b3150;opacity:.72}
+.s.out .st{color:#8f9ad1}
+.s.abs{opacity:.4}
+.s.abs .st{color:#ff8b8e}
+.s .tag{position:absolute;top:12px;right:12px;font-size:12px;font-weight:700;border-radius:999px;padding:3px 9px;background:#4d63ff33;color:#b8c2ff}
+.others .s{min-height:96px;padding:16px 16px 14px}.others .s .n{font-size:24px}
+.empty{color:var(--sub);padding:30px 6px;font-size:18px}
+/* 확인·완료 화면 */
+.ov{position:fixed;inset:0;background:#0b0e1bee;display:flex;align-items:center;justify-content:center;z-index:10;animation:f .15s}
+@keyframes f{from{opacity:0}to{opacity:1}}
+.box{background:#1f2440;border-radius:30px;padding:44px 48px 36px;width:min(640px,92vw);text-align:center;border:2px solid var(--line)}
+.box .n{font-size:56px;font-weight:900;letter-spacing:-2px}
+.box .q{font-size:26px;margin:10px 0 30px;color:#d9ddf5}
+.box .row{display:flex;gap:14px}
+.box .row button{flex:1;border-radius:20px;padding:26px 0;font-size:28px;font-weight:900}
+.go{background:var(--pri);color:#fff}.go.out{background:var(--done)}
+.no{background:#2e3558;color:#c8cdea}
+.box .cd{margin-top:18px;font-size:14px;color:var(--sub)}
+.box.ok{border-color:var(--ok)}.box.ok .big{font-size:96px;line-height:1}.box.ok .q{margin-bottom:4px}
+.box.bye{border-color:#8f9ad1}
+.box.err{border-color:var(--bad)}
+/* 연결 화면 */
+.pair{flex:1;display:flex;align-items:center;justify-content:center;padding:30px}
+.pair .box{width:min(720px,94vw)}
+.code{font-size:84px;font-weight:900;letter-spacing:14px;margin:18px 0;font-variant-numeric:tabular-nums}
+.pair p{color:#c8cdea;font-size:19px;line-height:1.6;margin:6px 0}
+.pair small{color:var(--sub)}
+.off{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--bad);color:#fff;font-weight:700;padding:10px 18px;border-radius:999px;z-index:20}
+</style>
+</head>
+<body>
+<div id="app"><div class="pair"><div class="box"><p>불러오는 중…</p></div></div></div>
+<script type="module" src="./kiosk.js"></script>
+</body>
+</html>
