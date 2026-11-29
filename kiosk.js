@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(학생 관리 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.1.4';
+export const KIOSK_VERSION = '1.1.5';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -183,7 +183,7 @@ document.addEventListener('click', async e => {
   const a = el.dataset.a;
   if (a === 'fs') { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch (x) { } return; }
   if (a === 'cancel') { clearTimeout(V.timer); V.ov = null; return render(); }
-  if (a === 'reload') { el.textContent = '불러오는 중…'; try { const r = await navigator.serviceWorker?.getRegistration('./kiosk.html'); await r?.update(); } catch (x) { } location.reload(); return; }
+  if (a === 'reload') { el.textContent = '불러오는 중…'; return hardReload(); }
   if (a === 'start') { V.ov = { t: 'pin', out: el.dataset.v === 'out', code: '' }; render(); return idle(); }
   if (a === 'k' && V.ov && V.ov.t === 'pin') {
     const o = V.ov; o.msg = '';
@@ -199,6 +199,16 @@ async function keepAwake() { try { if ('wakeLock' in navigator && document.visib
 document.addEventListener('visibilitychange', keepAwake); document.addEventListener('click', keepAwake, { once: true }); keepAwake();
 window.addEventListener('online', () => { V.online = true; render(); });
 window.addEventListener('offline', () => { V.online = false; render(); });
+// 새 버전 확인: 서버의 kiosk.js 버전이 지금과 다르면 최신 파일로 다시 열기 (3분마다, 입력 중이 아닐 때)
+async function serverVer() { try { const t = await fetch('./kiosk.js?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text()); const m = /KIOSK_VERSION = '([^']+)'/.exec(t); return m && m[1]; } catch (e) { return null; } }
+async function hardReload() {
+  try { const r = await navigator.serviceWorker?.getRegistration('./kiosk.html'); await r?.update(); } catch (x) { }
+  // 브라우저에 저장된 예전 파일을 건너뛰도록 모듈 파일들을 한 번 새로 받아 둔 뒤 다시 열기
+  try { await Promise.all(['./kiosk.js', './push.js', './sched.js', './firebase-config.js', './kiosk.html'].map(f => fetch(f, { cache: 'reload' }))); } catch (x) { }
+  location.reload();
+}
+setInterval(async () => { if (V.ov || document.visibilityState !== 'visible') return; const v = await serverVer(); if (v && v !== KIOSK_VERSION && !V.ov) hardReload(); }, 180000);
+setTimeout(async () => { const v = await serverVer(); if (v && v !== KIOSK_VERSION && !V.ov && !sessionStorage.getItem('kv-' + v)) { try { sessionStorage.setItem('kv-' + v, '1'); } catch (e) { } hardReload(); } }, 4000);
 // 혹시 몰라 하루 한 번(새벽 4시쯤) 새로고침 → 새 버전 반영
 setInterval(() => { const d = new Date(); if (d.getHours() === 4 && d.getMinutes() < 5 && !V.ov) location.reload(); }, 240000);
 try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('./kiosk-sw.js', { scope: './kiosk.html' }).catch(() => { }); } catch (e) { }
