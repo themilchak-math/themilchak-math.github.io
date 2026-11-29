@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(학생 관리 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.3.0';
+export const KIOSK_VERSION = '1.3.1';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -111,8 +111,8 @@ function ovHtml() {
     '<div class="dots' + (o.shake ? ' shake' : '') + '">' + [0, 1, 2, 3].map(i => '<span class="' + (i < o.code.length ? 'on' : '') + '">' + (o.code[i] || '') + '</span>').join('') + '</div>' +
     (o.msg ? '<div class="pmsg">' + esc(o.msg) + '</div>' : '<div class="pmsg"> </div>') +
     '<div class="pad">' + KEYS.map(k => k === 'del' ? '<button data-a="k" data-v="del" class="fn">지우기</button>' : k === 'x' ? '<button data-a="cancel" class="fn">취소</button>' : '<button data-a="k" data-v="' + k + '">' + k + '</button>').join('') + '</div></div></div>';
-  if (o.t === 'conf') return '<div class="ov' + fadeCls() + '"><div class="box pin ' + (o.out ? 'o' : 'i') + '"><div class="ttl">' + (o.out ? '🏠 하원' : '👋 등원') + '</div><div class="n" style="margin-top:14px">' + esc(o.name) + ' <small style="font-size:.4em;color:var(--sub);font-weight:500;letter-spacing:0">' + esc(o.grade) + '</small></div><div class="q">맞나요?</div>' +
-    '<div class="row"><button class="no" data-a="confno" style="flex:1;font-size:26px;padding:26px 0">아니에요</button><button class="go' + (o.out ? ' out' : '') + '" data-a="confok" style="flex:1.4;border-radius:20px;font-size:30px;font-weight:900;padding:26px 0">맞아요</button></div>' +
+  if (o.t === 'conf') return '<div class="ov' + fadeCls() + '"><div class="box pin ' + (o.out ? 'o' : 'i') + '"><div class="ttl">' + (o.out ? '🏠 하원' : '👋 등원') + '</div><div class="n" style="margin-top:14px">' + esc(o.name) + ' <small style="font-size:.4em;color:var(--sub);font-weight:500;letter-spacing:0">' + esc(o.grade) + '</small></div><div class="q">잠시 후 ' + (o.out ? '하원' : '등원') + '돼요</div>' +
+    '<button class="no" data-a="confno" style="width:100%;font-size:26px;padding:24px 0">잘못 눌렀어요</button>' +
     '<div class="cbar"><i id="cfbar"></i></div><div class="cd" id="cfcd"></div></div></div>';
   if (o.t === 'pick') return '<div class="ov' + fadeCls() + '"><div class="box pin ' + (o.out ? 'o' : 'i') + '"><div class="ttl">' + (o.out ? '🏠 하원' : '👋 등원') + '</div><div class="q">누구인가요?</div><div class="pick">' + o.list.map(s => '<button data-a="pick" data-id="' + esc(s.id) + '">' + esc(s.name) + '<small>' + esc(s.grade || '') + '</small></button>').join('') + '</div><button class="no" data-a="cancel" style="width:100%;margin-top:14px">취소</button></div></div>';
   if (o.t === 'done') return '<div class="ov' + fadeCls() + '" data-a="cancel"><div class="box ok' + (o.out ? ' bye' : '') + '"><div class="bigi">' + (o.out ? '👋' : '✅') + '</div><div class="n">' + esc(o.name) + '</div><div class="q">' + esc(o.msg) + '</div></div></div>';
@@ -208,7 +208,7 @@ function pinPaint() {
 function confirmOne(s, out) {
   V.ov = { t: 'conf', sid: s.id, name: s.name, grade: s.grade || '', out, n: 3 }; render();
   const o = V.ov; clearTimeout(V.timer);
-  const tick = () => { if (V.ov !== o) return; const c = $('cfcd'); if (o.n <= 0) return record(s, out); if (c) c.textContent = o.n + '초 뒤 자동으로 ' + (out ? '하원' : '등원') + '돼요'; const b = $('cfbar'); if (b) b.style.width = ((3 - o.n + 1) / 3 * 100) + '%'; o.n--; V.timer = setTimeout(tick, 1000); };
+  const tick = () => { if (V.ov !== o) return; const c = $('cfcd'); if (o.n <= 0) return record(s, out); if (c) c.textContent = o.n + '초 뒤 ' + (out ? '하원' : '등원') + ' · 내가 아니면 \'잘못 눌렀어요\''; const b = $('cfbar'); if (b) b.style.width = ((3 - o.n + 1) / 3 * 100) + '%'; o.n--; V.timer = setTimeout(tick, 1000); };
   tick();
 }
 function submit() {
