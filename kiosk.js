@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(학생 관리 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.1.0';
+export const KIOSK_VERSION = '1.1.1';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -70,7 +70,7 @@ function stateOf(s) {
   const r = D.att[s.id]; const p = plannedOn(D.sched[s.id], D.day, offDay(D.day));
   if (r && r.st === '결석') return { k: 'abs', st: '결석', p };
   if (r && r.out) return { k: 'out', st: '하원 ' + lateLabel(r.out), p };
-  if (r) return { k: 'in', st: '등원 ' + r.at, p };
+  if (r) return { k: 'in', st: '등원 ' + r.at + (r.logged ? ' · 기록 완료' : ''), p };
   return { k: p ? 'exp' : 'none', st: p ? '아직 안 왔어요' : '', p };
 }
 const mini = (s, x) => '<div class="m ' + x.k + '"><b>' + esc(s.name) + (x.p === 'extra' ? ' <i>보충</i>' : '') + '</b><span>' + esc(x.st) + '</span></div>';
@@ -152,6 +152,8 @@ async function record(s, out) {
   if (out && !r) { V.ov = { t: 'info', name: s.name, msg: '오늘 등원 기록이 없어요. 원장님께 말해 주세요.' }; render(); return closeIn(4500); }
   if (out && r.st === '결석') { V.ov = { t: 'info', name: s.name, msg: '오늘 결석으로 처리돼 있어요. 원장님께 말해 주세요.' }; render(); return closeIn(4000); }
   if (out && r.out) { V.ov = { t: 'info', name: s.name, msg: '이미 ' + lateLabel(r.out) + '에 하원했어요.' }; render(); return closeIn(3500); }
+  // 학생 앱과 같은 규칙: 오늘 학습 기록이 저장돼야 하원할 수 있어요
+  if (out && !r.logged) { V.ov = { t: 'info', name: s.name, msg: '아직 오늘 학습 기록이 없어서 하원할 수 없어요.\n원장님께 학습 기록을 부탁드려요.' }; render(); return closeIn(5000); }
   V.busy = true;
   try { const t = out ? await doOut(s) : await doIn(s); beep(out); V.ov = { t: 'done', name: s.name, out, msg: out ? lateLabel(t) + ' 하원 · 오늘도 수고했어요!' : t + ' 등원 · 오늘도 화이팅!' }; }
   catch (x) { V.ov = { t: 'err', msg: '기록하지 못했어요 (' + (x.code || x.message) + '). 다시 해 보거나 원장님께 말해 주세요.' }; }
@@ -161,7 +163,7 @@ function submit() {
   const o = V.ov; const hits = findBy(o.code);
   if (!hits.length) { o.msg = '등록된 번호가 없어요. 다시 입력해 주세요'; o.code = ''; o.shake = true; render(); setTimeout(() => { if (V.ov === o) { o.shake = false; render(); } }, 500); return idle(); }
   // 형제 등 같은 번호가 여러 명이면: 지금 할 수 있는 학생(등원이면 아직 안 온, 하원이면 수업중)을 먼저 보고, 그래도 여럿이면 고르기
-  const can = hits.filter(s => { const r = D.att[s.id]; return o.out ? (r && r.st !== '결석' && !r.out) : !r; });
+  const can = hits.filter(s => { const r = D.att[s.id]; return o.out ? (r && r.st !== '결석' && !r.out && r.logged) : !r; });
   const pool = can.length ? can : hits;
   if (pool.length === 1) return record(pool[0], o.out);
   V.ov = { t: 'pick', out: o.out, list: pool.sort((a, b) => a.name.localeCompare(b.name, 'ko')) }; render(); idle();

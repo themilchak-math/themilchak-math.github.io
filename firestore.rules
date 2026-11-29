@@ -101,8 +101,8 @@ service cloud.firestore {
       allow delete: if isTeacher();
       allow update: if isTeacher() || (isStudentOf(resource.data.sid) && resource.data.logged == true
         && resource.data.st != '결석' && !('out' in resource.data) && onlyKeys(['out']))
-        // 출결 태블릿: 하원 시각만
-        || (isKiosk() && resource.data.st != '결석' && !('out' in resource.data) && onlyKeys(['out']));
+        // 출결 태블릿: 하원 시각만 (학습 기록 저장 후)
+        || (isKiosk() && resource.data.st != '결석' && resource.data.logged == true && !('out' in resource.data) && onlyKeys(['out']));
     }
     match /reqs/{id} {
       allow read: if isTeacher() || linked(resource.data.sid);
