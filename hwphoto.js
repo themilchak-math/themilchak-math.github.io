@@ -8,7 +8,10 @@ export const HW_MAX = 10;
 
 export async function uploadHwPhoto(auth, hid, file) {
   const tok = await freshToken(auth);
-  const s = await shrinkImage(file, 1600, 0.8); if (!s) throw new Error('사진 파일만 올릴 수 있어요');
+  // 스캔 화면을 거친 사진은 이미 알맞게 줄여 둬서 그대로 올려요 (다시 압축하면 글씨가 뭉개져요)
+  let s; if (file.name === 'scan.jpg' && file.size < 7.5 * 1024 * 1024) { const b = await createImageBitmap(file).catch(() => null); s = { blob: file, w: b ? b.width : 0, h: b ? b.height : 0 }; }
+  else s = await shrinkImage(file, 3200, 0.9);
+  if (!s) throw new Error('사진 파일만 올릴 수 있어요');
   const r = await fetch(PUSH_URL + '/hw-photo?hw=' + encodeURIComponent(hid), { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'image/jpeg' }, body: s.blob });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.k) throw new Error(j.error || '사진을 올리지 못했어요');

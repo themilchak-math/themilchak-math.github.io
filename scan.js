@@ -4,13 +4,14 @@
 // 3) 그림자·누런 조명을 지우고 글씨를 또렷하게 (흑백 스캔) — '원본 색'으로도 고를 수 있어요
 // openScanner(file, {idx, total}) → 처리된 JPEG File, 취소하면 null
 
-const MAX_SRC = 2000, MAX_OUT = 1800;
+// 숙제 글씨가 또렷하게: 원본은 긴 변 4000px까지, 결과는 3200px까지 (확인하면 서버에서 지워져서 용량 걱정 없음)
+const MAX_SRC = 4000, MAX_OUT = 3200;
 
 async function loadBitmap(file) {
   try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { }
   return await new Promise((ok, no) => { const u = URL.createObjectURL(file); const im = new Image(); im.onload = () => { ok(im); setTimeout(() => URL.revokeObjectURL(u), 1000); }; im.onerror = no; im.src = u; });
 }
-// 처리용 캔버스 (긴 변 2000px까지)
+// 처리용 캔버스 (긴 변 4000px까지)
 function toCanvas(img) {
   const w0 = img.width, h0 = img.height, k = Math.min(1, MAX_SRC / Math.max(w0, h0));
   const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
@@ -93,7 +94,7 @@ export function scanFilter(canvas, mode) {
 
 export async function processScan(srcCanvas, corners, mode) {
   const out = warp(srcCanvas, corners); if (mode !== 'raw') scanFilter(out, mode);
-  const blob = await new Promise(ok => out.toBlob(ok, 'image/jpeg', mode === 'gray' ? 0.82 : 0.85));
+  const blob = await new Promise(ok => out.toBlob(ok, 'image/jpeg', 0.92));
   return { blob, canvas: out };
 }
 
