@@ -251,7 +251,9 @@ service cloud.firestore {
     match /bills/{id} {
       // 학부모 납부 안내: 원장님이 정산에서 올리고, 그 학생의 부모님만 봐요 (학생 본인은 안 보임)
       allow read: if isTeacher() || (linked(resource.data.sid) && me().rels[resource.data.sid] != 'student');
-      allow write: if isOwner();
+      allow create, delete: if isOwner();
+      // 내용이 그대로면 다시 저장 안 됨 (예전 버전 앱이 같은 내용을 계속 다시 쓰는 것 막기)
+      allow update: if isOwner() && (request.resource.data.items != resource.data.items || request.resource.data.total != resource.data.total);
     }
     match /kiosk/{uid} {
       // 출결 태블릿 연결 요청: 태블릿이 자기 계정으로 연결 코드를 올리고, 원장님이 관리자에서 승인
