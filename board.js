@@ -81,21 +81,48 @@ export function filesHtml(n, esc, compact) {
       links.map(l => '<a href="' + esc(l.url) + '" target="_blank" rel="noopener">🔗 <span>' + esc(l.name || '구글 드라이브') + '</span><small>링크</small></a>').join('') + '</div>' : '');
 }
 // 사진 크게 보기: 좌우로 넘기기(화살표·화면 왼쪽/오른쪽 누르기·밀기), 가운데 누르거나 ✕ 로 닫기
+// 사진 크게 보기: 넘기기 + 돌리기(90°) + 확대·축소(휠·핀치·버튼·두 번 탭) + 확대했을 때 끌어서 이동
 export function lightbox(k, group) {
   const list = (group && group.length ? group : [k]); let i = Math.max(0, list.indexOf(k));
   const d = document.createElement('div'); d.className = 'blb';
   const q = s => s.replace(/"/g, '&quot;');
-  const draw = () => { d.innerHTML = '<img src="' + q(fileUrl(list[i])) + '" alt="">' + (list.length > 1 ? '<button class="bnv l" aria-label="이전">‹</button><button class="bnv r" aria-label="다음">›</button><span class="bct">' + (i + 1) + ' / ' + list.length + '</span>' : '') + '<button class="bx" aria-label="닫기">✕</button><a class="bdl" href="' + q(fileUrl(list[i], 1)) + '" target="_blank" rel="noopener">저장</a>'; };
+  let sc = 1, rot = 0, tx = 0, ty = 0, img = null;
+  const apply = () => { if (!img) return; const side = rot % 180 !== 0; img.style.maxWidth = side ? '80vh' : '96vw'; img.style.maxHeight = side ? '96vw' : '80vh'; img.style.transform = 'translate(' + tx + 'px,' + ty + 'px) rotate(' + rot + 'deg) scale(' + sc + ')'; img.style.cursor = sc > 1 ? 'grab' : 'zoom-in'; const z = d.querySelector('.bzm'); if (z) z.textContent = Math.round(sc * 100) + '%'; };
+  const reset = () => { sc = 1; tx = 0; ty = 0; apply(); };
+  const zoomAt = (ns, cx, cy) => { ns = Math.max(1, Math.min(6, ns)); if (cx != null) { const r = d.getBoundingClientRect(); const ox = cx - r.width / 2 - tx, oy = cy - r.height / 2 - ty; tx -= ox * (ns / sc - 1); ty -= oy * (ns / sc - 1); } sc = ns; if (sc === 1) { tx = 0; ty = 0; } apply(); };
+  const draw = () => {
+    d.innerHTML = '<img src="' + q(fileUrl(list[i])) + '" alt="" draggable="false">' + (list.length > 1 ? '<button class="bnv l" aria-label="이전">‹</button><button class="bnv r" aria-label="다음">›</button>' : '') +
+      '<button class="bx" aria-label="닫기">✕</button>' +
+      '<div class="btb"><button data-t="rl" title="왼쪽으로 돌리기">⟲</button><button data-t="rr" title="오른쪽으로 돌리기">⟳</button><button data-t="zo" title="축소">－</button><span class="bzm">100%</span><button data-t="zi" title="확대">＋</button><button data-t="fit" title="화면에 맞추기">맞춤</button>' + (list.length > 1 ? '<span class="bct">' + (i + 1) + ' / ' + list.length + '</span>' : '') + '</div>' +
+      '<a class="bdl" href="' + q(fileUrl(list[i], 1)) + '" target="_blank" rel="noopener">저장</a>';
+    img = d.querySelector('img'); sc = 1; rot = 0; tx = 0; ty = 0; apply();
+  };
   const go = s => { if (list.length < 2) return; i = (i + s + list.length) % list.length; draw(); };
   const close = () => { d.remove(); document.removeEventListener('keydown', kd); };
-  const kd = e => { if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1); else if (e.key === 'Escape') close(); };
-  let sx = null; d.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
-  d.addEventListener('touchend', e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 40) { go(dx < 0 ? 1 : -1); d.dataset.sw = '1'; } }, { passive: true });
+  const kd = e => { if (e.key === 'Escape') close(); else if (e.key === '+' || e.key === '=') zoomAt(sc * 1.25); else if (e.key === '-') zoomAt(sc / 1.25); else if (e.key === 'r' || e.key === 'R') { rot = (rot + 90) % 360; reset(); } else if (sc === 1 && e.key === 'ArrowLeft') go(-1); else if (sc === 1 && e.key === 'ArrowRight') go(1); };
+  // 휠로 확대·축소 (PC)
+  d.addEventListener('wheel', e => { if (e.target.closest('.btb,.bdl,.bx,.bnv')) return; e.preventDefault(); zoomAt(sc * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); }, { passive: false });
+  // 끌어서 이동·핀치 확대·넘기기 (손가락·마우스 공통)
+  const pts = new Map(); let st = null, moved = false, lastTap = 0;
+  d.addEventListener('pointerdown', e => { if (e.target.closest('.btb,.bdl,.bx,.bnv')) return; pts.set(e.pointerId, [e.clientX, e.clientY]); moved = false;
+    if (pts.size === 1) st = { x: e.clientX, y: e.clientY, tx, ty }; else if (pts.size === 2) { const [a, b] = [...pts.values()]; st = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]), sc, cx: (a[0] + b[0]) / 2, cy: (a[1] + b[1]) / 2 }; }
+    try { d.setPointerCapture(e.pointerId); } catch (x) { } });
+  d.addEventListener('pointermove', e => { if (!pts.has(e.pointerId) || !st) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2 && st.pinch) { const [a, b] = [...pts.values()]; const dd = Math.hypot(a[0] - b[0], a[1] - b[1]); zoomAt(st.sc * dd / st.pinch, st.cx, st.cy); moved = true; }
+    else if (pts.size === 1 && st.x != null) { const dx = e.clientX - st.x, dy = e.clientY - st.y; if (Math.abs(dx) + Math.abs(dy) > 6) moved = true; if (sc > 1) { tx = st.tx + dx; ty = st.ty + dy; apply(); } } });
+  const up = e => { if (!pts.has(e.pointerId)) return; const s0 = st; pts.delete(e.pointerId);
+    if (pts.size === 0) { if (s0 && s0.x != null && sc === 1 && moved) { const dx = e.clientX - s0.x; if (Math.abs(dx) > 50) { go(dx < 0 ? 1 : -1); d.dataset.sw = '1'; } } st = null; if (moved) d.dataset.mv = '1'; }
+    else { const [a] = [...pts.values()]; st = { x: a[0], y: a[1], tx, ty }; } };
+  d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up);
   d.addEventListener('click', e => {
-    if (d.dataset.sw) { delete d.dataset.sw; return; }
-    if (e.target.closest('.bdl')) return; if (e.target.closest('.bx')) return close();
+    if (d.dataset.sw) { delete d.dataset.sw; return; } if (d.dataset.mv) { delete d.dataset.mv; return; }
+    const t = e.target.closest('[data-t]');
+    if (t) { const k2 = t.dataset.t; if (k2 === 'rl') { rot = (rot + 270) % 360; reset(); } else if (k2 === 'rr') { rot = (rot + 90) % 360; reset(); } else if (k2 === 'zi') zoomAt(sc * 1.4); else if (k2 === 'zo') zoomAt(sc / 1.4); else if (k2 === 'fit') reset(); return; }
+    if (e.target.closest('.btb')) return; if (e.target.closest('.bdl')) return; if (e.target.closest('.bx')) return close();
     if (e.target.closest('.bnv')) return go(e.target.closest('.bnv').classList.contains('l') ? -1 : 1);
-    if (list.length > 1 && e.target.tagName !== 'IMG') { const x = e.clientX / window.innerWidth; if (x < 0.3) return go(-1); if (x > 0.7) return go(1); }
+    if (e.target.tagName === 'IMG') { const now = Date.now(); if (now - lastTap < 350) { lastTap = 0; if (sc > 1) reset(); else zoomAt(2.5, e.clientX, e.clientY); } else lastTap = now; return; } // 두 번 탭/클릭: 확대 ↔ 맞춤
+    if (sc > 1) return; // 확대 중엔 바깥을 눌러도 안 닫힘
+    if (list.length > 1) { const x = e.clientX / window.innerWidth; if (x < 0.3) return go(-1); if (x > 0.7) return go(1); }
     close();
   });
   document.addEventListener('keydown', kd); draw(); document.body.appendChild(d);
@@ -104,5 +131,5 @@ export function lightbox(k, group) {
 export const okLink = u => /^https:\/\/(drive|docs)\.google\.com\//.test(u || '') || /^https:\/\//.test(u || '');
 export const BOARD_CSS = '.bimgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:4px;margin:8px 0;max-width:420px}.bth{position:relative;display:block;cursor:zoom-in}.bth img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:8px;display:block;background:var(--soft,#eee)}.bth b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5);color:#fff;font-size:18px;border-radius:8px}' +
   '.bfiles{display:flex;flex-direction:column;gap:6px;margin:8px 0}.bfiles a{display:flex;gap:8px;align-items:center;padding:10px 12px;border:1px solid var(--line,#ddd);border-radius:10px;text-decoration:none;color:inherit;background:var(--soft,#f6f7fb)}.bfiles a span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.bfiles a small{opacity:.6}' +
-  '.blb{position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:9999;display:flex;align-items:center;justify-content:center;user-select:none}.blb img{max-width:96vw;max-height:86vh;border-radius:6px}.blb .bnv{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:64px;border:0;border-radius:10px;background:rgba(255,255,255,.18);color:#fff;font-size:34px;cursor:pointer}.blb .bnv.l{left:10px}.blb .bnv.r{right:10px}.blb .bct{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(26px + env(safe-area-inset-bottom));color:#fff;font-weight:700}.blb .bx{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.2);color:#fff;font-size:20px;cursor:pointer}.blb .bdl{position:absolute;right:16px;bottom:calc(20px + env(safe-area-inset-bottom));background:#fff;color:#111;padding:10px 16px;border-radius:999px;text-decoration:none;font-weight:700}' +
+  '.blb{position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:9999;display:flex;align-items:center;justify-content:center;user-select:none}.blb{overflow:hidden;touch-action:none}.blb img{max-width:96vw;max-height:80vh;border-radius:6px;transition:transform .12s ease-out;will-change:transform;-webkit-user-drag:none}.blb .btb{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:4px;background:rgba(20,22,40,.82);padding:6px 8px;border-radius:999px;z-index:2}.blb .btb button{border:0;background:rgba(255,255,255,.14);color:#fff;min-width:40px;height:38px;border-radius:999px;font-size:18px;font-weight:700;cursor:pointer;padding:0 10px}.blb .btb button[data-t=fit]{font-size:13px}.blb .bzm,.blb .bct{color:#fff;font-size:13px;font-weight:700;min-width:44px;text-align:center;position:static;transform:none}.blb .bnv{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:64px;border:0;border-radius:10px;background:rgba(255,255,255,.18);color:#fff;font-size:34px;cursor:pointer}.blb .bnv.l{left:10px}.blb .bnv.r{right:10px}.blb .bx{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;z-index:2;width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.2);color:#fff;font-size:20px;cursor:pointer}.blb .bdl{position:absolute;right:16px;top:calc(14px + env(safe-area-inset-top));z-index:2;background:#fff;color:#111;padding:10px 16px;border-radius:999px;text-decoration:none;font-weight:700}' +
   '.bcat{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--soft,#eef);margin-right:4px}';
