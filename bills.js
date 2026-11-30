@@ -51,11 +51,13 @@ export function computeBills({ fin, settings, students, ym }) {
   }
   return out;
 }
+// 필드 순서와 상관없이 비교 (Firestore는 읽어 올 때 필드 순서가 바뀌어요)
+const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v);
 // 바뀐 것만 저장 (old: { id: 기존 문서 })
 export async function writeBills(fs, db, list, old) {
   let n = 0;
   for (const { id, data } of list) {
-    const o = (old || {})[id]; if (o && JSON.stringify({ sid: o.sid, ym: o.ym, items: o.items, total: o.total }) === JSON.stringify(data)) continue;
+    const o = (old || {})[id]; if (o && canon({ sid: o.sid, ym: o.ym, items: o.items, total: o.total }) === canon(data)) continue;
     if (!data.items.length && !o) continue;
     await fs.setDoc(fs.doc(db, 'bills', id), Object.assign({}, data, { ts: Date.now() })); n++;
   }
