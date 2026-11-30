@@ -17,7 +17,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.15.2';
+const APP_VERSION = '2.15.3';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -687,7 +687,7 @@ function render(){
   if(U.iosGuide&&isIOS()&&!isStandalone())html+=iosGuide();
   if(U.toast)html+='<div class="toast" role="status">'+esc(U.toast)+'</div>';
   const sameView=app.dataset.v===(U.screen+U.tab+U.chat+U.page+U.role+U.me);
-  app.innerHTML=html;app.dataset.v=U.screen+U.tab+U.chat+U.page+U.role+U.me;
+  navTrack();app.innerHTML=html;app.dataset.v=U.screen+U.tab+U.chat+U.page+U.role+U.me;
   Object.entries(keep).forEach(([id,k])=>{const el=document.getElementById(id);if(!el)return;if('c' in k){if(el.type==='checkbox'&&id!=='autoN'&&id!=='lgSh'&&id!=='hwLateN')el.checked=k.c}else if((el.tagName!=='SELECT'||id==='bCat'||id==='bTo')&&id!=='attDate')el.value=k.v});
   app.querySelectorAll('input[name=hwS]').forEach(el=>{if(el.value in checks)el.checked=checks[el.value]});
   if(focusId){const el=document.getElementById(focusId);if(el){el.focus();try{if(selS!=null)el.setSelectionRange(selS,selE)}catch(e){}}}
@@ -943,25 +943,30 @@ async function linkUser(b,m){
   if(m.rel!=='student'){const kid=D.members.find(x=>x.sid===m.sid&&x.rel==='student');if(kid)b.update(doc(db,'members',kid.id),{guardianOk:true})}
 }
 
-/* ================= 좌우 밀기 (아이폰 설치앱·안드로이드 공통) =================
-   · 화면 왼쪽 끝에서 오른쪽으로 밀기 → 뒤로(시트 닫기·대화방/상세에서 나가기)
-   · 화면 가운데에서 좌우로 밀기 → 아래 탭(홈·출결·숙제…) 이전/다음 */
-(()=>{let sx=0,sy=0,st=0,on=false,edge=false;
-  const noSwipe=t=>{for(let n=t;n&&n!==document.body;n=n.parentElement){if(n.matches&&n.matches('input,textarea,select,canvas,.blb,.pills,[data-noswipe]'))return true;const cs=getComputedStyle(n);if(/(auto|scroll)/.test(cs.overflowX)&&n.scrollWidth>n.clientWidth+2)return true}return false};
-  document.addEventListener('touchstart',e=>{if(e.touches.length!==1||document.querySelector('.blb')){on=false;return}const p=e.touches[0];sx=p.clientX;sy=p.clientY;st=Date.now();edge=sx<28;on=edge||!noSwipe(e.target)},{passive:true});
-  document.addEventListener('touchend',e=>{if(!on)return;on=false;const p=e.changedTouches[0],dx=p.clientX-sx,dy=p.clientY-sy;
-    if(Date.now()-st>700||Math.abs(dx)<70||Math.abs(dy)>Math.abs(dx)*.6)return;
-    if(getSelection&&String(getSelection()).length)return;
-    if(edge&&dx>0){ // 뒤로
-      if(U.sheet){if(U.busy||U.bBusy)return;const c=app.querySelector('.sheet [data-act=close]')||app.querySelector('.sheetbg[data-act=close]');if(c)c.click();return}
-      if(U.chat||U.page){U.chat=null;U.page=null;return render()}
-      if(!isStandalone())return}
-    if(U.sheet||U.chat||U.page||U.screen&&U.screen!=='main'&&U.screen!=='app')return;
-    const ks=[...app.querySelectorAll('nav.tabs [data-tab]')].map(b=>b.dataset.tab);const i=ks.indexOf(U.tab);if(i<0)return;
-    const j=i+(dx<0?1:-1);if(j<0||j>=ks.length)return;
-    U.tab=ks[j];U.chat=null;U.page=null;render();
-    const m=app.firstElementChild;if(m&&m.animate)m.animate([{transform:'translateX('+(dx<0?40:-40)+'px)',opacity:.4},{transform:'none',opacity:1}],{duration:180,easing:'ease-out'});
-  },{passive:true});
+/* ================= 왼쪽 끝에서 밀어 이전 화면 (아이폰 뒤로가기처럼) =================
+   화면 왼쪽 끝을 잡고 오른쪽으로 끌면 화면이 손가락을 따라오고, 3분의 1 넘게 끌고 놓으면 이전 화면으로 돌아가요.
+   이전 화면 = 바로 전에 보던 탭·대화방·상세 (최근 30개 기억). 열린 창(시트)은 닫기만 해요. */
+var NAV={st:[],last:null,back:false};
+function navKey(){return JSON.stringify([U.me||'',U.tab,U.chat||'',U.page||'',U.comm||''])}
+function navTrack(){if(!NAV||U.screen!=='app')return;const k=navKey();if(k===NAV.last)return;
+  if(NAV.last&&!NAV.back){if(JSON.parse(NAV.last)[0]!==(U.me||''))NAV.st=[];else{NAV.st.push(NAV.last);if(NAV.st.length>30)NAV.st.shift()}}
+  NAV.back=false;NAV.last=k}
+const canBack=()=>!!(U.sheet||NAV.st.length||U.chat||U.page);
+function goBack(){
+  if(U.sheet){if(U.busy||U.bBusy)return;const c=app.querySelector('.sheet [data-act=close]')||app.querySelector('.sheetbg[data-act=close]');if(c)c.click();else{U.sheet=null;render()}return}
+  if(NAV.st.length){const [me,tab,chat,page,comm]=JSON.parse(NAV.st.pop());if(me===(U.me||'')){U.tab=tab;U.chat=chat||null;U.page=page||null;U.comm=comm||U.comm;if(U.chat)markRead(U.chat);NAV.back=true;return render()}}
+  if(U.chat||U.page){U.chat=null;U.page=null;render()}}
+(()=>{const iosBrowser=/iP(hone|ad|od)/.test(navigator.userAgent)&&!isStandalone();
+  let sx=0,sy=0,st=0,on=false,drag=false,dx=0;const W=()=>window.innerWidth;
+  const set=(x,ms)=>{app.style.transition=ms?'transform '+ms+'ms ease-out':'none';app.style.transform=x?'translateX('+x+'px)':'';app.style.boxShadow=x?'-8px 0 24px rgba(0,0,0,.18)':''};
+  document.addEventListener('touchstart',e=>{on=false;if(iosBrowser||e.touches.length!==1||U.screen!=='app'||document.querySelector('.blb')||!canBack())return;const p=e.touches[0];if(p.clientX>24)return;sx=p.clientX;sy=p.clientY;st=Date.now();on=true;drag=false;dx=0},{passive:true});
+  document.addEventListener('touchmove',e=>{if(!on)return;const p=e.touches[0];dx=p.clientX-sx;const dy=p.clientY-sy;
+    if(!drag){if(Math.abs(dy)>12&&Math.abs(dy)>Math.abs(dx)){on=false;return}if(dx>8)drag=true;else return}
+    e.preventDefault();set(Math.max(0,dx),0)},{passive:false});
+  const end=()=>{if(!on)return;on=false;if(!drag)return;const v=dx/Math.max(1,Date.now()-st);
+    if(dx>W()/3||(v>.5&&dx>40)){set(W(),160);setTimeout(()=>{set(-W()*.25,0);app.style.opacity='.6';goBack();requestAnimationFrame(()=>{app.style.transition='transform 180ms ease-out, opacity 180ms';app.style.transform='';app.style.opacity='';setTimeout(()=>set(0,0),200)})},160)}
+    else set(0,160)};
+  document.addEventListener('touchend',end,{passive:true});document.addEventListener('touchcancel',()=>{if(on&&drag)set(0,160);on=false},{passive:true});
 })();
 /* ================= 이벤트 ================= */
 app.addEventListener('click',async e=>{
