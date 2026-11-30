@@ -10,13 +10,14 @@ import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, fm
 {const st=document.createElement('style');st.textContent=BOARD_CSS+TYPING_CSS+'.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}'+'.notice p{white-space:pre-wrap}.bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}.bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:14px}.bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';document.head.appendChild(st)}
 import { syncSched, plannedOn } from './sched.js';
 import { billYm, billCardHtml } from './bills.js';
+import { openScanner } from './scan.js';
 import { HW_MAX, uploadHwPhoto, clearHwPhotos, hwPhotosHtml, syncHwReminders, removeHwReminder, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 import { createTyping, TYPING_CSS, typingHtml } from './typing.js';
 import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from './meal.js';
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.13.1';
+const APP_VERSION = '2.14.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -84,7 +85,7 @@ function tabsFor(){
 }
 
 
-const hwChip=h=>h.st==='checked'?'<span class="chip c-ok">확인 완료</span>':h.st==='done'?'<span class="chip c-pri">제출함'+((h.photos||[]).length?' · 사진 '+h.photos.length+'장':'')+'</span>':h.redo?'<span class="chip c-bad">다시 제출</span>':(h.due<TODAY?'<span class="chip c-bad">기한 지남</span>':'<span class="chip c-warn">진행 중</span>');
+const hwChip=h=>h.st==='checked'?'<span class="chip c-ok">확인 완료</span>':h.st==='done'?'<span class="chip c-pri">확인 중'+((h.photos||[]).length?' · 사진 '+h.photos.length+'장':'')+'</span>':h.redo?'<span class="chip c-bad">다시 제출</span>':(h.due<TODAY?'<span class="chip c-bad">기한 지남</span>':'<span class="chip c-warn">진행 중</span>');
 const isIn=r=>!!r&&r.st!=='결석';
 const attChip=a=>!a?'<span class="chip">미등원</span>':a.st==='결석'?'<span class="chip c-bad">결석</span>':'<span style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end"><span class="chip c-ok">등원'+(a.at?' '+a.at:'')+'</span>'+(a.out?'<span class="chip c-pri">하원 '+lateLabel(a.out)+'</span>':'')+'</span>';
 const REL={student:'학생',father:'아버님',mother:'어머님'};
@@ -433,7 +434,7 @@ function hwSubSheet(){
   const n=o.files.length;
   return '<div class="sheetbg" data-act="'+(U.busy?'noop':'close')+'"><form class="sheet" id="hwSubF"><h3>숙제 제출 <small class="sub" style="font-weight:400">'+esc(h.title)+'</small></h3>'+
     (h.redo?'<p class="sub" style="color:var(--bad);margin:0 0 8px">↩ 원장님: '+esc(h.redo.c||'다시 해서 제출해 주세요')+'</p>':'')+
-    '<p class="sub" style="margin:0 0 10px">푼 페이지를 사진으로 찍어 올려 주세요 (최대 '+HW_MAX+'장). 원장님이 확인하면 사진은 서버에서 지워져요.</p>'+
+    '<p class="sub" style="margin:0 0 10px">푼 페이지를 사진으로 찍어 올려 주세요 (최대 '+HW_MAX+'장). 찍으면 <b>스캔한 것처럼</b> 반듯하고 깨끗하게 바꿔서 보내요. 원장님이 확인하면 사진은 서버에서 지워져요.</p>'+
     (n?'<div class="bimgs" style="margin-bottom:8px">'+o.urls.map((u,i)=>'<span class="bth" style="position:relative"><img src="'+u+'" alt=""><button type="button" data-act="hwRm" data-v="'+i+'" style="position:absolute;top:2px;right:2px;background:#000a;color:#fff;border:0;border-radius:99px;width:24px;height:24px;font-size:14px">✕</button></span>').join('')+'</div>':'')+
     (n<HW_MAX?'<label class="btn ghost" style="width:100%;display:flex;justify-content:center;align-items:center;gap:6px;cursor:pointer">📷 '+(n?'사진 더 넣기':'사진 찍기 · 고르기')+'<input type="file" id="hwPh" accept="image/*" multiple hidden></label>':'')+
     '<label class="f" style="margin-top:10px"><span>원장님께 한마디 (선택)</span><input id="hwNote" maxlength="200" placeholder="예: 7번 모르겠어요" value="'+esc(o.note||'')+'"></label>'+
@@ -1064,7 +1065,10 @@ app.addEventListener('change',async e=>{
   const t=e.target;
   try{
   if(t.id==='bFile'&&t.files){(U.bf=U.bf||[]).push(...t.files);t.value='';return render()}
-  if(t.id==='hwPh'&&t.files&&U.hwSub){const o=U.hwSub;o.note=(document.getElementById('hwNote')||{}).value||o.note;const fs=[...t.files].filter(f=>/^image\//.test(f.type||'')).slice(0,HW_MAX-o.files.length);fs.forEach(f=>{o.files.push(f);o.urls.push(URL.createObjectURL(f))});t.value='';if(t.files.length>fs.length)toast('사진은 '+HW_MAX+'장까지예요');return render()}
+  if(t.id==='hwPh'&&t.files&&U.hwSub){const o=U.hwSub;o.note=(document.getElementById('hwNote')||{}).value||o.note;const all=[...t.files].filter(f=>/^image\//.test(f.type||''));const fs=all.slice(0,HW_MAX-o.files.length);t.value='';if(all.length>fs.length)toast('사진은 '+HW_MAX+'장까지예요');
+    // 장마다 스캔 화면(모서리 맞추기 → 흑백 스캔)을 거쳐서 넣어요
+    for(let i=0;i<fs.length;i++){const f=await openScanner(fs[i],{idx:i,total:fs.length});if(!f||U.hwSub!==o)continue;o.files.push(f);o.urls.push(URL.createObjectURL(f))}
+    return render()}
   if(t.id==='whoSel'){U.me=t.value;famRole();U.chat=null;U.tab='home';U.wifiState=null;setTimeout(autoCheckin,300);return render()}
   if(t.id==='newChat'&&t.value){U.chat=t.value;if((D.hid||{})[t.value])setDoc(doc(db,'config','hid'),{[t.value]:0},{merge:true}).catch(()=>{});markRead(U.chat);return render()}
   if(t.id==='attDate'&&t.value){U.dayPick=t.value===homeDefault()?null:t.value;U.calM=curDay().slice(0,7);return render()}
