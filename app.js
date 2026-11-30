@@ -17,7 +17,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.14.1';
+const APP_VERSION = '2.14.2';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -429,6 +429,22 @@ function oComm(){
   return header('소통','원장님과 메시지·소식')+'<div class="body">'+commTabs()+inner+'</div>';
 }
 
+// 사진 입력칸은 화면(렌더)과 따로 만들어요: 카메라가 열린 동안 화면이 새로 그려져도 찍은 사진을 놓치지 않게
+async function hwAddFiles(list){
+  const o=U.hwSub;if(!o)return;const nt=document.getElementById('hwNote');if(nt)o.note=nt.value;
+  const all=[...list].filter(f=>!f.type||/^image\//.test(f.type)||/\.(jpe?g|png|heic|heif|webp)$/i.test(f.name||''));const fs=all.slice(0,HW_MAX-o.files.length);
+  if(!all.length)return toast('사진을 받지 못했어요. 다시 찍어 주세요');if(all.length>fs.length)toast('사진은 '+HW_MAX+'장까지예요');
+  // 장마다 스캔 화면(모서리 맞추기 → 흑백 스캔)을 거쳐서 넣어요
+  for(let i=0;i<fs.length;i++){const f=await openScanner(fs[i],{idx:i,total:fs.length});if(!f||U.hwSub!==o)continue;o.files.push(f);o.urls.push(URL.createObjectURL(f))}
+  if(U.hwSub===o){U.sheet='hwSub';render()}
+}
+function hwPick(kind){
+  let inp=document.getElementById('hwPickIn');if(inp)inp.remove();
+  inp=document.createElement('input');inp.type='file';inp.id='hwPickIn';inp.accept='image/*';inp.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';
+  if(kind==='cam')inp.setAttribute('capture','environment');else inp.multiple=true;
+  inp.addEventListener('change',()=>{const fl=inp.files?[...inp.files]:[];setTimeout(()=>inp.remove(),1000);if(fl.length)hwAddFiles(fl)});
+  document.body.appendChild(inp);inp.click();
+}
 function hwSubSheet(){
   const o=U.hwSub;const h=D.hw.find(x=>x.id===o.id);if(!h)return '';
   const n=o.files.length;
@@ -436,7 +452,7 @@ function hwSubSheet(){
     (h.redo?'<p class="sub" style="color:var(--bad);margin:0 0 8px">↩ 원장님: '+esc(h.redo.c||'다시 해서 제출해 주세요')+'</p>':'')+
     '<p class="sub" style="margin:0 0 10px">푼 페이지를 사진으로 찍어 올려 주세요 (최대 '+HW_MAX+'장). 찍으면 <b>스캔한 것처럼</b> 반듯하고 깨끗하게 바꿔서 보내요. 원장님이 확인하면 사진은 서버에서 지워져요.</p>'+
     (n?'<div class="bimgs" style="margin-bottom:8px">'+o.urls.map((u,i)=>'<span class="bth" style="position:relative"><img src="'+u+'" alt=""><button type="button" data-act="hwRm" data-v="'+i+'" style="position:absolute;top:2px;right:2px;background:#000a;color:#fff;border:0;border-radius:99px;width:24px;height:24px;font-size:14px">✕</button></span>').join('')+'</div>':'')+
-    (n<HW_MAX?'<div style="display:grid;grid-template-columns:1.3fr 1fr;gap:8px"><label class="btn" style="display:flex;justify-content:center;align-items:center;gap:6px;cursor:pointer">📷 '+(n?'한 장 더 찍기':'사진 찍기')+'<input type="file" id="hwCam" accept="image/*" capture="environment" hidden></label><label class="btn ghost" style="display:flex;justify-content:center;align-items:center;gap:6px;cursor:pointer">🖼 앨범에서<input type="file" id="hwPh" accept="image/*" multiple hidden></label></div>':'')+
+    (n<HW_MAX?'<div style="display:grid;grid-template-columns:1.3fr 1fr;gap:8px"><button type="button" class="btn" data-act="hwPick" data-v="cam">📷 '+(n?'한 장 더 찍기':'사진 찍기')+'</button><button type="button" class="btn ghost" data-act="hwPick" data-v="alb">🖼 앨범에서</button></div>':'')+
     '<label class="f" style="margin-top:10px"><span>원장님께 한마디 (선택)</span><input id="hwNote" maxlength="200" placeholder="예: 7번 모르겠어요" value="'+esc(o.note||'')+'"></label>'+
     '<div class="acts"><button type="button" class="btn ghost" data-act="close"'+(U.busy?' disabled':'')+'>취소</button><button class="btn" type="submit"'+(!n||U.busy?' disabled':'')+'>'+(U.busy?esc(U.busy===true?'올리는 중…':U.busy):'사진 '+n+'장 제출하기')+'</button></div></form></div>';
 }
@@ -1043,6 +1059,7 @@ app.addEventListener('click',async e=>{
   if(a==='hwCheck'){const h=D.hw.find(x=>x.id===id);await updateDoc(doc(db,'hw',id),{st:'checked',photos:[],chkAt:now()});if(h&&(h.photos||[]).length)clearHwPhotos(auth,id);return toast('숙제 확인 완료'+(h&&(h.photos||[]).length?' · 사진 '+h.photos.length+'장 삭제':''))}
   if(a==='hwStM'){const [y,m]=(U.hwStM||TODAY.slice(0,7)).split('-').map(Number);const d=new Date(y,m-1+(+v),1);U.hwStM=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');return render()}
   if(a==='hwRedo'){U.hwRedo=id;U.sheet='hwRedo';return render()}
+  if(a==='hwPick'){if(!U.hwSub)return;return hwPick(v)}
   if(a==='hwRm'){const i=+el.dataset.v;const o=U.hwSub;if(!o)return;try{URL.revokeObjectURL(o.urls[i])}catch(x){}o.files.splice(i,1);o.urls.splice(i,1);return render()}
   if(a==='hwDel'){const h=D.hw.find(x=>x.id===id);await deleteDoc(doc(db,'hw',id));if(h&&(h.photos||[]).length)clearHwPhotos(auth,id);return toast('숙제를 삭제했어요')}
   if(a==='hwDone'){U.hwSub={id,files:[],urls:[],note:''};U.sheet='hwSub';return render()}
@@ -1065,10 +1082,6 @@ app.addEventListener('change',async e=>{
   const t=e.target;
   try{
   if(t.id==='bFile'&&t.files){(U.bf=U.bf||[]).push(...t.files);t.value='';return render()}
-  if((t.id==='hwPh'||t.id==='hwCam')&&t.files&&U.hwSub){const o=U.hwSub;o.note=(document.getElementById('hwNote')||{}).value||o.note;const all=[...t.files].filter(f=>/^image\//.test(f.type||''));const fs=all.slice(0,HW_MAX-o.files.length);t.value='';if(all.length>fs.length)toast('사진은 '+HW_MAX+'장까지예요');
-    // 장마다 스캔 화면(모서리 맞추기 → 흑백 스캔)을 거쳐서 넣어요
-    for(let i=0;i<fs.length;i++){const f=await openScanner(fs[i],{idx:i,total:fs.length});if(!f||U.hwSub!==o)continue;o.files.push(f);o.urls.push(URL.createObjectURL(f))}
-    return render()}
   if(t.id==='whoSel'){U.me=t.value;famRole();U.chat=null;U.tab='home';U.wifiState=null;setTimeout(autoCheckin,300);return render()}
   if(t.id==='newChat'&&t.value){U.chat=t.value;if((D.hid||{})[t.value])setDoc(doc(db,'config','hid'),{[t.value]:0},{merge:true}).catch(()=>{});markRead(U.chat);return render()}
   if(t.id==='attDate'&&t.value){U.dayPick=t.value===homeDefault()?null:t.value;U.calM=curDay().slice(0,7);return render()}
