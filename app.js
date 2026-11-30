@@ -17,7 +17,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.14.5';
+const APP_VERSION = '2.14.6';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -255,8 +255,9 @@ function dayNav(day){const lbl=day===off(0)||day===ds(new Date())?'오늘':fmtD(
 // 저녁 식대 확인 카드: 원장님 · 월~금 · 저녁 7시부터 (영업일 기준 다음 날 새벽 3시까지)
 function mealCardApp(){
   const day=off(0);if(!isOwnerMe()||!isMealDay(day))return '';const h=hm();if(!(h>='19:00'||h<'0'+DAY_CUT+':00')&&!/[?&]meal=1/.test(location.search))return '';
-  const people=mealPeople(D.students,D.att[day]||{});const fin=D.finYm===day.slice(0,7)?D.finCur:null;const done=mealDone(fin,day);
-  if(done)return ''; // 저장하면 숨김 (고칠 땐 PC 관리자 › 정산 › 식대 출석표)
+  if(D.finYm!==day.slice(0,7)||!D.attLoaded)return ''; // 정산을 다 불러온 뒤에 판단 (새로고침 때 깜빡이지 않게)
+  const people=mealPeople(D.students,D.att[day]||{});const fin=D.finCur;const done=mealDone(fin,day);
+  if(done||people.length<=2)return ''; // 저장하면 숨김 (고칠 땐 PC 관리자 › 정산 › 식대 출석표)
   if(U.mealDay!==day){U.mealDay=day;U.mealNo=new Set(done?people.filter(p=>!mealAte(fin,day,p.key)).map(p=>p.key):[])}
   return mealCardHtml({day,people,no:U.mealNo,done,fin,attr:'data-act',esc,fmtD,busy:U.mealBusy});
 }

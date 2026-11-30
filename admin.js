@@ -17,7 +17,7 @@ import { billYm, ymPrev } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.32.7';
+const ADMIN_VERSION = '2.32.8';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -292,10 +292,11 @@ const bkAlert = () => { if (!isOwnerMe()) return ''; const lb = (D.cfg && D.cfg.
 // 저녁 식대 확인 카드 (원장님 · 월~금). 오늘은 저녁 7시부터, 지난 날짜는 대시보드에서 날짜를 바꾸면 언제든 고칠 수 있어요
 function mealCardAdm(day) {
   if (!isOwnerMe() || !isMealDay(day)) return ''; const isT = day === off(0); const h = hm();
-  if (isT && !(h >= '19:00' || h < '0' + DAY_CUT + ':00')) return ''; if (day > off(0)) return '';
+  // 오늘만, 저녁 7시가 지나고, 그날 식대가 한 명도 입력 안 됐을 때만 (정산을 다 불러온 뒤에 판단 → 새로고침 때 깜빡이지 않게)
+  if (!isT || !(h >= '19:00' || h < '0' + DAY_CUT + ':00') || !D.finLoaded || !D.attLoaded) return '';
   const people = mealPeople(D.students, D.att[day] || {}); const fin = D.fin[day.slice(0, 7)]; const done = mealDone(fin, day);
-  if (done) return ''; // 저장했거나 식대 출석표에 입력된 날은 숨김 (고칠 땐 정산 › 식대 출석표에서)
-  if (!isT && people.length <= 2) return ''; // 지난 날: 학생이 온 날만
+  if (done) return ''; // 저장했거나 식대 출석표에 입력된 날은 다시 안 띄움 (고칠 땐 정산 › 식대 출석표에서)
+  if (people.length <= 2) return ''; // 학생이 아무도 안 온 날
   if (V.mealDay !== day) { V.mealDay = day; V.mealNo = new Set(done ? people.filter(p => !mealAte(fin, day, p.key)).map(p => p.key) : []); }
   return mealCardHtml({ day, people, no: V.mealNo, done, fin, attr: 'data-a', esc, fmtD, busy: V.mealBusy }).replace('<div class="card', '<section class="card').replace(/<\/div>$/, '</section>');
 }
