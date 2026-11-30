@@ -17,7 +17,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.14.4';
+const APP_VERSION = '2.14.5';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -269,14 +269,14 @@ function tHome(){
     :'<div><b>'+(P.plan?present+'/'+(P.exp.length+extraIn):present+'/'+D.students.length)+'</b><span>'+(P.plan?'예정 등원'+(P.ex.length?' (보충 '+P.ex.length+')':'')+(extraIn?' · 예정 외 '+extraIn:''):'등원')+'</span></div>';
   const notYet=P.exp.filter(x=>!a[x.id]);const rg=notYet.filter(x=>!P.exSet.has(x.id)),sp=notYet.filter(x=>P.exSet.has(x.id));
   const cand=D.students.filter(x=>P.rk(x)<2&&!(a[x.id]&&a[x.id].st!=='결석'));
-  const toCheck=D.hw.filter(h=>h.st==='done');
+  const toCheck=D.hw.filter(h=>h.st==='done');const hwOpen=D.hw.filter(h=>h.st==='todo'&&stu(h.sid)&&!stu(h.sid).left),hwLate=hwOpen.filter(h=>h.due<TODAY).length;
   return header(TNAME(),'오늘 '+fmtD(TODAY)+(day!==off(0)&&!U.dayPick?' · 모두 하원해서 다음 날 기준':''))+'<div class="body">'+pushCard()+mealCardApp()+
   ((D.calls||[]).filter(callOpen).length?'<div class="card hl"><h3>📞 전화 상담 요청 '+D.calls.filter(callOpen).length+'</h3>'+callsHtml(D.calls.filter(callOpen),{attr:'data-act',sm:'sm',esc,fmtD,fmtP})+'</div>':'')+
   '<div class="quick"><button data-act="go" data-tab="att">'+ic('att')+'등·하원</button><button data-act="sheet" data-s="hw">'+ic('hw')+'숙제 내기</button><button data-act="sheet" data-s="log">'+ic('log')+'기록 쓰기</button>'+(isOwnerMe()?'<button data-act="sheet" data-s="notice">'+ic('note')+'공지 쓰기</button>':'')+''+(isOwnerMe()?'<button data-act="page" data-v="mng">'+ic('users')+'학생 관리</button><button data-act="page" data-v="exam">'+ic('exam')+'일정 등록</button>':'')+'</div>'+
   (isOwnerMe()&&stPending().length?'<div class="card" style="border-color:var(--warn)"><h3>부원장 가입 승인 <small>'+stPending().length+'건</small></h3>'+staffRows().replace(/<div class="row"/g,'<div class="row"')+'</div>':'')+
   (mPending().length?'<div class="card" style="border-color:var(--warn)"><h3>가입 승인 대기 <small>'+mPending().length+'건</small></h3>'+mReqRows()+'</div>':'')+
   (pending().length?'<div class="card" style="border-color:var(--acc)"><h3>등원 승인 대기 <small>'+pending().length+'건</small></h3>'+reqRows()+'</div>':'')+(isOwnerMe()&&(D.apply||[]).length?'<div class="card" style="border-color:var(--acc)"><h3>신규 등록 신청 <small>'+D.apply.length+'건</small></h3>'+D.apply.map(a=>'<div class="row"><div class="grow"><div class="nm">'+esc(a.name)+' <small class="sub">'+esc(a.school)+' '+esc(a.grade)+'</small></div><div class="sub">'+esc(a.memo||'')+'</div></div></div>').join('')+'<p class="sub" style="margin:8px 0 0">PC 관리자 › 학생 관리에서 [승인]을 누르면 등록이 한 번에 끝나요.</p></div>':'')+absTeacherCard()+
-  '<div class="stats">'+kpiApp()+'<div><b>'+toCheck.length+'</b><span>확인할 숙제</span></div><div><b>'+unreadTeacher()+'</b><span>새 메시지</span></div></div>'+
+  '<div class="stats">'+kpiApp()+'<div data-act="go" data-tab="hw" style="cursor:pointer"><b>'+toCheck.length+'<small style="font-size:13px;font-weight:600;color:var(--sub);margin-left:6px">미완료 '+hwOpen.length+'</small></b><span>확인할 숙제'+(hwLate?' · <b style="display:inline;font:inherit;color:var(--bad)">기한 지남 '+hwLate+'</b>':'')+'</span></div><div><b>'+unreadTeacher()+'</b><span>새 메시지</span></div></div>'+
   (P.ev.length?'<div class="card"'+(P.ev.some(e=>evKind(e)==='off')?' style="border-color:var(--acc)"':'')+'><h3>일정</h3>'+P.ev.map(e=>examRow(e,false)).join('')+'</div>':'')+
   '<div class="card"><h3>출결</h3>'+dayNav(day)+
   (P.plan||P.ex.length?'<div style="margin:0 0 10px;padding:10px;border-radius:12px;background:var(--soft);border:1px solid var(--line)"><div class="sub" style="font-weight:700;margin-bottom:4px">아직 안 온 학생</div>'+(notYet.length?rg.map(x=>'<b>'+esc(x.name)+'</b>'+noshowBtn(x,day)).join(' · ')+(sp.length?(rg.length?' &nbsp; ':'')+'<span class="chip c-pri">보충</span> '+sp.map(x=>'<b>'+esc(x.name)+'</b>'+noshowBtn(x,day)+' <button class="btn sm ghost" style="padding:2px 8px" data-act="exDel" data-id="'+x.id+'">×</button>').join(' · '):''):'<span class="sub">'+(P.reg&&!P.reg.length&&P.ev.some(e=>evKind(e)==='off')?'교습소 휴무일이에요':'예정된 학생이 모두 왔어요')+'</span>')+'</div>':'')+

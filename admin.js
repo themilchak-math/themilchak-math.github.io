@@ -17,7 +17,7 @@ import { billYm, ymPrev } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.32.6';
+const ADMIN_VERSION = '2.32.7';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -206,6 +206,8 @@ function pDash() {
   const present = st.filter(isIn).length; const expIn = exp ? st.filter(s => expSet.has(s.id) && isIn(s)).length : 0;
   const notYet = exp ? [...st.filter(s => expSet.has(s.id) && !exSet.has(s.id) && !a[s.id]), ...ex.map(id => stu(id)).filter(s => s && expSet.has(s.id) && !a[s.id])] : [];
   const toCheck = D.hw.filter(h => h.st === 'done');
+  // 미완료: 기한과 상관없이 아직 안 낸 숙제 (재원생만)
+  const hwOpen = D.hw.filter(h => h.st === 'todo' && stu(h.sid) && !stu(h.sid).left), hwLate = hwOpen.filter(h => h.due < TODAY).length;
   const noOut = st.filter(isIn).filter(s => !a[s.id].out).length; const past = day < off(0);
   const allOut = present > 0 && !notYet.length && (!noOut || past);
   const noClass = exp && !exp.length && !present; const offDay = D.exams.some(e => evKind(e) === 'off' && onDay(e, day));
@@ -213,7 +215,7 @@ function pDash() {
   const rk = x => exSet.has(x.id) ? 2 : expSet.has(x.id) ? 3 : absT.has(x.id) ? 1 : 0; const order = exp ? [...st].sort((x, y) => (rk(y) - rk(x)) || (exSet.has(x.id) && exSet.has(y.id) ? ex.indexOf(x.id) - ex.indexOf(y.id) : x.name.localeCompare(y.name, 'ko'))) : st;
   return '<h1>' + esc(TNAME()) + ' </h1>' + purgeAlert() + leadDash() + (D.calls.filter(callOpen).length ? '<section class="card hl"><h2>📞 전화 상담 요청 ' + D.calls.filter(callOpen).length + '</h2>' + callsHtml(D.calls.filter(callOpen), { attr: 'data-a', sm: 'xs', esc, fmtD, fmtP }) + '</section>' : '') +
     dayBar(day, isT) + (() => { const l = D.exams.filter(e => onDay(e, day)); return l.length ? '<section class="card' + (l.some(e => evKind(e) === 'off') ? ' hl' : '') + '"><h2>' + dayLbl + ' 일정</h2><p>' + l.map(e => kindChip(e) + ' <b>' + esc((evKind(e) !== 'off' && e.school ? e.school + ' ' : '') + e.title) + '</b>' + (e.memo ? ' <span class="sub">' + esc(e.memo) + '</span>' : '')).join(' &nbsp; ') + '</p></section>' : ''; })() +
-    '<div class="kpis">' + kpi + '<div><b>' + (mPending().length + pending().length) + '</b><span>승인 대기</span></div><div><b>' + toCheck.length + '</b><span>확인할 숙제</span></div><div><b>' + unreadAll() + '</b><span>새 메시지</span></div></div>' +
+    '<div class="kpis">' + kpi + '<div><b>' + (mPending().length + pending().length) + '</b><span>승인 대기</span></div><div data-a="go" data-v="hw" style="cursor:pointer"><b>' + toCheck.length + '<small style="font-size:15px;font-weight:600;color:var(--sub);margin-left:8px">미완료 ' + hwOpen.length + '</small></b><span>확인할 숙제' + (hwLate ? ' · <b style="display:inline;font:inherit;color:var(--bad)">기한 지남 ' + hwLate + '</b>' : '') + '</span></div><div><b>' + unreadAll() + '</b><span>새 메시지</span></div></div>' +
     (() => { const cand = st.filter(x => !expSet.has(x.id) && !(exB || []).includes(x.id) && !(a[x.id] && a[x.id].st !== '결석'));
       exAddHtml = cand.length ? '<span style="display:inline-flex;gap:6px;align-items:center;margin-left:10px;vertical-align:middle"><select id="exSel" style="width:auto;font-size:13px;padding:4px 8px"><option value="">보충 올 학생</option>' + cand.map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</select><button class="btn xs" data-a="exAdd">+ 보충 추가</button></span>' : '';
       if (!notYet.length) return ''; // 예정된 학생이 다 오면 숨김 (보충 추가는 아래 출결 제목 옆으로)
