@@ -13,11 +13,11 @@ import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.j
 import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
 import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
-import { billYm, ymPrev } from './bills.js';
+import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.32.8';
+const ADMIN_VERSION = '2.33.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -776,20 +776,8 @@ function finSettings(set) {
 let billT = null; const billSoon = () => { if (billT) return; billT = setTimeout(() => { billT = null; syncBills().catch(e => console.warn('bills', e)); }, 3000); };
 async function syncBills() {
   if (!isOwnerMe() || !D.bills || !D.students.length || !finMonths().length) return;
-  const ym = billYm(new Date()); const set = finSet();
-  const m = D.fin[ym] || (() => { const v = finNewMonth(); v.ym = ym; return v; })();
-  const pm = D.fin[ymPrev(ym)] || {}; const bm = pm.meals || {}; const bb = billBooks(Object.assign({}, m, { ym }));
-  for (const r of m.rows || []) {
-    if (!r.sid || !r.name) continue; const st = stu(r.sid); if (!st || st.left) continue;
-    const c = calcRow(r, bm, set, bb); const items = [];
-    if ((+c.fee || 0) > 0) items.push({ k: 'fee', l: '원비', sub: +ym.slice(5) + '월', amt: +c.fee, paid: paidK(r, 'paidFee') || '' });
-    if (c.mealAmt > 0) items.push({ k: 'meal', l: '식대', sub: +ymPrev(ym).slice(5) + '월 · ' + c.mealN + '회', amt: c.mealAmt, paid: paidK(r, 'paidMeal') || '' });
-    if (c.bookPrev > 0) items.push({ k: 'book', l: '교재비', sub: +ymPrev(ym).slice(5) + '월', amt: c.bookPrev, paid: paidK(r, 'paidBook') || '' });
-    const id = r.sid + '_' + ym; const doc0 = { sid: r.sid, ym, items, total: items.reduce((a, x) => a + x.amt, 0) };
-    const old = D.bills[id]; if (old && JSON.stringify({ sid: old.sid, ym: old.ym, items: old.items, total: old.total }) === JSON.stringify(doc0)) continue;
-    if (!items.length && !old) continue;
-    await setDoc(doc(db, 'bills', id), Object.assign(doc0, { ts: now() }));
-  }
+  const ym = billYm(new Date());
+  await writeBills({ setDoc, doc }, db, computeBills({ fin: D.fin, settings: D.finSet, students: D.students, ym }), D.bills);
 }
 function finNewMonth() {
   const ms = finMonths(); let ym;
@@ -985,6 +973,18 @@ function pNotice() {
 const rdTag = m => ' <span style="display:inline-block;margin-left:4px;padding:1px 7px;border-radius:9px;background:#fff;border:1px solid ' + (m.r ? '#bfe5cc;color:#1f9d55' : '#f5c2c3;color:#e5484d') + ';font-weight:700;font-size:11px;line-height:1.5">' + (m.r ? '읽음' : '안 읽음') + '</span>';
 function sysHtml(m) { const x = /^\[([^\]]+)\]\s*/.exec(m.t || ''); const ttl = x ? x[1] : '알림'; const body = x ? m.t.slice(x[0].length) : (m.t || '');
   return '<div class="m sys"><span class="sl">🔔 더밀착수학 자동 알림</span><b>' + esc(ttl) + '</b>' + esc(body) + '<small>' + esc((m.at || '').slice(5)) + rdTag(m) + '</small></div>'; }
+// 아직 안 읽은 내 메시지: 원장님(부원장)이 직접 보낸 것 중 상대가 아직 안 읽은 것 (자동 알림 제외)
+const agoTxt = ts => { const m = Math.max(0, Math.round((now() - (ts || 0)) / 6e4)); return m < 1 ? '방금' : m < 60 ? m + '분 전' : m < 1440 ? Math.round(m / 60) + '시간 전' : Math.round(m / 1440) + '일 전'; };
+function unreadMine() {
+  const by = {}; Object.values(D.threads || {}).forEach(t => t.forEach(m => { if (m.f !== 't' || m.r || m.del) return; const [sid, r] = (m.th || '').split('|'); const s = stu(sid); if (!s || s.left) return; (by[m.th] || (by[m.th] = { k: m.th, sid, r, l: [] })).l.push(m); }));
+  return Object.values(by).map(g => (g.l.sort((a, b) => (a.ts || 0) - (b.ts || 0)), g)).sort((a, b) => (a.l[0].ts || 0) - (b.l[0].ts || 0));
+}
+function unreadCard() {
+  const l = unreadMine(); if (!l.length) return '';
+  const n = l.reduce((a, g) => a + g.l.length, 0); const open = V.urOpen !== false;
+  return '<section class="card" style="margin-bottom:12px"><h2 style="display:flex;align-items:center;gap:8px;margin:0' + (open ? ' 0 8px' : '') + '">📭 아직 안 읽은 내 메시지 <span class="badge" style="position:static">' + n + '</span><span class="sub" style="font-weight:400">' + l.length + '곳 · 오래된 순</span><button class="btn xs ghost" style="margin-left:auto" data-a="urTg">' + (open ? '접기' : '펼치기') + '</button></h2>' +
+    (open ? '<table><tbody>' + l.map(g => { const m = g.l[g.l.length - 1], f = g.l[0]; return '<tr data-a="open" data-v="' + esc(g.k) + '" style="cursor:pointer"><td style="white-space:nowrap"><b>' + esc(g.r !== 'student' ? famLabel(g.sid, REL[g.r]) : stu(g.sid).name + ' 학생') + '</b></td><td class="ell" style="max-width:520px">' + esc(String(m.t || '').replace(/\n/g, ' ').slice(0, 80)) + (g.l.length > 1 ? ' <span class="sub">외 ' + (g.l.length - 1) + '개</span>' : '') + '</td><td style="white-space:nowrap" class="sub">' + agoTxt(f.ts) + (now() - (f.ts || 0) > 864e5 ? ' <b style="color:var(--bad)">· 하루 넘음</b>' : '') + '</td><td class="r"><button class="btn xs ghost" data-a="open" data-v="' + esc(g.k) + '">대화 열기</button></td></tr>'; }).join('') + '</tbody></table><p class="sub" style="margin:6px 0 0">30분 간격으로 두 번까지 다시 알림이 가요. 그래도 안 읽으면 전화로 연락해 보세요.</p>' : '') + '</section>';
+}
 function pMsg() {
   const keys = []; active().forEach(s => { keys.push(...stuKey(s.id)); if (famSids(s.id)[0] === s.id) keys.push(...parKeys(s.id)); });
   const items = keys.map(k => { const t = fthread(k); const last = t[t.length - 1]; return { k, last, un: t.filter(m => m.f === 'o' && !m.r).length }; }).sort((a, b) => ((b.last ? b.last.ts : 0) - (a.last ? a.last.ts : 0)));
@@ -1008,7 +1008,7 @@ function pMsg() {
     const mx = m => m.id ? '<button class="mx" data-a="msgDel" data-id="' + m.id + '" title="이 메시지 삭제 (상대방 화면에서도 사라져요)">×</button>' : '';
     chat = '<h2 style="display:flex;align-items:center;gap:8px">' + esc(r !== 'student' ? famLabel(sid, REL[r]) : (s ? s.name : '') + ' 학생') + (t.length ? '<button class="btn xs ghost" style="margin-left:auto" data-a="chatDel">대화 삭제</button>' : '') + '</h2><div class="chat" id="chatBody">' + (t.length ? t.map(m => m.f === 's' ? sysHtml(m).replace('<div class="m sys">', '<div class="m sys">' + mx(m)) : '<div class="m ' + (m.f === 't' ? 'me' : 'you') + (m.del ? ' deld' : '') + '">' + mx(m) + (m.del ? '<span class="delt">🗑 보낸 사람이 삭제한 메시지' + (m.delAt ? ' · ' + new Date(m.delAt).toTimeString().slice(0, 5) + ' 삭제' : '') + '</span>' : '') + esc(m.t) + '<small>' + esc((m.at || '').slice(5)) + (m.f === 't' ? rdTag(m) : '') + '</small></div>').join('') : '<p class="empty">첫 메시지를 보내보세요</p>') + typingHtml('m') + '</div><form id="sendF" class="send"><input id="msgIn" placeholder="메시지 입력 후 Enter" autocomplete="off"><button class="btn" type="submit">전송</button></form>';
   }
-  return '<h1>메시지</h1><div class="msgs"><section class="card tl">' + newSel + (shownAll.length ? list : '<p class="empty">아직 대화가 없어요</p>') + '</section><section class="card cv">' + chat + '</section></div>';
+  return '<h1>메시지</h1>' + unreadCard() + '<div class="msgs"><section class="card tl">' + newSel + (shownAll.length ? list : '<p class="empty">아직 대화가 없어요</p>') + '</section><section class="card cv">' + chat + '</section></div>';
 }
 
 function modalHtml() {
@@ -1365,6 +1365,7 @@ app.addEventListener('click', async e => {
       V.page = 'students'; V.modal = 'invite'; V.inviteSids = [r.sid]; V.invQR = null; render(); return toast(l.name + ' 등록 완료' + (r.auto ? ' · 형제 부모님 계정에 자동 연결' : '') + ' · 설치 안내 문자를 보내 주세요');
     }
     if (a === 'goPurge') { V.page = 'students'; V.stuV = 'list'; V.openLeft = true; return render(); }
+    if (a === 'urTg') { V.urOpen = V.urOpen === false; return render(); }
     if (a === 'appUpd') { if (V.updBusy) return; return appUpdate(); }
     if (a === 'kOk') { if (((D.cfg && D.cfg.kiosks) || []).length) return toast('출결 태블릿은 1대만 연결돼요. 지금 태블릿을 먼저 해제해 주세요'); await setDoc(doc(db, 'config', 'main'), { kiosks: [id] }, { merge: true }); for (const k of (D.kiosk || [])) if (k.id !== id) deleteDoc(doc(db, 'kiosk', k.id)).catch(() => { }); return toast('출결 태블릿을 연결했어요'); }
     if (a === 'kDel') { await deleteDoc(doc(db, 'kiosk', id)); return toast('연결 요청을 지웠어요'); }

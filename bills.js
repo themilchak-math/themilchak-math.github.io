@@ -25,3 +25,39 @@ export function billCardHtml(b, name, d = new Date()) {
     (unpaid.length ? '<div style="display:flex;align-items:baseline;margin-top:8px"><span>' + (unpaid.length < b.items.length ? '남은 금액' : '합계') + '</span><b style="margin-left:auto;font-size:20px;color:' + col + '">' + won(left) + '</b></div>' +
       '<p class="sub" style="margin:8px 0 0;' + (late ? 'color:#e5484d' : '') + '">' + (late ? '매월 4일까지 납부예요. 결제선생 청구서로 납부해 주세요. 이미 내셨다면 확인 후 바로 반영할게요.' : '결제선생 청구서로 4일까지 납부해 주세요.') + '</p>' : '<p class="sub" style="margin:8px 0 0">감사합니다.</p>') + '</div>';
 }
+
+/* ---------- 납부 안내 계산 (PC 관리자·원장님 폰 앱 공용 — 정산과 같은 계산) ---------- */
+// fin: { 'YYYY-MM': 정산 문서 }, settings: fin/settings, students: 학생 목록
+// 그 달 정산이 아직 없으면 '새 달 만들기'처럼 가장 최근 달 원비를 복사해서 계산만 해요
+export function computeBills({ fin, settings, students, ym }) {
+  const set = Object.assign({ meal: 8000 }, settings || {});
+  const months = Object.keys(fin || {}).sort().reverse(); if (!months.length) return [];
+  const byId = new Map((students || []).map(s => [s.id, s]));
+  const live = r => { const s = r.sid ? byId.get(r.sid) : (students || []).find(x => x.name === r.name); return !s || !s.left; };
+  const m = fin[ym] || { ym, rows: JSON.parse(JSON.stringify((fin[months[0]] || {}).rows || [])).filter(live) };
+  const pm = fin[ymPrev(ym)] || {}; const meals = pm.meals || {};
+  const books = {}; (pm.rows || []).forEach(r => { const v = +r.bookAmt || 0; if (v && r.name) { const k = r.sid || 'n:' + r.name; books[k] = (books[k] || 0) + v; } });
+  const paidK = (r, k) => r[k] || r.paid || '';
+  const out = [];
+  for (const r of m.rows || []) {
+    if (!r.sid || !r.name) continue; const st = byId.get(r.sid); if (!st || st.left) continue;
+    const fee = (r.price === '' || r.price == null) && (r.disc === '' || r.disc == null) ? 0 : (+r.price || 0) - (+r.disc || 0);
+    const mealN = (meals[r.name] || []).length, mealAmt = mealN * set.meal, bookPrev = books[r.sid] || books['n:' + r.name] || 0;
+    const items = [];
+    if (fee > 0) items.push({ k: 'fee', l: '원비', sub: +ym.slice(5) + '월', amt: fee, paid: paidK(r, 'paidFee') || '' });
+    if (mealAmt > 0) items.push({ k: 'meal', l: '식대', sub: +ymPrev(ym).slice(5) + '월 · ' + mealN + '회', amt: mealAmt, paid: paidK(r, 'paidMeal') || '' });
+    if (bookPrev > 0) items.push({ k: 'book', l: '교재비', sub: +ymPrev(ym).slice(5) + '월', amt: bookPrev, paid: paidK(r, 'paidBook') || '' });
+    out.push({ id: r.sid + '_' + ym, data: { sid: r.sid, ym, items, total: items.reduce((a, x) => a + x.amt, 0) } });
+  }
+  return out;
+}
+// 바뀐 것만 저장 (old: { id: 기존 문서 })
+export async function writeBills(fs, db, list, old) {
+  let n = 0;
+  for (const { id, data } of list) {
+    const o = (old || {})[id]; if (o && JSON.stringify({ sid: o.sid, ym: o.ym, items: o.items, total: o.total }) === JSON.stringify(data)) continue;
+    if (!data.items.length && !o) continue;
+    await fs.setDoc(fs.doc(db, 'bills', id), Object.assign({}, data, { ts: Date.now() })); n++;
+  }
+  return n;
+}

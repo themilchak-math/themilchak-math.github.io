@@ -9,7 +9,7 @@ import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, fmtSize, filesHtml, lightbox, visibleTo, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
 {const st=document.createElement('style');st.textContent=BOARD_CSS+TYPING_CSS+'.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}'+'.notice p{white-space:pre-wrap}.bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}.bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:14px}.bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';document.head.appendChild(st)}
 import { syncSched, plannedOn } from './sched.js';
-import { billYm, billCardHtml } from './bills.js';
+import { billYm, billCardHtml, computeBills, writeBills } from './bills.js';
 import { openScanner } from './scan.js';
 import { HW_MAX, uploadHwPhoto, clearHwPhotos, hwPhotosHtml, syncHwReminders, removeHwReminder, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 import { createTyping, TYPING_CSS, typingHtml } from './typing.js';
@@ -17,7 +17,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.14.6';
+const APP_VERSION = '2.15.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -361,6 +361,15 @@ function tLog(){
 
 function commTabs(){return '<div class="pills"><button data-act="comm" data-v="msg" class="'+(U.comm==='msg'?'on':'')+'">메시지</button><button data-act="comm" data-v="notice" class="'+(U.comm==='notice'?'on':'')+'">소식'+(unreadNotice()?' · '+unreadNotice():'')+'</button></div>'}
 
+// 아직 안 읽은 내 메시지 (원장님·부원장이 직접 보낸 것, 자동 알림 제외)
+const agoTxt=ts=>{const m=Math.max(0,Math.round((now()-(ts||0))/6e4));return m<1?'방금':m<60?m+'분 전':m<1440?Math.round(m/60)+'시간 전':Math.round(m/1440)+'일 전'};
+function unreadMineCard(){
+  const by={};Object.values(D.threads||{}).forEach(t=>t.forEach(m=>{if(m.f!=='t'||m.r||m.del)return;const [sid,r]=(m.th||'').split('|');const s=stu(sid);if(!s||s.left)return;(by[m.th]||(by[m.th]={k:m.th,sid,r,l:[]})).l.push(m)}));
+  const l=Object.values(by).map(g=>(g.l.sort((a,b)=>(a.ts||0)-(b.ts||0)),g)).sort((a,b)=>(a.l[0].ts||0)-(b.l[0].ts||0));if(!l.length)return '';
+  const n=l.reduce((a,g)=>a+g.l.length,0);const open=!!U.urOpen;
+  return '<div class="card"><h3 style="display:flex;align-items:center;gap:6px" data-act="urTg">📭 안 읽은 내 메시지 <span class="badge" style="position:static">'+n+'</span><small class="sub" style="margin-left:auto;font-weight:400">'+(open?'접기':l.length+'곳 · 펼치기')+'</small></h3>'+
+    (open?l.map(g=>{const m=g.l[g.l.length-1],f=g.l[0];return '<div class="row" data-act="open" data-k="'+esc(g.k)+'" style="cursor:pointer"><div class="grow"><div class="nm">'+esc(g.r!=='student'?famLabel(g.sid,REL[g.r]):stu(g.sid).name+' 학생')+'</div><div class="sub ell">'+esc(String(m.t||'').replace(/\n/g,' ').slice(0,60))+(g.l.length>1?' 외 '+(g.l.length-1)+'개':'')+'</div></div><span class="sub" style="white-space:nowrap'+(now()-(f.ts||0)>864e5?';color:var(--bad);font-weight:700':'')+'">'+agoTxt(f.ts)+'</span></div>'}).join(''):'')+'</div>';
+}
 function tComm(){
   let inner;
   if(U.comm==='notice'){inner='<button class="btn" style="width:100%;margin-bottom:12px" data-act="sheet" data-s="notice">+ 글쓰기 (사진·파일 첨부)</button>'+boardPills()+'<div class="card">'+noticeList(0,U.bcat)+'</div>'}
@@ -370,7 +379,7 @@ function tComm(){
     // 닫은 대화: 목록에서만 숨겨요(내용은 그대로). [+ 새 대화 시작]에서 다시 열거나, 상대가 새 메시지를 보내면 다시 나타나요
     const hidT=k=>(D.hid||{})[k]||0;const isHid=i=>hidT(i.k)&&!fthread(i.k).some(m=>m.f==='o'&&(m.ts||0)>hidT(i.k));
     const nameK=k=>{const [sd,rr]=k.split('|');return rr!=='student'?famLabel(sd,REL[rr]):stu(sd).name+' 학생'};const empty=items.filter(i=>!i.last||isHid(i));const isP=i=>i.k.split('|')[1]!=='student';const mf=U.mf||'all';const allS=items.filter(i=>i.last&&!isHid(i));const pL=allS.filter(isP),sL=allS.filter(i=>!isP(i));const shown=mf==='parent'?pL:mf==='student'?sL:allS;const unOf=l=>l.reduce((a,i)=>a+i.un,0);const og=(lab,l)=>l.length?'<optgroup label="'+lab+'">'+l.map(i=>'<option value="'+esc(i.k)+'">'+esc(nameK(i.k))+'</option>').join('')+'</optgroup>':'';
-    inner=(empty.length?'<select id="newChat" style="width:100%;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--soft);color:var(--ink);font-size:15px"><option value="">+ 새 대화 시작…</option>'+og('학부모',empty.filter(isP))+og('학생',empty.filter(i=>!isP(i)))+'</select>':'')+(allS.length?'<div class="pills">'+[['all','전체',allS],['parent','👪 학부모',pL],['student','🎒 학생',sL]].map(([v,lab,l])=>'<button data-act="mf" data-v="'+v+'" class="'+(mf===v?'on':'')+'">'+lab+' '+l.length+(unOf(l)?' · '+unOf(l):'')+'</button>').join('')+'</div>':'')+(shown.length?'':'<div class="empty">'+(allS.length?'이쪽 대화가 없어요':'아직 대화가 없어요')+'</div>')+'<div class="card"'+(shown.length?'':' hidden')+'>'+shown.map(i=>{const [sid,r]=i.k.split('|');const s=stu(sid);return '<button class="thr" data-act="open" data-k="'+i.k+'"><div class="av'+(r!=='student'?' p':'')+'">'+(r!=='student'?esc(REL[r]?REL[r].slice(0,2):'학부'):esc(s.name.slice(-2)))+'</div><div class="grow" style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:6px"><span class="nm">'+esc(r!=='student'?famLabel(sid,REL[r]):s.name+' 학생')+'</span><span class="sub">'+(i.last?esc(i.last.at.slice(5)):'')+'</span></div><div class="sub ell">'+(i.last?esc((i.last.del?'(삭제됨) ':'')+i.last.t):'대화를 시작해 보세요')+'</div></div>'+(i.un?'<span class="dot" style="position:static">'+i.un+'</span>':'')+'<span data-act="hideTh" data-k="'+i.k+'" title="목록에서 닫기 (대화 내용은 남아요)" style="padding:6px 4px 6px 8px;color:var(--mut);font-size:18px;line-height:1">×</span></button>'}).join('')+'</div>';
+    inner=unreadMineCard()+(empty.length?'<select id="newChat" style="width:100%;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--soft);color:var(--ink);font-size:15px"><option value="">+ 새 대화 시작…</option>'+og('학부모',empty.filter(isP))+og('학생',empty.filter(i=>!isP(i)))+'</select>':'')+(allS.length?'<div class="pills">'+[['all','전체',allS],['parent','👪 학부모',pL],['student','🎒 학생',sL]].map(([v,lab,l])=>'<button data-act="mf" data-v="'+v+'" class="'+(mf===v?'on':'')+'">'+lab+' '+l.length+(unOf(l)?' · '+unOf(l):'')+'</button>').join('')+'</div>':'')+(shown.length?'':'<div class="empty">'+(allS.length?'이쪽 대화가 없어요':'아직 대화가 없어요')+'</div>')+'<div class="card"'+(shown.length?'':' hidden')+'>'+shown.map(i=>{const [sid,r]=i.k.split('|');const s=stu(sid);return '<button class="thr" data-act="open" data-k="'+i.k+'"><div class="av'+(r!=='student'?' p':'')+'">'+(r!=='student'?esc(REL[r]?REL[r].slice(0,2):'학부'):esc(s.name.slice(-2)))+'</div><div class="grow" style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:6px"><span class="nm">'+esc(r!=='student'?famLabel(sid,REL[r]):s.name+' 학생')+'</span><span class="sub">'+(i.last?esc(i.last.at.slice(5)):'')+'</span></div><div class="sub ell">'+(i.last?esc((i.last.del?'(삭제됨) ':'')+i.last.t):'대화를 시작해 보세요')+'</div></div>'+(i.un?'<span class="dot" style="position:static">'+i.un+'</span>':'')+'<span data-act="hideTh" data-k="'+i.k+'" title="목록에서 닫기 (대화 내용은 남아요)" style="padding:6px 4px 6px 8px;color:var(--mut);font-size:18px;line-height:1">×</span></button>'}).join('')+'</div>';
   }
   return header('소통','학생·학부모 메시지와 소식')+'<div class="body">'+commTabs()+inner+'</div>';
 }
@@ -629,6 +638,7 @@ function appView(){
 
 let dirty=false;
 // 원장·부원장 기기: 숙제 기한 알림 목록 맞추기 + 하루 한 번 주인 없는 숙제 사진 정리
+let billT=null;const billSoonApp=()=>{if(billT)return;billT=setTimeout(()=>{billT=null;if(!isOwnerMe()||!D.finAll||!D.billsAll||!D.students.length)return;writeBills({setDoc,doc},db,computeBills({fin:D.finAll,settings:D.finSetAll,students:D.students,ym:billYm()}),D.billsAll).catch(e=>console.warn('bills',e))},3000)};
 let hwT=null;const hwSoon=()=>{clearTimeout(hwT);hwT=setTimeout(()=>{if(U.role!=='teacher'||!D.hwLoaded||!D.students.length)return;syncHwReminders(auth,D.hw,D.students,!(D.cfg&&D.cfg.hwLate===false)).catch(()=>{});cleanHwOrphans(auth,D.hw).catch(()=>{})},5000)};
 // 알림에서 ?tab=hw 로 열면 숙제 탭으로
 if(/[?&]tab=hw/.test(location.search))U.wantTab='hw';
@@ -720,7 +730,10 @@ function subTeacher(){
   L(query(collection(db,'calls'),where('st','in',['new','ok'])),s=>{D.calls=docs(s);sr()});
   L(doc(db,'config','hid'),d=>{D.hid=d.exists()?d.data():{};sr()});
   // 4초 뒤(설정 불러온 다음): 알림 서버에 기기 목록 맡기기 + 원장님이면 저녁 식대 확인용 이번 달 정산 문서 지켜보기
-  setTimeout(()=>{syncTeacherSubs(db,auth);if(isOwnerMe()){syncOwnerSub(auth);const ym=off(0).slice(0,7);L(doc(db,'fin','m_'+ym),d=>{D.finCur=d.exists()?d.data():null;D.finYm=ym;sr()})}},4000);
+  setTimeout(()=>{syncTeacherSubs(db,auth);if(isOwnerMe()){syncOwnerSub(auth);const ym=off(0).slice(0,7);L(doc(db,'fin','m_'+ym),d=>{D.finCur=d.exists()?d.data():null;D.finYm=ym;sr()});
+    // 학부모 납부 안내도 폰에서 맞춰요 (PC 관리자를 안 열어도 말일에 다음 달 안내가 떠요)
+    L(collection(db,'fin'),s=>{D.finAll={};D.finSetAll=null;s.docs.forEach(d=>{if(d.id==='settings')D.finSetAll=d.data();else if(d.id.startsWith('m_'))D.finAll[d.id.slice(2)]=d.data()});billSoonApp()});
+    L(query(collection(db,'bills'),where('ym','==',billYm())),s=>{D.billsAll={};s.docs.forEach(d=>{D.billsAll[d.id]=d.data()});billSoonApp()})}},4000);
   D.sched=null;L(collection(db,'sched'),s=>{D.sched=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));schedSoon()});
   L(query(collection(db,'extra'),where('date','>=',off(-60))),s=>{D.extra={};s.docs.forEach(d=>{D.extra[d.id]=d.data()});schedSoon();sr()});
   if(isOwnerMe())L(collection(db,'apply'),s=>{D.apply=docs(s).filter(x=>x.st==='new');sr()});
@@ -1060,6 +1073,7 @@ app.addEventListener('click',async e=>{
   if(a==='hwCheck'){const h=D.hw.find(x=>x.id===id);await updateDoc(doc(db,'hw',id),{st:'checked',photos:[],chkAt:now()});if(h&&(h.photos||[]).length)clearHwPhotos(auth,id);return toast('숙제 확인 완료'+(h&&(h.photos||[]).length?' · 사진 '+h.photos.length+'장 삭제':''))}
   if(a==='hwStM'){const [y,m]=(U.hwStM||TODAY.slice(0,7)).split('-').map(Number);const d=new Date(y,m-1+(+v),1);U.hwStM=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');return render()}
   if(a==='hwRedo'){U.hwRedo=id;U.sheet='hwRedo';return render()}
+  if(a==='urTg'){U.urOpen=!U.urOpen;return render()}
   if(a==='hwPick'){if(!U.hwSub)return;return hwPick(v)}
   if(a==='hwRm'){const i=+el.dataset.v;const o=U.hwSub;if(!o)return;try{URL.revokeObjectURL(o.urls[i])}catch(x){}o.files.splice(i,1);o.urls.splice(i,1);return render()}
   if(a==='hwDel'){const h=D.hw.find(x=>x.id===id);await deleteDoc(doc(db,'hw',id));if(h&&(h.photos||[]).length)clearHwPhotos(auth,id);return toast('숙제를 삭제했어요')}
