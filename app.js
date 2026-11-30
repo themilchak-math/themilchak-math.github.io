@@ -17,7 +17,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.15.1';
+const APP_VERSION = '2.15.2';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -943,6 +943,26 @@ async function linkUser(b,m){
   if(m.rel!=='student'){const kid=D.members.find(x=>x.sid===m.sid&&x.rel==='student');if(kid)b.update(doc(db,'members',kid.id),{guardianOk:true})}
 }
 
+/* ================= 좌우 밀기 (아이폰 설치앱·안드로이드 공통) =================
+   · 화면 왼쪽 끝에서 오른쪽으로 밀기 → 뒤로(시트 닫기·대화방/상세에서 나가기)
+   · 화면 가운데에서 좌우로 밀기 → 아래 탭(홈·출결·숙제…) 이전/다음 */
+(()=>{let sx=0,sy=0,st=0,on=false,edge=false;
+  const noSwipe=t=>{for(let n=t;n&&n!==document.body;n=n.parentElement){if(n.matches&&n.matches('input,textarea,select,canvas,.blb,.pills,[data-noswipe]'))return true;const cs=getComputedStyle(n);if(/(auto|scroll)/.test(cs.overflowX)&&n.scrollWidth>n.clientWidth+2)return true}return false};
+  document.addEventListener('touchstart',e=>{if(e.touches.length!==1||document.querySelector('.blb')){on=false;return}const p=e.touches[0];sx=p.clientX;sy=p.clientY;st=Date.now();edge=sx<28;on=edge||!noSwipe(e.target)},{passive:true});
+  document.addEventListener('touchend',e=>{if(!on)return;on=false;const p=e.changedTouches[0],dx=p.clientX-sx,dy=p.clientY-sy;
+    if(Date.now()-st>700||Math.abs(dx)<70||Math.abs(dy)>Math.abs(dx)*.6)return;
+    if(getSelection&&String(getSelection()).length)return;
+    if(edge&&dx>0){ // 뒤로
+      if(U.sheet){if(U.busy||U.bBusy)return;const c=app.querySelector('.sheet [data-act=close]')||app.querySelector('.sheetbg[data-act=close]');if(c)c.click();return}
+      if(U.chat||U.page){U.chat=null;U.page=null;return render()}
+      if(!isStandalone())return}
+    if(U.sheet||U.chat||U.page||U.screen&&U.screen!=='main'&&U.screen!=='app')return;
+    const ks=[...app.querySelectorAll('nav.tabs [data-tab]')].map(b=>b.dataset.tab);const i=ks.indexOf(U.tab);if(i<0)return;
+    const j=i+(dx<0?1:-1);if(j<0||j>=ks.length)return;
+    U.tab=ks[j];U.chat=null;U.page=null;render();
+    const m=app.firstElementChild;if(m&&m.animate)m.animate([{transform:'translateX('+(dx<0?40:-40)+'px)',opacity:.4},{transform:'none',opacity:1}],{duration:180,easing:'ease-out'});
+  },{passive:true});
+})();
 /* ================= 이벤트 ================= */
 app.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act],[data-tab]');if(!el)return;
