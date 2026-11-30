@@ -9,13 +9,14 @@ import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, fmtSize, filesHtml, lightbox, visibleTo, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
 {const st=document.createElement('style');st.textContent=BOARD_CSS+TYPING_CSS+'.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}'+'.notice p{white-space:pre-wrap}.bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}.bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:14px}.bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';document.head.appendChild(st)}
 import { syncSched, plannedOn } from './sched.js';
+import { billYm, billCardHtml } from './bills.js';
 import { HW_MAX, uploadHwPhoto, clearHwPhotos, hwPhotosHtml, syncHwReminders, removeHwReminder, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 import { createTyping, TYPING_CSS, typingHtml } from './typing.js';
 import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from './meal.js';
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.12.0';
+const APP_VERSION = '2.13.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -401,7 +402,8 @@ function pHome(){
   const s=stu(U.me);const fd=famDay(s.id);const a=(D.att[fd]||{})[s.id];
   const hs=D.hw.filter(h=>h.sid===s.id);const doneRate=hs.length?Math.round(hs.filter(h=>h.st!=='todo').length/hs.length*100):0;
   const last=sortLogs(D.logs.filter(x=>x.sid===s.id&&x.sh)).pop();
-  return header(s.name+' '+myRel(),s.grade+' · '+nowLabel(s))+'<div class="body">'+pushCard()+examCard(s)+
+  const bills=(ME.sids||[]).map(id=>billCardHtml((D.bills||{})[id],(ME.sids||[]).length>1?(stu(id)||{}).name:'')).join('');
+  return header(s.name+' '+myRel(),s.grade+' · '+nowLabel(s))+'<div class="body">'+pushCard()+bills+examCard(s)+
   '<div class="card"><h3>오늘 출결 <small>'+fmtD(fd)+'</small></h3><div class="row"><div class="grow nm">'+esc(s.name)+'</div>'+(()=>{const pl=plannedOn((D.sched||{})[s.id],fd,(D.exams||[]).some(e=>evKind(e)==='off'&&onDay(e,fd)));return (pl==='extra'?'<span class="chip c-pri">보충</span> ':'')+(a?attChip(a):absOf(s.id,fd)?'<span class="chip c-bad">결석 통보</span>':pl===false?'<span class="chip">오늘은 수업 없는 날</span>':attChip(a))})()+'</div></div>'+
   (last?'<div class="card"><h3>최근 수업</h3><div class="log">'+logBody(last)+'</div></div>':'')+
   '<div class="stats"><div><b>'+monthLogs(s.id,true).length+'회</b><span>이번 달 수업</span></div><div><b>'+doneRate+'%</b><span>숙제 수행</span></div><div><b>'+unreadMine()+'</b><span>새 메시지</span></div></div>'+
@@ -716,6 +718,8 @@ function subFamily(){
     L(query(collection(db,'logs'),where('sid','==',sid),where('sh','==',true)),s=>{D.logs=D.logs.filter(h=>h.sid!==sid).concat(docs(s));sr()});
     L(query(collection(db,'abs'),where('sid','==',sid)),s=>{D.abs=D.abs.filter(x=>x.sid!==sid).concat(docs(s));sr()});
     L(doc(db,'sched',sid),d=>{D.sched=D.sched||{};D.sched[sid]=d.exists()?d.data():null;sr();setTimeout(autoCheckin,300)});
+    // 납부 안내 (부모님만)
+    if(ME.rels&&ME.rels[sid]!=='student')L(doc(db,'bills',sid+'_'+billYm()),d=>{D.bills=D.bills||{};D.bills[sid]=d.exists()?d.data():null;sr()});
     L(query(collection(db,'reqs'),where('sid','==',sid),where('st','==','pending')),s=>{D.req=D.req.filter(h=>h.sid!==sid).concat(docs(s).filter(q=>q.date===TODAY));sr()});
   });
   ME.ths.forEach(th=>L(query(collection(db,'msgs'),where('th','==',th)),s=>{D.threads[th]=sortMsgs(docs(s));if(U.chat===th)markRead(th);sr()}));

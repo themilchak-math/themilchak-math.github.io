@@ -13,10 +13,11 @@ import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.j
 import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
 import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
+import { billYm, ymPrev } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.31.0';
+const ADMIN_VERSION = '2.32.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -762,6 +763,26 @@ function finSummary() {
 function finSettings(set) {
   return '<section class="card"><h2>설정</h2><form id="finSetF" class="form"><div class="row2" style="grid-template-columns:repeat(3,minmax(0,1fr))"><label>식대 단가 (1회, 원)<input id="fsMeal" inputmode="numeric" value="' + set.meal + '"></label><label>1층 교습소 하루 최대 인원<input id="fsCap1" inputmode="numeric" value="' + set.cap1 + '"></label><label>2층 공부방 하루 최대 인원<input id="fsCap2" inputmode="numeric" value="' + set.cap2 + '"></label></div><div class="row2"><label>형제 할인 (정가의 %)<input id="fsSib" inputmode="numeric" value="' + set.sibPct + '"></label><label>장기수강 할인 (원)<input id="fsLong" inputmode="numeric" value="' + set.longAmt + '"></label></div><button class="btn" type="submit">설정 저장</button><p class="sub">식대 단가를 바꾸면 모든 달의 식대 금액이 새 단가로 다시 계산돼요 (기존 엑셀과 같은 방식).</p></form></section>';
 }
+// 학부모 납부 안내: 안내할 달(말일이면 다음 달)의 학생별 원비·식대·교재비와 납부 여부를 bills에 올려요 (원장님 기기만)
+// 그 달 정산을 아직 안 만들었으면 '새 달 만들기'와 같은 방식(지난달 원비 복사)으로 계산만 해서 보여 줘요
+let billT = null; const billSoon = () => { if (billT) return; billT = setTimeout(() => { billT = null; syncBills().catch(e => console.warn('bills', e)); }, 3000); };
+async function syncBills() {
+  if (!isOwnerMe() || !D.bills || !D.students.length || !finMonths().length) return;
+  const ym = billYm(new Date()); const set = finSet();
+  const m = D.fin[ym] || (() => { const v = finNewMonth(); v.ym = ym; return v; })();
+  const pm = D.fin[ymPrev(ym)] || {}; const bm = pm.meals || {}; const bb = billBooks(Object.assign({}, m, { ym }));
+  for (const r of m.rows || []) {
+    if (!r.sid || !r.name) continue; const st = stu(r.sid); if (!st || st.left) continue;
+    const c = calcRow(r, bm, set, bb); const items = [];
+    if ((+c.fee || 0) > 0) items.push({ k: 'fee', l: '원비', sub: +ym.slice(5) + '월', amt: +c.fee, paid: paidK(r, 'paidFee') || '' });
+    if (c.mealAmt > 0) items.push({ k: 'meal', l: '식대', sub: +ymPrev(ym).slice(5) + '월 · ' + c.mealN + '회', amt: c.mealAmt, paid: paidK(r, 'paidMeal') || '' });
+    if (c.bookPrev > 0) items.push({ k: 'book', l: '교재비', sub: +ymPrev(ym).slice(5) + '월', amt: c.bookPrev, paid: paidK(r, 'paidBook') || '' });
+    const id = r.sid + '_' + ym; const doc0 = { sid: r.sid, ym, items, total: items.reduce((a, x) => a + x.amt, 0) };
+    const old = D.bills[id]; if (old && JSON.stringify({ sid: old.sid, ym: old.ym, items: old.items, total: old.total }) === JSON.stringify(doc0)) continue;
+    if (!items.length && !old) continue;
+    await setDoc(doc(db, 'bills', id), Object.assign(doc0, { ts: now() }));
+  }
+}
 function finNewMonth() {
   const ms = finMonths(); let ym;
   if (!ms.length) ym = ymOf(TODAY); else { const [y, mo] = ms[0].split('-').map(Number); ym = mo === 12 ? (y + 1) + '-01' : y + '-' + pad(mo + 1); }
@@ -1111,7 +1132,7 @@ function subscribe() {
   L(doc(db, 'config', 'main'), d => { D.cfg = d.exists() ? d.data() : null; sr(); });
   L(doc(db, 'config', 'hid'), d => { D.hid = d.exists() ? d.data() : {}; sr(); });
   setTimeout(() => { syncTeacherSubs(db, auth); if (isOwnerMe()) syncOwnerSub(auth); }, 4000);
-  L(collection(db, 'students'), s => { D.students = docs(s).sort((a, b) => a.name.localeCompare(b.name, 'ko')); p4Soon(); if (isOwnerMe()) { const nl = D.students.filter(x => x.left && !x.leftAt); if (nl.length) { const b = writeBatch(db); nl.forEach(x => b.update(doc(db, 'students', x.id), { leftAt: TODAY })); b.commit().catch(e => console.warn(e)); } } sr(); });
+  L(collection(db, 'students'), s => { D.students = docs(s).sort((a, b) => a.name.localeCompare(b.name, 'ko')); p4Soon(); billSoon(); if (isOwnerMe()) { const nl = D.students.filter(x => x.left && !x.leftAt); if (nl.length) { const b = writeBatch(db); nl.forEach(x => b.update(doc(db, 'students', x.id), { leftAt: TODAY })); b.commit().catch(e => console.warn(e)); } } sr(); });
   L(query(collection(db, 'att'), where('date', '>=', off(-400))), s => { D.att = {}; docs(s).forEach(x => { (D.att[x.date] || (D.att[x.date] = {}))[x.sid] = x; }); D.attLoaded = true; sr(); });
   L(query(collection(db, 'msgs'), where('ts', '>=', now() - 150 * 864e5)), s => { D.threads = {}; docs(s).forEach(m => (D.threads[m.th] || (D.threads[m.th] = [])).push(m)); Object.values(D.threads).forEach(t => t.sort((a, b) => (a.ts || 0) - (b.ts || 0))); if (V.chat && V.page === 'msg') markRead(V.chat); sr(); });
   L(collection(db, 'hw'), s => { D.hw = docs(s); D.hwLoaded = true; sr(); hwSoon(); });
@@ -1131,7 +1152,8 @@ function subscribe() {
   if (isOwnerMe()) L(collection(db, 'forms'), s => { D.forms = {}; s.docs.forEach(d => { D.forms[d.id] = d.data(); }); sr(); adoptRemote(); });
   if (isOwnerMe()) L(collection(db, 'apply'), s => { D.apply = docs(s).filter(x => x.st === 'new').sort((a, b) => ((a.ts && a.ts.seconds) || 0) - ((b.ts && b.ts.seconds) || 0)); sr(); });
   if (isOwnerMe()) L(collection(db, 'sinfo'), s => { D.sinfo = {}; s.docs.forEach(d => { D.sinfo[d.id] = d.data(); }); sr(); });
-  if (isOwnerMe()) L(collection(db, 'fin'), s => { D.fin = {}; D.finSet = null; s.docs.forEach(d => { if (d.id === 'settings') D.finSet = d.data(); else if (d.id.startsWith('m_')) D.fin[d.id.slice(2)] = d.data(); }); if (V.ym && !V.finDirty) V.finEdit = D.fin[V.ym] ? clone(D.fin[V.ym]) : (V.finEdit && V.finEdit.ym === V.ym ? V.finEdit : null); D.finLoaded = true; schedSoon(); sr(); });
+  if (isOwnerMe()) L(collection(db, 'bills'), s => { D.bills = {}; s.docs.forEach(d => { D.bills[d.id] = d.data(); }); billSoon(); });
+  if (isOwnerMe()) L(collection(db, 'fin'), s => { D.fin = {}; D.finSet = null; s.docs.forEach(d => { if (d.id === 'settings') D.finSet = d.data(); else if (d.id.startsWith('m_')) D.fin[d.id.slice(2)] = d.data(); }); if (V.ym && !V.finDirty) V.finEdit = D.fin[V.ym] ? clone(D.fin[V.ym]) : (V.finEdit && V.finEdit.ym === V.ym ? V.finEdit : null); D.finLoaded = true; schedSoon(); sr();  billSoon(); });
 }
 app.addEventListener('dragover', e => { const f = e.target.closest && e.target.closest('#bF'); if (f) { e.preventDefault(); f.classList.add('drag'); } });
 app.addEventListener('dragleave', e => { const f = e.target.closest && e.target.closest('#bF'); if (f) f.classList.remove('drag'); });

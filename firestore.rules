@@ -248,6 +248,11 @@ service cloud.firestore {
       // 정산(원비·식대): 원장님만
       allow read, write: if isOwner();
     }
+    match /bills/{id} {
+      // 학부모 납부 안내: 원장님이 정산에서 올리고, 그 학생의 부모님만 봐요 (학생 본인은 안 보임)
+      allow read: if isTeacher() || (linked(resource.data.sid) && me().rels[resource.data.sid] != 'student');
+      allow write: if isOwner();
+    }
     match /kiosk/{uid} {
       // 출결 태블릿 연결 요청: 태블릿이 자기 계정으로 연결 코드를 올리고, 원장님이 관리자에서 승인
       // 태블릿은 1대만: 이미 연결된 태블릿이 있으면 새 연결 요청을 만들 수 없어요
