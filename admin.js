@@ -17,7 +17,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.33.1';
+const ADMIN_VERSION = '2.33.2';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -474,7 +474,7 @@ function pLog() {
         '<td>' + (nK > 1 ? '<select id="lw_' + key + '" data-sid="' + key + '" class="lw" style="min-width:76px">' + [10, 20, 30, 40, 50, 60, 70, 80, 90].map(v => opt(String(v), String(wDef), v + '%')).join('') + '</select>' : '<span class="sub">100%</span>') + '</td>' +
         '<td><select id="lpc_' + key + '"' + (d.subj === ACT ? ' disabled' : '') + '>' + PCT.map(v => opt(String(v), String(d.c), v + '%')).join('') + '</select></td>' +
         '<td><select id="lpp_' + key + '"' + (d.subj === ACT ? ' disabled' : '') + '>' + PCT.map(v => opt(String(v), String(d.pp), v + '%')).join('') + '</select></td>' +
-        '<td>' + (first ? '<input id="lm_' + s.id + '" placeholder="특별한 일만 (단원 없이 기록하면 필수)">' : '') + '</td>' +
+        '<td><input id="lm_' + key + '" placeholder="' + (first ? '특별한 일만 (단원 없이 기록하면 필수)' : '이 줄 메모 (단원 없이 기록하면 필수)') + '"></td>' +
         '<td>' + (first && done.length ? chip('오늘 ' + done.length + '건 저장됨', 'ok') : '') + '</td>' +
         '<td class="r">' + (first ? '<button class="btn xs" data-a="saveLog" data-id="' + s.id + '">저장</button>' : '') + '</td></tr>';
     }).join('');
@@ -1220,19 +1220,19 @@ function addMember(b, sid, rel, phone, name, grade) {
 async function saveLogFor(sid, b, ovr) {
   const day = curDay();
   const s = stu(sid); const g = id => (document.getElementById(id) || {}).value || '';
-  const cm = ovr ? ovr.cm : g('lm_' + sid).trim(), sh = ovr ? ovr.sh : true; const items = [];
-  if (ovr) items.push({ subj: ACT, course: ACT, unit: ovr.unit, c: null, p: null, w: 100 });
-  else { const ks = logKeys(sid); ks.forEach(key => { const subj = g('lj_' + key) || '수학', course = g('lc_' + key), unit = g('lu_' + key), act = subj === ACT, c = act ? null : +g('lpc_' + key), p = act ? null : +g('lpp_' + key), w = ks.length > 1 ? +g('lw_' + key) : 100; items.push({ subj, course, unit, c, p, w }); }); }
-  if (items.some(it => !it.unit) && !cm) throw new Error(s.name + ': 단원을 고르지 않았으면 특별 메모에 오늘 한 내용을 꼭 적어 주세요');
+  const sh = ovr ? ovr.sh : true; const items = [];
+  if (ovr) items.push({ subj: ACT, course: ACT, unit: ovr.unit, c: null, p: null, w: 100, cm: ovr.cm || '' });
+  else { const ks = logKeys(sid); ks.forEach(key => { const subj = g('lj_' + key) || '수학', course = g('lc_' + key), unit = g('lu_' + key), act = subj === ACT, c = act ? null : +g('lpc_' + key), p = act ? null : +g('lpp_' + key), w = ks.length > 1 ? +g('lw_' + key) : 100, cm = g('lm_' + key).trim(); items.push({ subj, course, unit, c, p, w, cm }); }); }
+  items.forEach((it, k) => { if (!it.unit && !it.cm) throw new Error(s.name + (items.length > 1 ? ' ' + (k + 1) + '번째 줄' : '') + ': 단원을 고르지 않았으면 그 줄 메모에 오늘 한 내용을 꼭 적어 주세요'); });
   if (items.length > 1 && items.reduce((a, it) => a + it.w, 0) !== 100) throw new Error(s.name + ': 항목 비중 합이 100%가 되게 맞춰 주세요');
   const r = (D.att[day] || {})[sid]; const open = r && r.st !== '결석' && !r.out && day === off(0); const ts = now();
-  items.forEach((it, k) => b.set(doc(collection(db, 'logs')), { sid, date: day, subj: it.subj, course: it.course, unit: it.unit, c: it.c, p: it.p, w: it.w, cm: k ? '' : cm, sh, ts: ts + k }));
+  items.forEach((it, k) => b.set(doc(collection(db, 'logs')), { sid, date: day, subj: it.subj, course: it.course, unit: it.unit, c: it.c, p: it.p, w: it.w, cm: it.cm, sh, ts: ts + k }));
   const math = items.filter(it => it.subj === '수학').pop(); if (math && s.course !== math.course) b.update(doc(db, 'students', sid), { course: math.course });
   if (r) b.update(doc(db, 'att', day + '_' + sid), { logged: true });
   // 학습 기록을 올려도 학생에게는 알림·메시지를 보내지 않아요 (원장님 요청)
   // 학부모님께는 수업 중간에 보내지 않고, 하원 알림에 수업 내용을 함께 보내요. 이미 하원한 뒤에 기록을 올린 경우에만 따로 보내요.
   const late = sh && r && r.out && r.st !== '결석' && !(D.cfg && D.cfg.autoNotify === false);
-  const sumTxt = late ? '[수업 내용] ' + s.name + ' 학생 ' + fmtD(day) + '\n' + lessonSummary(items.map((it, i) => ({ ...it, sh: true, cm: i ? '' : cm }))) : '';
+  const sumTxt = late ? '[수업 내용] ' + s.name + ' 학생 ' + fmtD(day) + '\n' + lessonSummary(items.map(it => ({ ...it, sh: true }))) : '';
   if (late) PTH(sid).forEach(th => b.set(doc(collection(db, 'msgs')), { th, sid, f: 's', t: sumTxt, at: stamp(), ts: now(), r: false }));
   pendingPush.push(() => { if (late) push([sid + '|parent'], sumTxt); });
   if (V.logN) delete V.logN[sid];
