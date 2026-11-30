@@ -17,7 +17,7 @@ import { billYm, ymPrev } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.32.0';
+const ADMIN_VERSION = '2.32.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -1087,7 +1087,7 @@ function render() {
     if (!isOwnerMe() && !STAFF_PAGES.includes(V.page)) V.page = 'dash';
     try { page = ({ dash: pDash, qr: pAtt, students: pPeople, att: pAtt, log: pLog, hw: pHw, exam: pExam, school: pPeople, fin: pFin, lead: pLeads, roster: pPeople, notice: pNotice, msg: pMsg, staff: pStaff }[V.page] || pDash)(); }
     catch (e) { console.error(e); page = '<section class="card"><p class="err">화면 오류: ' + esc(e.message) + '</p></section>'; }
-    html = '<aside><div class="brand">더밀착수학<span style="font:500 12px \'Noto Sans KR\',sans-serif;opacity:.7;margin-left:6px;vertical-align:2px">v' + ADMIN_VERSION + '</span><small>관리자</small></div><nav>' + navList().map(([k, l]) => '<button data-a="go" data-v="' + k + '" class="' + (V.page === k ? 'on' : '') + '">' + l + navBadge(k) + '</button>').join('') + '</nav><div class="foot"><a href="./" target="_blank">폰 앱 열기</a><a href="./install.html" target="_blank">설치 안내 페이지</a><a href="./privacy.html" target="_blank">개인정보 처리방침</a><button data-a="logout">로그아웃</button></div></aside><main>' + page + '</main>' + modalHtml();
+    html = '<aside><div class="brand">더밀착수학<span style="font:500 12px \'Noto Sans KR\',sans-serif;opacity:.7;margin-left:6px;vertical-align:2px">v' + ADMIN_VERSION + '</span><button data-a="appUpd" title="최신 버전으로 다시 불러오기" style="margin-left:6px;vertical-align:2px;font:600 11px \'Noto Sans KR\',sans-serif;color:#fff;background:' + (V.newVer ? '#ff5a5f' : 'rgba(255,255,255,.18)') + ';border:0;border-radius:999px;padding:3px 9px;cursor:pointer">' + (V.updBusy ? '불러오는 중…' : V.newVer ? '⟳ 새 버전 v' + esc(V.newVer) : '⟳ 업데이트') + '</button><small>관리자</small></div><nav>' + navList().map(([k, l]) => '<button data-a="go" data-v="' + k + '" class="' + (V.page === k ? 'on' : '') + '">' + l + navBadge(k) + '</button>').join('') + '</nav><div class="foot"><a href="./" target="_blank">폰 앱 열기</a><a href="./install.html" target="_blank">설치 안내 페이지</a><a href="./privacy.html" target="_blank">개인정보 처리방침</a><button data-a="logout">로그아웃</button></div></aside><main>' + page + '</main>' + modalHtml();
   }
   if (V.toast) html += '<div class="toast">' + esc(V.toast) + '</div>';
   const same = app.dataset.p === V.page + V.screen;
@@ -1357,6 +1357,7 @@ app.addEventListener('click', async e => {
       V.page = 'students'; V.modal = 'invite'; V.inviteSids = [r.sid]; V.invQR = null; render(); return toast(l.name + ' 등록 완료' + (r.auto ? ' · 형제 부모님 계정에 자동 연결' : '') + ' · 설치 안내 문자를 보내 주세요');
     }
     if (a === 'goPurge') { V.page = 'students'; V.stuV = 'list'; V.openLeft = true; return render(); }
+    if (a === 'appUpd') { if (V.updBusy) return; return appUpdate(); }
     if (a === 'kOk') { if (((D.cfg && D.cfg.kiosks) || []).length) return toast('출결 태블릿은 1대만 연결돼요. 지금 태블릿을 먼저 해제해 주세요'); await setDoc(doc(db, 'config', 'main'), { kiosks: [id] }, { merge: true }); for (const k of (D.kiosk || [])) if (k.id !== id) deleteDoc(doc(db, 'kiosk', k.id)).catch(() => { }); return toast('출결 태블릿을 연결했어요'); }
     if (a === 'kDel') { await deleteDoc(doc(db, 'kiosk', id)); return toast('연결 요청을 지웠어요'); }
     if (a === 'kOff') { if (V.kOff !== id) { V.kOff = id; render(); return setTimeout(() => { if (V.kOff === id) { V.kOff = null; render(); } }, 4000); } V.kOff = null; await setDoc(doc(db, 'config', 'main'), { kiosks: arrayRemove(id) }, { merge: true }); await deleteDoc(doc(db, 'kiosk', id)).catch(() => { }); return toast('태블릿 연결을 해제했어요'); }
@@ -1619,6 +1620,17 @@ app.addEventListener('submit', async e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && V.modal) { V.modal = null; V.editId = null; render(); } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && off(0) !== TODAY) return location.reload(); if (document.visibilityState === 'visible' && V.chat && V.page === 'msg') markRead(V.chat); if (document.visibilityState === 'visible') wifiAutoSync(false); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => { });
+// 업데이트: 서버의 최신 버전을 확인하고, 저장된 예전 파일을 건너뛰어 다시 불러와요 (다시 열면 학부모 납부 안내·숙제 알림 목록도 다시 맞춰져요)
+async function serverAdminVer() { try { const t = await fetch('./admin.js?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text()); const m = /ADMIN_VERSION = '([^']+)'/.exec(t); return m && m[1]; } catch (e) { return null; } }
+async function appUpdate() {
+  V.updBusy = true; render();
+  try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); if (r && r.waiting) r.waiting.postMessage('skip'); } catch (e) { }
+  const files = ['./admin.html', './admin.js', './push.js', './board.js', './subjects.js', './calendar.js', './calls.js', './sched.js', './typing.js', './meal.js', './hwphoto.js', './bills.js', './leads.js', './forms.js', './firebase-config.js'];
+  try { await Promise.all(files.map(f => fetch(f, { cache: 'reload' }).catch(() => { }))); } catch (e) { }
+  location.reload();
+}
+setInterval(async () => { const v = await serverAdminVer(); const nv = v && v !== ADMIN_VERSION ? v : null; if (nv !== (V.newVer || null)) { V.newVer = nv; render(); } }, 300000);
+setTimeout(async () => { const v = await serverAdminVer(); if (v && v !== ADMIN_VERSION) { V.newVer = v; render(); } }, 8000);
 render();
 
 function finField(t) {
