@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>StockBot 현황</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2433;--sub:#6b7385;--line:#e6e8ee;--up:#d6293e;--dn:#1f6fd1;--acc:#2f6f5e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-size:14px}
+header{padding:16px 16px 4px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.rf{flex:none;background:var(--acc);color:#fff;text-decoration:none;border-radius:10px;padding:9px 14px;font-size:14px;font-weight:600}h1{font-size:19px;margin:0}.meta{color:var(--sub);font-size:12px;margin-top:4px}
+.wrap{padding:8px 12px 40px;max-width:900px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}@media(min-width:700px){.grid{grid-template-columns:repeat(4,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px}
+.kpi .l{color:var(--sub);font-size:12px}.kpi .v{font-size:20px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+h2{font-size:15px;margin:0 0 8px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{color:var(--sub);font-weight:500;font-size:12px}
+td:first-child,th:first-child{text-align:left}.up{color:var(--up)}.dn{color:var(--dn)}.tag{display:inline-block;padding:2px 8px;border-radius:99px;background:#eef3f1;color:var(--acc);font-size:12px;margin:2px 4px 2px 0}
+.bar{height:8px;background:#eef0f4;border-radius:4px;position:relative}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--acc)}
+.bar b{position:absolute;top:-3px;width:2px;height:14px;background:var(--ink)}.scroll{overflow-x:auto}.muted{color:var(--sub);font-size:12px}
+svg text{font-size:10px;fill:var(--sub)}
+.ck{border-left:4px solid #9aa1b0;padding:6px 10px;margin:8px 0;background:#fafbfc;border-radius:6px}.ck.ok{border-color:#2f6f5e}.ck.warn{border-color:#e0a52c;background:#fffaf0}.ck.change{border-color:#d6293e;background:#fff5f5}
+.apb{background:var(--up);color:#fff;border:0;border-radius:8px;padding:8px 18px;font-size:14px;font-weight:700}.apb:disabled{opacity:.6}.ck .h{font-weight:600}.ck .d{white-space:pre-wrap;font-size:12px;color:var(--sub);margin-top:3px}.ck .vd{margin-top:4px}.ck details{margin-top:4px;font-size:12px}.ck pre{white-space:pre-wrap;font-size:11px;background:#fff;border:1px solid var(--line);padding:8px;border-radius:6px;overflow-x:auto}
+.kpi .s{color:var(--sub);font-size:12px;margin-top:3px}.lg{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--sub);margin-bottom:4px}.lg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:4px;border-radius:2px}
+.mrow{display:flex;align-items:center;gap:8px;margin:6px 0;font-variant-numeric:tabular-nums}.mrow .m{width:56px;color:var(--sub);font-size:12px}.mrow .t{flex:1;height:14px;position:relative;background:#f1f2f5;border-radius:4px}.mrow .t i{position:absolute;top:0;bottom:0;border-radius:4px}.mrow .t b{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#c9cdd6}.mrow .v{width:64px;text-align:right;font-weight:600}
+</style></head><body>
+<header><div><h1>StockBot 현황</h1><div class="meta" id="meta"></div></div><a class="rf" href="#" onclick="this.textContent='불러오는 중…';location.reload();return false">⟳ 새로고침</a></header>
+<div class="wrap">
+  <div class="grid" id="kpis"></div>
+  <div class="card" id="checkcard"><h2>자동 점검 <span class="muted">매일 장 마감 후 · 변화 감지 시 규칙 재검증</span></h2><div id="checks"></div></div>
+  <div class="card"><h2>누적 수익률 <span class="muted">시작일 대비 · 기대선·지수와 비교</span></h2><div id="legend" class="lg"></div><div id="chart"></div></div>
+  <div class="card"><h2>월별 수익</h2><div id="monthly"></div></div>
+  <div class="card"><h2>목표 비중 vs 현재</h2><div id="alloc"></div><div class="muted">막대 = 현재, 세로선 = 목표</div></div>
+  <div class="card"><h2>전략 신호</h2><div id="signals"></div></div>
+  <div class="card scroll"><h2>보유 종목</h2><table id="hold"></table></div>
+  <div class="card scroll"><h2>최근 주문 <span class="muted">(주문 즉시 반영)</span></h2><table id="orders"></table></div>
+  <div class="card scroll"><h2>미국 단타 시험 기록</h2><div id="dtsum" class="muted"></div><table id="dt"></table></div>
+</div>
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbywGvAbh8iuCuK5UlBbI7dZI0C_a0cKaLHCj9xEl1wgXVT7M4iyo3eNRnNGXRRuCCjOLQ/exec';
+let KEY = (location.hash.match(/k=([\w-]+)/) || [])[1] || '';
+try { if (KEY) localStorage.setItem('sbk', KEY); else KEY = localStorage.getItem('sbk') || ''; } catch (e) {}
+(async () => {
+if (!KEY) { document.getElementById('meta').textContent = '접근 키가 없습니다. 처음 받은 주소(…#k=…)로 열어 주세요.'; return; }
+document.getElementById('meta').textContent = '불러오는 중…';
+let D;
+try { D = await (await fetch(API + '?api=data&key=' + encodeURIComponent(KEY))).json(); }
+catch (e) { document.getElementById('meta').textContent = '데이터를 불러오지 못했습니다. 새로고침해 주세요.'; return; }
+if (!D || !D.latest) { document.getElementById('meta').textContent = '접근 권한이 없습니다.'; return; }
+D.key = KEY;
+async function approveRemote(id) {
+  const r = await (await fetch(API, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({key: KEY, type: 'approve', id: id})})).json();
+  if (!r.ok) throw new Error(r.err || '실패'); return r.status;
+}
+const L = D.latest || {}, E = D.equity || [];
+const $ = id => document.getElementById(id);
+const fmt = (n, d=0) => (n==null||isNaN(n)) ? '-' : Number(n).toLocaleString('ko-KR',{maximumFractionDigits:d,minimumFractionDigits:d});
+const pct = n => (n==null||isNaN(n)) ? '-' : (n>0?'+':'') + Number(n).toFixed(2) + '%';
+function el(tag, text, cls){ const e=document.createElement(tag); if(text!=null) e.textContent=text; if(cls) e.className=cls; return e; }
+function table(id, head, rows){ const t=$(id); t.innerHTML=''; const tr=el('tr'); head.forEach(h=>tr.appendChild(el('th',h))); t.appendChild(tr);
+  if(!rows.length){ const r=el('tr'); const c=el('td','없음','muted'); c.colSpan=head.length; r.appendChild(c); t.appendChild(r); return; }
+  rows.forEach(r=>{ const x=el('tr'); r.forEach(c=>{ const td=el('td', c&&c.t!=null?c.t:c); if(c&&c.c) td.className=c.c; x.appendChild(td); }); t.appendChild(x); }); }
+const sign = v => v>0?'up':(v<0?'dn':'');
+
+$('meta').textContent = L.ts ? `마지막 갱신 ${L.ts} · ${L.side==='us'?'미국':'국내'} 실행 · ${L.mode==='real'?'실전':'모의투자'}${L.dry_run?' (기록만)':''}` : '아직 받은 데이터가 없습니다';
+const BASE = L.base_krw || L.budget_krw || 50000000;
+const CUM = (L.cum_ret_pct!=null) ? +L.cum_ret_pct : (L.bot_pnl_krw||0)/BASE*100;
+const CUMW = (L.cum_pnl_krw!=null) ? +L.cum_pnl_krw : (L.bot_pnl_krw||0);
+const EXP = (L.exp_pct!=null) ? +L.exp_pct : null, BN = L.bench || {};
+const won = v => (v>0?'+':'') + fmt(v) + '원';
+function kpi(l, v, c, s){ const k=el('div',null,'card kpi'); k.appendChild(el('div',l,'l')); k.appendChild(el('div',v,'v '+(c||''))); if(s) k.appendChild(el('div',s,'s')); $('kpis').appendChild(k); }
+kpi('누적 수익', won(CUMW), sign(CUMW), pct(CUM) + (L.start_date ? ` · ${L.start_date.slice(5)}부터 ${L.days||0}일` : ''));
+if(EXP!=null){ const d=CUMW-EXP/100*BASE; kpi('기대선 대비', won(Math.round(d)), sign(d), `기대선(연 ${Math.round((L.expected_annual||.13)*100)}%) 지금쯤 ${pct(EXP)}`); }
+if(BN.kospi_pct!=null){ const d=CUM-BN.kospi_pct; kpi('코스피 대비', (d>0?'+':'')+d.toFixed(2)+'%p', sign(d), '같은 기간 코스피 '+pct(BN.kospi_pct)); }
+if(BN.sp_pct!=null){ const d=CUM-BN.sp_pct; kpi('S&P500 대비', (d>0?'+':'')+d.toFixed(2)+'%p', sign(d), '같은 기간 S&P(원화) '+pct(BN.sp_pct)); }
+$('meta').textContent += L.ts ? ` · 봇 평가액 ${fmt(L.bot_value_krw)}원 · 환율 ${fmt(L.fx,1)}` : '';
+
+// 누적 수익률 차트 (SVG): 봇 / 기대선 / 코스피 / S&P
+const num = v => (v===''||v==null||isNaN(+v)) ? null : +v;
+const S = E.filter(r=>r[2]>0).map(r=>({t:String(r[0]), cum: num(r[5])!=null ? num(r[5]) : (r[2]/BASE-1)*100, exp:num(r[6]), k:num(r[7]), s:num(r[8])}));
+if(L.start_date) S.unshift({t:L.start_date.slice(2)+' 시작', cum:0, exp:0, k:0, s:0});
+(function(){ const box=$('chart');
+  if(S.length<2){ box.appendChild(el('div','기록이 2번 이상 쌓이면 그래프가 나옵니다','muted')); return; }
+  const SER=[['cum','우리 봇','#2f6f5e',2.6,''],['exp','기대선(연13%)','#9aa1b0',1.5,'5 4'],['k','코스피','#e08a2c',1.4,''],['s','S&P500','#3b6fd8',1.4,'']];
+  const all=[0]; S.forEach(p=>SER.forEach(([k])=>{ if(p[k]!=null) all.push(p[k]); }));
+  let mn=Math.min(...all), mx=Math.max(...all); const pad=Math.max(.2,(mx-mn)*.12); mn-=pad; mx+=pad;
+  const W=860,H=220,P=44, x=i=>P+i*(W-P-10)/(S.length-1), y=v=>H-22-(v-mn)/(mx-mn)*(H-36);
+  const ns='http://www.w3.org/2000/svg', s=document.createElementNS(ns,'svg'); s.setAttribute('viewBox',`0 0 ${W} ${H}`); s.setAttribute('width','100%');
+  const mk=(tag,at)=>{ const e=document.createElementNS(ns,tag); for(const k in at) e.setAttribute(k,at[k]); s.appendChild(e); return e; };
+  mk('line',{x1:P,x2:W-10,y1:y(0),y2:y(0),stroke:'#c9cdd6','stroke-width':1});
+  [mx-pad,0,mn+pad].forEach(v=>{ mk('text',{x:2,y:y(v)+3}).textContent=(v>0?'+':'')+v.toFixed(1)+'%'; });
+  SER.slice().reverse().forEach(([k,nm,col,w,dash])=>{ const pts=S.map((p,i)=>p[k]==null?null:x(i)+','+y(p[k])).filter(Boolean);
+    if(pts.length<2) return; const a={points:pts.join(' '),fill:'none',stroke:col,'stroke-width':w}; if(dash) a['stroke-dasharray']=dash; mk('polyline',a);
+    const lg=el('span'); const i=el('i'); i.style.background=col; lg.appendChild(i); lg.appendChild(document.createTextNode(nm)); $('legend').prepend(lg); });
+  const last=S[S.length-1]; mk('circle',{cx:x(S.length-1),cy:y(last.cum),r:4,fill:'#2f6f5e'});
+  mk('text',{x:P,y:H-4}).textContent=S[0].t.slice(3,8); mk('text',{x:W-60,y:H-4}).textContent=last.t.slice(3,8);
+  box.appendChild(s); })();
+
+// 월별 수익 (누적수익률을 지수로 바꿔 월말끼리 비교)
+(function(){ const box=$('monthly'); const last={};
+  S.forEach(p=>{ const m=p.t.slice(0,5); if(/^\d\d-\d\d$/.test(m)) last[m]=1+p.cum/100; });
+  const ms=Object.keys(last).sort(); if(!ms.length){ box.appendChild(el('div','없음','muted')); return; }
+  let prev=1; const rows=ms.map(m=>{ const r=(last[m]/prev-1)*100; prev=last[m]; return [m,r]; });
+  const mxa=Math.max(1,...rows.map(r=>Math.abs(r[1])));
+  rows.slice(-12).forEach(([m,r])=>{ const row=el('div',null,'mrow'); row.appendChild(el('span',`'${m.slice(0,2)}.${+m.slice(3)}월`,'m'));
+    const t=el('div',null,'t'), b=el('b'), i=el('i'); const w=Math.abs(r)/mxa*50; i.style.width=w+'%'; i.style.left=(r>=0?50:50-w)+'%'; i.style.background=r>=0?'var(--up)':'var(--dn)';
+    t.appendChild(b); t.appendChild(i); row.appendChild(t); row.appendChild(el('span',pct(r),'v '+sign(r))); box.appendChild(row); });
+  box.appendChild(el('div','빨강 = 이익, 파랑 = 손실 · 기대 수준은 한 달 평균 +1% 남짓 (손실 달도 섞여 나옵니다)','muted')); })();
+
+// 자동 점검
+(function(){ const box=$('checks'), C=(D.checks||[]).slice().reverse();
+  if(!C.length){ box.appendChild(el('div','아직 점검 기록이 없습니다 (평일 오후 3:40부터 매일 실행)','muted')); return; }
+  const last=C[0], LB={ok:'이상 없음', warn:'변화 감지 · 규칙 유지', change:'변경 제안 · 승인 필요'};
+  box.appendChild(el('div',`마지막 점검 ${last.time} · ${LB[last.level]||last.level}`,'muted'));
+  const cut=new Date(Date.now()-14*864e5).toISOString().slice(0,10);
+  const imp=C.filter(c=>c.level!=='ok' && String(c.time).slice(0,10)>=cut).slice(0,5);
+  (imp.length?imp:[last]).forEach(c=>{ const d=el('div',null,'ck '+c.level);
+    d.appendChild(el('div',`${String(c.time).slice(5)} · ${c.title||'점검'} — ${LB[c.level]||''}`,'h'));
+    if(c.detail) d.appendChild(el('div',c.detail,'d'));
+    if(c.verdict) d.appendChild(el('div',c.verdict,'vd'));
+    if(c.level==='change' && c.pid){ const st=(D.approvals||{})[c.pid], box2=el('div'); box2.style.marginTop='8px';
+      const latestPid=(C.find(x=>x.level==='change'&&x.pid)||{}).pid;
+      if(st!=='applied' && c.pid!==latestPid) box2.appendChild(el('span','더 최근 제안으로 대체됨','tag'));
+      else if(st==='applied') box2.appendChild(el('span','✓ 적용 완료','tag'));
+      else if(st==='approved') box2.appendChild(el('span','승인됨 · 다음 PC 실행 때 적용 (장중 1시간 이내)','tag'));
+      else if(st==='failed') box2.appendChild(el('span','적용 실패 — 아래 기록 확인','tag'));
+      else { const b=el('button','적용','apb'); b.onclick=()=>{ if(!confirm('이 규칙 변경을 적용할까요? (PC가 settings.yaml 을 바꾸고, 다음 매매부터 반영)')) return;
+          b.disabled=true; b.textContent='승인 중…';
+          approveRemote(c.pid).then(r=>{ b.replaceWith(el('span', r==='applied'?'✓ 적용 완료':'승인됨 · 다음 PC 실행 때 적용 (장중 1시간 이내)','tag')); })
+            .catch(err=>{ b.disabled=false; b.textContent='적용'; alert('실패: '+err.message); }); };
+        box2.appendChild(b); }
+      d.appendChild(box2); }
+    if(c.md){ const det=el('details'); det.appendChild(el('summary','점검 상세 (후보 설정 비교표)')); det.appendChild(el('pre',c.md)); d.appendChild(det); }
+    box.appendChild(d); });
+  if(last.level==='change') $('checkcard').style.borderColor='var(--up)'; })();
+
+// 목표 vs 현재
+(function(){ const box=$('alloc'), tw=L.target_weights||{}, cw=L.current_weights||{}, names=L.names||{};
+  const keys=[...new Set([...Object.keys(tw),...Object.keys(cw)])].sort((a,b)=>(tw[b]||0)-(tw[a]||0));
+  if(!keys.length){ box.appendChild(el('div','없음','muted')); return; }
+  keys.forEach(k=>{ const row=el('div'); row.style.margin='8px 0';
+    const top=el('div'); top.style.display='flex'; top.style.justifyContent='space-between';
+    top.appendChild(el('span',(names[k]||k)+' '+k)); top.appendChild(el('span',`현재 ${((cw[k]||0)*100).toFixed(1)}% / 목표 ${((tw[k]||0)*100).toFixed(1)}%`,'muted'));
+    const b=el('div',null,'bar'), i=el('i'), m=el('b'); i.style.width=Math.min(100,(cw[k]||0)*100)+'%'; m.style.left=Math.min(100,(tw[k]||0)*100)+'%';
+    b.appendChild(i); b.appendChild(m); row.appendChild(top); row.appendChild(b); box.appendChild(row); }); })();
+
+// 신호
+(function(){ const box=$('signals'), s=L.signals||{};
+  const add=(t,v)=>{ const r=el('div'); r.style.margin='6px 0'; r.appendChild(el('b',t+' ')); r.appendChild(el('span',v)); box.appendChild(r); };
+  if(s.mix) add('비중', Object.entries(s.mix).map(([k,v])=>({domestic:'국내',multi:'다자산',laa:'LAA'}[k]||k)+' '+Math.round(v*100)+'%').join(' · '));
+  if(s.domestic) add('국내 프로그램', Object.keys(s.domestic).map(k=>(L.names||{})[k]||k).join(', '));
+  if(s.multi_mom) add('다자산 12개월 수익률', Object.entries(s.multi_mom).map(([k,v])=>k+' '+(v>0?'+':'')+v+'%').join(' · ') + ` (기준 ${s.multi_asof||''})`);
+  if(s.laa_signal) add('LAA', (s.laa_signal['S&P200일선아래']?'S&P 200일선 아래':'S&P 200일선 위')+' · '+(s.laa_signal['실업률상승']?'실업률 상승':'실업률 안정')+' → '+Object.keys(s.laa||{}).join(', '));
+  if(!box.childNodes.length) box.appendChild(el('div','없음','muted')); })();
+
+table('hold',['종목','시장','수량','평균가','현재가','평가액(원)','손익'],
+  (L.holdings||[]).map(h=>[(h.name||'')+' '+h.code, h.market, fmt(h.qty), fmt(h.avg, h.market==='US'?2:0), fmt(h.price, h.market==='US'?2:0), fmt(h.value_krw), {t:pct(h.pnl_pct), c:sign(h.pnl_pct)}]));
+table('orders',['시간','구분','종목','수량','금액(원)','결과'],
+  ((D.orders&&D.orders.length)?D.orders:(L.orders||[])).slice().reverse().map(o=>[String(o.time||'').replace('T',' ').slice(5,16), o.side==='buy'?'매수':'매도', (o.name||'')+' '+o.code, fmt(o.qty), fmt(o.amount_krw||o.est_amount), String(o.result||'').slice(0,14)]));
+(function(){ const r=L.daytrade||[]; if(r.length){ const g=r.map(x=>+x['gross_ret%']||0), cum=g.reduce((a,b)=>a*(1+b/100),1)-1;
+  $('dtsum').textContent=`거래 ${r.length}건 · 승률 ${Math.round(g.filter(v=>v>0).length/r.length*100)}% · 수수료 전 누적 ${(cum*100).toFixed(2)}% (한투 0.25% 수수료면 건당 약 -0.5% 추가)`; }
+  table('dt',['날짜','종목','수량','매수','매도','수익(수수료 전)'], r.slice().reverse().map(x=>[x.date, x.sym, fmt(x.qty), fmt(x.buy,2), fmt(x.sell,2), {t:pct(+x['gross_ret%']), c:sign(+x['gross_ret%'])}])); })();
+})();
+</script></body></html>
