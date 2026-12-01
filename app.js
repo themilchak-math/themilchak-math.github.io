@@ -11,13 +11,14 @@ import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, fm
 import { syncSched, plannedOn } from './sched.js';
 import { billYm, billCardHtml, computeBills, writeBills } from './bills.js';
 import { openScanner } from './scan.js';
+import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
 import { HW_MAX, uploadHwPhoto, clearHwPhotos, hwPhotosHtml, syncHwReminders, removeHwReminder, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 import { createTyping, TYPING_CSS, typingHtml } from './typing.js';
 import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from './meal.js';
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.16.1';
+const APP_VERSION = '2.17.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -220,11 +221,11 @@ function callCard(s){
   return '<div class="card"><h3>📞 전화 상담 요청</h3>'+(l.length?l.map(c=>'<div class="row" style="flex-wrap:wrap"><div class="grow"><div class="nm">'+fmtD(c.date)+' · '+(c.st==='ok'?c.at:rangeTxt(c)+' 가능')+'</div><div class="sub">'+(c.st==='ok'?'원장님이 이 시간에 전화드릴게요':'원장님 확인 대기 중')+(c.memo?' · '+esc(c.memo):'')+'</div></div>'+(c.st==='ok'?'<span class="chip c-ok">확정</span>':'<span class="chip c-warn">대기</span>')+'<button class="btn sm ghost" data-act="callCancel" data-id="'+c.id+'">취소</button></div>').join(''):'<p class="sub" style="margin:0 0 10px">통화 가능한 날짜와 시간대를 보내 주시면 원장님이 시간을 정해 전화드려요.</p>')+'<button class="btn'+(l.length?' ghost':'')+'" style="width:100%;margin-top:8px" data-act="sheet" data-s="call">상담 요청하기</button></div>';
 }
 function absCard(s){
-  const l=absUp(s.id);
-  return '<div class="card"><h3>결석 미리 알리기</h3>'+(l.length?l.map(x=>'<div class="row" style="flex-wrap:wrap"><div class="grow"><div class="nm">'+fmtD(x.date)+' 결석</div><div class="sub">'+esc(x.reason)+'</div></div>'+absChip(x)+'<button class="btn sm ghost" data-act="absDel" data-id="'+x.id+'">취소</button></div>').join(''):'<p class="sub" style="margin:0 0 10px">수업에 빠지는 날이 있으면 미리 알려 주세요. 원장님께 바로 알림이 가요.</p>')+'<button class="btn" style="width:100%;margin-top:8px" data-act="sheet" data-s="abs">결석 알리기</button></div>';
+  const l=absUp(s.id);const gs=nvGroups(l,TODAY);
+  return '<div class="card"><h3>결석 미리 알리기</h3>'+(gs.length?gs.map(g=>{if(g.mine)return '<div class="row" style="flex-wrap:wrap"><div class="grow"><div class="nm">'+fmtD(g.from)+(g.to!==g.from?' ~ '+fmtD(g.to):'')+' 쉬어요</div><div class="sub">'+esc(g.reason)+' · 원장님이 등록한 미등원 일정</div></div><span class="chip c-ok">확인함</span></div>';const x=l.find(y=>y.id===g.ids[0]);return '<div class="row" style="flex-wrap:wrap"><div class="grow"><div class="nm">'+fmtD(x.date)+' 결석</div><div class="sub">'+esc(x.reason)+'</div></div>'+absChip(x)+'<button class="btn sm ghost" data-act="absDel" data-id="'+x.id+'">취소</button></div>'}).join(''):'<p class="sub" style="margin:0 0 10px">수업에 빠지는 날이 있으면 미리 알려 주세요. 원장님께 바로 알림이 가요.</p>')+'<button class="btn" style="width:100%;margin-top:8px" data-act="sheet" data-s="abs">결석 알리기</button></div>';
 }
 function absTeacherCard(){
-  const l=absUp();if(!l.length)return '';const n=l.filter(x=>!x.ok).length;
+  const l=absUp().filter(x=>!x.ok);if(!l.length)return '';const n=l.filter(x=>!x.ok).length;
   return '<div class="card"'+(n?' style="border-color:var(--acc)"':'')+'><h3>결석 통보 <small>'+(n?'확인 안 한 '+n+'건':'예정 '+l.length+'건')+'</small></h3>'+l.map(x=>{const st=stu(x.sid);return '<div class="row" style="flex-wrap:wrap"><div class="grow"><div class="nm">'+esc(st?st.name:'?')+' · '+fmtD(x.date)+'</div><div class="sub">'+esc(x.reason)+(x.who?' · '+esc(x.who):'')+'</div></div>'+(x.ok?'<span class="chip c-ok">확인함</span>':'<button class="btn sm" data-act="absOk" data-id="'+x.id+'">확인</button>')+'</div>'}).join('')+'</div>';
 }
 
@@ -248,7 +249,7 @@ function dayPlan(day){
   const tag=x=>{const r=a[x.id];const C=(t,c)=>'<span class="chip '+(c||'')+'">'+t+'</span>';
     if(exSet.has(x.id))return !r?C('보충 예정','c-pri'):r.st==='결석'?C('결석','c-bad'):r.out?C('완료','c-pri'):C('수업중','c-ok');
     if(r&&r.st==='결석')return C('결석','c-bad');if(r&&r.out)return C('완료','c-pri');if(r)return C('수업중','c-ok');
-    if(absD.has(x.id))return C('결석 통보','c-bad');return regSet.has(x.id)?C('예정','c-warn'):C('없음')};
+    if(absD.has(x.id))return C(D.abs.some(y=>y.sid===x.id&&y.date===day&&y.grp)?'미등원':'결석 통보','c-bad');return regSet.has(x.id)?C('예정','c-warn'):C('없음')};
   return {a,reg,ex,exSet,regSet,absD,rk,order,plan,exp,tag,ev:(D.exams||[]).filter(e=>onDay(e,day))};
 }
 function dayNav(day){const lbl=day===off(0)||day===ds(new Date())?'오늘':fmtD(day);return '<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px"><button class="btn sm ghost" data-act="dayM" data-v="-1">‹</button><b style="flex:1;text-align:center">'+lbl+(lbl==='오늘'?' · '+fmtD(day):'')+'</b><button class="btn sm ghost" data-act="dayM" data-v="1">›</button>'+(U.dayPick?'<button class="btn sm" data-act="dayT">오늘로</button>':'')+'</div>'}
@@ -271,7 +272,7 @@ function tHome(){
   const extraIn=Math.max(0,present-expIn);const inL=D.students.filter(s=>a[s.id]&&a[s.id].st!=='결석');const allOut=present>0&&P.exp.every(x=>a[x.id])&&inL.every(s=>a[s.id].out);
   const kpiApp=()=>!D.attLoaded?'<div><b style="font-size:17px;color:#8a8fa3">…</b><span>출결 불러오는 중</span></div>':P.plan&&!P.exp.length&&!present?'<div><b style="font-size:17px;color:#8a8fa3">😴 수업 없음</b><span>오늘 예정된 수업이 없어요</span></div>'
     :allOut?'<div><b style="font-size:17px;color:#1a7f4b">✅ 수업 종료</b><span>'+present+'명 모두 하원</span></div>'
-    :'<div><b>'+(P.plan?present+'/'+(P.exp.length+extraIn):present+'/'+D.students.length)+'</b><span>'+(P.plan?'예정 등원'+(P.ex.length?' (보충 '+P.ex.length+')':'')+(extraIn?' · 예정 외 '+extraIn:''):'등원')+'</span></div>';
+    :'<div><b>'+(P.plan?present+'/'+(P.exp.length+extraIn):present+'/'+D.students.filter(x=>!(P.absD.has(x.id)&&!a[x.id])).length)+'</b><span>'+(P.plan?'예정 등원'+(P.ex.length?' (보충 '+P.ex.length+')':'')+(extraIn?' · 예정 외 '+extraIn:''):'등원')+'</span></div>';
   const notYet=P.exp.filter(x=>!a[x.id]);const rg=notYet.filter(x=>!P.exSet.has(x.id)),sp=notYet.filter(x=>P.exSet.has(x.id));
   const cand=D.students.filter(x=>P.rk(x)<2&&!(a[x.id]&&a[x.id].st!=='결석'));
   const toCheck=D.hw.filter(h=>h.st==='done');const hwOpen=D.hw.filter(h=>h.st==='todo'&&stu(h.sid)&&!stu(h.sid).left),hwLate=hwOpen.filter(h=>h.due<TODAY).length;
@@ -326,13 +327,20 @@ function setView(){
   '<p class="sub" style="text-align:center;margin:12px 0">앱 v'+APP_VERSION+'</p></div>';
 }
 
+/* ---------- 미등원 일정 (원장님·부원장: 기간·사유 등록 → 그 기간 등원 예정·식사 인원에서 빠짐) ---------- */
+function nvCardApp(){
+  const gs=nvGroups(D.abs,TODAY);
+  return '<div class="card"><h3><span>미등원 일정'+tipM('여행·병원·시험 준비처럼 미리 정해진 미등원을 등록해요. 그 기간엔 등원 예정 인원에서 빠지고, 오지 않으니 저녁 식사 명단에도 안 들어가요. 학부모님이 알린 결석도 함께 보여요.')+'</span><button class="btn sm" data-act="sheet" data-s="nv">+ 등록</button></h3>'+
+  (gs.length?gs.map(g=>{const st=stu(g.sid)||{name:'?'};return '<div class="row" style="flex-wrap:wrap"><div class="grow"><div class="nm">'+esc(st.name)+' · '+fmtD(g.from)+(g.to!==g.from?' ~ '+fmtD(g.to)+' ('+g.ids.length+'일)':'')+'</div><div class="sub">'+esc(g.reason)+' · '+(g.mine?'미등원 일정':'학부모 결석 통보')+'</div></div>'+(g.from<=TODAY?'<span class="chip c-bad">진행 중</span>':'')+(!g.ok?'<button class="btn sm" data-act="absOk" data-id="'+g.ids[0]+'">확인</button>':'')+'<button class="btn sm ghost" data-act="nvDel" data-id="'+esc(g.key)+'">'+(U.nvArm===g.key?'한 번 더':'삭제')+'</button></div>'}).join(''):'<p class="sub" style="margin:0">등록된 미등원 일정이 없어요</p>')+'</div>';
+}
+
 function tAtt(){
   const isT=curDay()===TODAY;const a=D.att[curDay()]||{};
   return header('출결 관리',fmtD(curDay())+(isT?' · 오늘':''))+'<div class="body">'+
   (()=>{const bq=!U.sheet?(pending().find(x=>!U.pushX[x.id])||{}).id:null;const n=pending().filter(q=>q.id!==bq).length;return n?'<div class="card" style="border-color:var(--acc)"><h3>등원 승인 대기 <small>'+n+'건</small></h3>'+reqRows(bq)+'</div>':''})()+
   (()=>{const P=dayPlan(curDay());return '<div class="card"><h3><span>학생별 등·하원'+tipM('학생이 앱에서 [등원하기]를 누르면 승인 요청이 와요. 승인해야 등원이 기록되고, 하원은 그날 학습 정리를 올린 뒤에만 열려요. 시각 수정·삭제는 PC 관리자 [출결]에서 해요.')+'</span></h3>'+dayNav(curDay())+P.order.map(s=>{const g=P.rk(s);
     const r=a[s.id];const lg=loggedOn(s.id,curDay());
-    const ab=absOf(s.id,curDay());const line=!r&&ab?'결석 통보 · '+ab.reason+(ab.ok?'':' (확인 전)'):!r?'등원 전':r.st==='결석'?'결석 처리됨':'등원 '+r.at+(r.out?' · 하원 '+lateLabel(r.out):lg?' · 학습 정리 완료, 하원 대기':' · 수업 중');
+    const ab=absOf(s.id,curDay());const line=!r&&ab?(ab.grp?'미등원 · ':'결석 통보 · ')+ab.reason+(ab.ok?'':' (확인 전)'):!r?'등원 전':r.st==='결석'?'결석 처리됨':'등원 '+r.at+(r.out?' · 하원 '+lateLabel(r.out):lg?' · 학습 정리 완료, 하원 대기':' · 수업 중');
     // 버튼은 꼭 필요한 하나만, 나머지(결석 처리·기록 삭제)는 ⋯ 눌러서
     let act='',more='';
     if(r&&r.st!=='결석'&&!r.out&&!lg&&isT)act='<button class="btn sm" data-act="logFor" data-id="'+s.id+'">학습 정리</button>';
@@ -340,7 +348,7 @@ function tAtt(){
     else if(r.st==='결석')act='<button class="btn sm ghost" data-act="unabsent" data-id="'+s.id+'">결석 취소</button>';
     if(r&&r.st!=='결석')more+='<button class="btn sm ghost" style="color:var(--acc)" data-act="attDel" data-id="'+s.id+'">'+(U.attDelArm===s.id?'한 번 더 누르면 삭제':'기록 삭제')+'</button>';
     const op=U.attMore===s.id;
-    return '<div class="row" style="flex-wrap:wrap'+(P.plan&&g===0&&!r?';opacity:.5':'')+'"><div class="grow"><div class="nm" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+esc(s.name)+'<span style="display:inline-flex">'+(P.plan&&!r?P.tag(s):attChip(r))+'</span></div><div class="sub">'+esc(line)+'</div></div>'+act+(more?'<button class="btn sm ghost" style="padding:4px 10px" data-act="attMore" data-id="'+s.id+'" aria-label="더 보기">⋯</button>':'')+(op&&more?'<div style="width:100%;display:flex;justify-content:flex-end;gap:6px">'+more+'</div>':'')+'</div>'}).join('')+'</div>'})()+
+    return '<div class="row" style="flex-wrap:wrap'+(P.plan&&g===0&&!r?';opacity:.5':'')+'"><div class="grow"><div class="nm" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+esc(s.name)+'<span style="display:inline-flex">'+(P.plan&&!r?P.tag(s):attChip(r))+'</span></div><div class="sub">'+esc(line)+'</div></div>'+act+(more?'<button class="btn sm ghost" style="padding:4px 10px" data-act="attMore" data-id="'+s.id+'" aria-label="더 보기">⋯</button>':'')+(op&&more?'<div style="width:100%;display:flex;justify-content:flex-end;gap:6px">'+more+'</div>':'')+'</div>'}).join('')+'</div>'})()+nvCardApp()+
   calCard(D.students.some(x=>x.id===U.calS)?U.calS:'all',true)+
   '<div class="card"><h3>최근 2주 출결 요약</h3>'+D.students.map(s=>{let c=[0,0];Object.keys(D.att).filter(d=>d>=off(-14)).forEach(d=>{const r=D.att[d][s.id];if(r)c[isIn(r)?0:1]++});return '<div class="row" style="flex-wrap:wrap"><div class="grow nm">'+esc(s.name)+'</div><span class="chip c-ok">등원 '+c[0]+'</span><span class="chip c-bad">결석 '+c[1]+'</span></div>'}).join('')+'</div></div>';
 }
@@ -514,6 +522,7 @@ function sheetHtml(){
   if(t==='staff')h='<h3>부원장 등록</h3><label class="f"><span>이름</span><input id="sfN" autocomplete="off" placeholder="예: 홍길동"></label><label class="f"><span>휴대폰 (로그인 아이디)</span><input id="sfP" inputmode="numeric" placeholder="010-0000-0000"></label><p class="sub" style="margin:0 0 10px">부원장님이 이 번호로 가입하면 원장님께 승인 요청이 와요. 승인하면 학생 관리·출결·숙제·기록·메시지를 원장님과 똑같이 쓸 수 있어요. (부원장 등록·앱 설정은 원장님만)</p>';
   if(t==='school'){const s=stu(U.schSid)||{};h='<h3>'+esc(s.name||'')+' 학교</h3><label class="f"><span>학교</span><input id="scIn" list="scInL" value="'+esc(s.school||'')+'" placeholder="예: 동탄중" autocomplete="off"><datalist id="scInL">'+schools().map(x=>'<option value="'+esc(x)+'">').join('')+'</datalist></label>'}
   if(t==='call'){const s=stu(U.me)||{};const ho=(id,v)=>'<select id="'+id+'">'+CALL_HOURS.map(x=>'<option value="'+x+'"'+(x===v?' selected':'')+'>'+x+'시</option>').join('')+'</select>';h='<h3>'+esc(s.name||'')+' 전화 상담 요청</h3><label class="f"><span>날짜</span><input type="date" id="clD" min="'+TODAY+'" value="'+TODAY+'"></label><div class="f"><span>통화 가능한 시간대 <small class="sub" style="font-weight:400">정각 기준</small></span><div style="display:grid;grid-template-columns:1fr auto 1fr auto;gap:8px;align-items:center">'+ho('clA',14)+'<span>부터</span>'+ho('clB',17)+'<span>까지</span></div><small class="sub">예: 14시부터 17시 → 14:00~17:00 사이에 통화 가능</small></div><label class="f"><span>상담하고 싶은 내용 (선택)</span><textarea id="clM" maxlength="200" placeholder="예: 기말고사 대비, 진도 상담"></textarea></label><p class="sub" style="margin:0 0 10px">보내면 원장님께 바로 알림이 가요. 원장님이 시간을 정하면 알림으로 알려 드려요.</p>'}
+  if(t==='nv'){h='<h3>미등원 일정 등록</h3><label class="f"><span>학생</span><select id="nvS"><option value="">학생 선택</option>'+D.students.filter(x=>!x.left).map(x=>'<option value="'+x.id+'">'+esc(x.name)+' ('+esc(x.grade||'')+')</option>').join('')+'</select></label><label class="f"><span>시작</span><input type="date" id="nvA" value="'+TODAY+'"></label><label class="f"><span>끝 (하루면 같은 날)</span><input type="date" id="nvB" value="'+TODAY+'"></label><label class="f"><span>사유</span><input id="nvR" maxlength="60" placeholder="예: 가족 여행, 입원, 시험 공부"></label><p class="sub" style="margin:0 0 10px">그 기간엔 등원 예정 인원과 저녁 식사 명단에서 빠져요. 이미 결석 통보가 있는 날은 그대로 둬요.</p>'}
   if(t==='abs'){const s=stu(U.me)||{};h='<h3>'+esc(s.name||'')+' 결석 알리기</h3><label class="f"><span>결석하는 날</span><input type="date" id="abD" min="'+TODAY+'" value="'+TODAY+'"></label><label class="f"><span>사유</span><textarea id="abR" placeholder="예: 가족 행사, 병원 진료, 학교 행사"></textarea></label><p class="sub" style="margin:0 0 10px">저장하면 원장님·부원장님께 바로 알림이 가요. 날짜가 지나기 전에는 취소할 수 있어요.</p>'}
   if(t==='notice'){const own=isOwnerMe();const cats=own?CATS:CATS.filter(c=>c[0]!=='notice');const gs=['초4','초5','초6','중1','중2','중3','고1','고2','고3'].filter(g=>D.students.some(x=>x.grade===g));const q=U.bf||[];
     const ed=U.bEdit&&D.notices.find(n=>n.id===U.bEdit);const qk=ed?(U.bKeep||[]):[];const ql=U.bl||[];h='<h3>'+(ed?'✏️ 소식 수정':'소식 글쓰기')+'</h3><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px"><label class="f"><span>말머리</span><select id="bCat">'+cats.map(c=>'<option value="'+c[0]+'">'+c[1]+'</option>').join('')+'</select></label><label class="f"><span>보는 사람</span><select id="bTo">'+TO_OPTS.map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('')+'</select></label></div>'+
@@ -1108,6 +1117,7 @@ app.addEventListener('click',async e=>{
     return toast('하원 완료! 수고했어요');
   }
   if(a==='absent'){const s=stu(id);await setDoc(doc(db,'att',curDay()+'_'+id),{sid:id,date:curDay(),st:'결석',at:'',by:'teacher'});if(curDay()===TODAY)await notifyParent(id,'[출결 알림] '+s.name+' 학생이 오늘 결석으로 처리되었습니다.');return toast('결석 처리했어요')}
+  if(a==='nvDel'){if(U.nvArm!==id){U.nvArm=id;setTimeout(()=>{if(U.nvArm===id){U.nvArm=null;render()}},4000);return render()}U.nvArm=null;const g0=nvGroups(D.abs,TODAY).find(x=>x.key===id);if(!g0)return;const n=await delNv({writeBatch,doc},db,g0,TODAY);return toast((stu(g0.sid)||{}).name+' 미등원 일정 '+n+'일 삭제')}
   if(a==='attMore'){U.attMore=U.attMore===id?null:id;return render()}
   if(a==='attDel'){const s0=stu(id);if(U.attDelArm!==id){U.attDelArm=id;setTimeout(()=>{if(U.attDelArm===id){U.attDelArm=null;render()}},4000);return render()}U.attDelArm=null;await deleteDoc(doc(db,'att',curDay()+'_'+id));return toast((s0?s0.name+' ':'')+fmtD(curDay())+' 등·하원 기록을 삭제했어요')}
   if(a==='unabsent'){await deleteDoc(doc(db,'att',curDay()+'_'+id));return toast('결석을 취소했어요')}
@@ -1247,6 +1257,12 @@ app.addEventListener('submit',async e=>{
     const tx='[상담 요청] '+fmtD(d)+' '+fr+'시~'+to+'시 통화 가능'+(memo?' · '+memo:'');
     push(['teacher'],tx,{title:who,tag:'call'});msg(s.id+'|'+(PREL.includes(rel)?rel:'parent'),s.id,'o',tx).catch(()=>{});
     U.sheet=null;return toast('원장님께 상담을 요청했어요');
+  }
+  if(U.sheet==='nv'){
+    const sid=g('nvS'),A=g('nvA'),B=g('nvB')||A,R=g('nvR').trim();
+    if(!sid)return toast('학생을 골라 주세요');if(!A)return toast('시작 날짜를 골라 주세요');if(B<A)return toast('끝 날짜가 시작보다 빨라요');if(!R)return toast('사유를 적어 주세요');
+    const r=await addNv({writeBatch,doc},db,{sid,from:A,to:B,reason:R,who:TNAME(),uid:auth.currentUser.uid,abs:D.abs});
+    U.sheet=null;return toast((stu(sid)||{}).name+' 미등원 '+r.n+'일 등록'+(r.skip?' (결석 통보된 '+r.skip+'일은 그대로)':'')+(r.n+r.skip>=NV_MAX?' · 한 번에 최대 '+NV_MAX+'일':''));
   }
   if(U.sheet==='abs'){
     const s=stu(U.me);const d=g('abD');const why=g('abR').trim();

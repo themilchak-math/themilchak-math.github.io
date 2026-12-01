@@ -10,6 +10,7 @@ import { createTyping, TYPING_CSS, typingHtml } from './typing.js';
 import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from './meal.js';
 import { LEAD_SRC, LEAD_ST, LEAD_REACT, stLabel, leadPhone, leadTodo, leadSummary } from './leads.js';
 import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
+import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
 import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
 import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
@@ -17,7 +18,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.34.1';
+const ADMIN_VERSION = '2.35.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -155,7 +156,7 @@ const memChip = m => !m ? '<span class="sub">번호 없음</span>' : m.st === 'o
 const hwChip = h => h.st === 'checked' ? chip('확인 완료', 'ok') : h.st === 'done' ? chip('확인 중' + ((h.photos || []).length ? ' · 사진 ' + h.photos.length + '장' : ''), 'pri') : h.redo ? chip('다시 제출', 'bad') : h.due < TODAY ? chip('기한 지남', 'bad') : chip('진행 중', 'warn');
 
 const absOf = (sid, d) => D.abs.find(x => x.sid === sid && x.date === d);
-const clsChip = (r, e, ab) => r && r.st === '결석' ? chip('결석', 'bad') : r && r.out ? chip('완료', 'pri') : r ? chip('수업중', 'ok') : ab ? chip('결석 통보', 'bad') : e ? chip('예정', 'warn') : chip('없음');
+const clsChip = (r, e, ab) => r && r.st === '결석' ? chip('결석', 'bad') : r && r.out ? chip('완료', 'pri') : r ? chip('수업중', 'ok') : ab ? chip(ab.grp ? '미등원' : '결석 통보', 'bad') : e ? chip('예정', 'warn') : chip('없음');
 
 const NAV0 = [['dash', '대시보드'], ['att', '출결'], ['log', '수업 기록'], ['hw', '숙제'], ['msg', '메시지'], ['students', '학생 관리'], ['lead', '진단·상담'], ['fin', '정산'], ['exam', '일정 등록'], ['notice', '소식'], ['staff', '부원장'], ['set', '설정']];
 const NAV_DAILY = ['dash', 'att', 'log', 'hw', 'msg']; // 매일 쓰는 메뉴 · 나머지는 '관리'
@@ -186,7 +187,7 @@ function expectedToday(day) {
   return active().filter(s => (m.rows || []).some(r => (r.sid === s.id || (!r.sid && r.name === s.name)) && (r.d || [])[w - 1])).map(s => s.id);
 }
 function absSection() {
-  const l = D.abs.filter(x => x.date >= TODAY).sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0); if (!l.length) return '';
+  const l = D.abs.filter(x => x.date >= TODAY && !x.ok).sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0); if (!l.length) return '';
   const n = l.filter(x => !x.ok).length;
   return '<section class="card' + (n ? ' hl' : '') + '"><h2>결석 통보 <span class="sub">학부모님이 미리 알린 결석' + (n ? ' · 확인 안 한 ' + n + '건' : '') + '</span></h2><table><tbody>' + l.map(x => { const s = stu(x.sid) || { name: '?' }; return '<tr><td><b>' + esc(s.name) + '</b></td><td>' + fmtD(x.date) + (x.date === TODAY ? ' ' + chip('오늘', 'bad') : '') + '</td><td>' + esc(x.reason) + '</td><td class="sub">' + esc(x.who || '') + '</td><td class="r">' + (x.ok ? chip('확인함', 'ok') : '<button class="btn sm" data-a="absOk" data-id="' + x.id + '">확인</button>') + '</td></tr>'; }).join('') + '</tbody></table></section>';
 }
@@ -216,7 +217,7 @@ function pDash() {
   const noOut = st.filter(isIn).filter(s => !a[s.id].out).length; const past = day < off(0);
   const allOut = present > 0 && !notYet.length && (!noOut || past);
   const noClass = exp && !exp.length && !present; const offDay = D.exams.some(e => evKind(e) === 'off' && onDay(e, day));
-  const kpi = !D.attLoaded ? '<div><b style="color:#8a8fa3">…</b><span>출결 불러오는 중</span></div>' : noClass ? '<div><b style="color:#8a8fa3">' + (offDay ? '🏖 휴무일' : '😴 수업 없는 날') + '</b><span>' + dayLbl + (offDay ? ' 교습소 전체 휴무' : ' 예정된 수업이 없어요') + '</span></div>' : allOut ? '<div><b style="color:#1a7f4b">✅ ' + dayLbl + ' 수업 종료</b><span>' + (noOut ? '등원 ' + present + '명 · <b style="display:inline;font:inherit;color:#e5484d">하원 기록 없음 ' + noOut + '명</b>' : '등원한 ' + present + '명 모두 하원했어요') + (absN ? ' · 결석 통보 ' + absN + '명' : '') + '</span></div>' : exp ? '<div><b>' + present + '/' + (exp.length + Math.max(0, present - expIn)) + '</b><span>' + dayLbl + ' 등원' + tip(WD[new Date(day + 'T00:00').getDay()] + '요일 예정 ' + exp.length + '명' + (ex.length ? ' · 보충 ' + ex.length + '명 포함' : '') + (absN ? ' · 결석 통보 ' + absN + '명 제외' : '') + (present > expIn ? ' · 예정 외 ' + (present - expIn) + '명 추가' : '')) + '</span></div>' : '<div><b>' + present + '/' + st.length + '</b><span>' + dayLbl + ' 등원' + tip('정산에 등원 요일을 넣으면 예정 인원 기준으로 보여요') + '</span></div>';
+  const kpi = !D.attLoaded ? '<div><b style="color:#8a8fa3">…</b><span>출결 불러오는 중</span></div>' : noClass ? '<div><b style="color:#8a8fa3">' + (offDay ? '🏖 휴무일' : '😴 수업 없는 날') + '</b><span>' + dayLbl + (offDay ? ' 교습소 전체 휴무' : ' 예정된 수업이 없어요') + '</span></div>' : allOut ? '<div><b style="color:#1a7f4b">✅ ' + dayLbl + ' 수업 종료</b><span>' + (noOut ? '등원 ' + present + '명 · <b style="display:inline;font:inherit;color:#e5484d">하원 기록 없음 ' + noOut + '명</b>' : '등원한 ' + present + '명 모두 하원했어요') + (absN ? ' · 결석 통보 ' + absN + '명' : '') + '</span></div>' : exp ? '<div><b>' + present + '/' + (exp.length + Math.max(0, present - expIn)) + '</b><span>' + dayLbl + ' 등원' + tip(WD[new Date(day + 'T00:00').getDay()] + '요일 예정 ' + exp.length + '명' + (ex.length ? ' · 보충 ' + ex.length + '명 포함' : '') + (absN ? ' · 결석 통보 ' + absN + '명 제외' : '') + (present > expIn ? ' · 예정 외 ' + (present - expIn) + '명 추가' : '')) + '</span></div>' : '<div><b>' + present + '/' + (st.length - st.filter(x => absT.has(x.id) && !a[x.id]).length) + '</b><span>' + dayLbl + ' 등원' + tip('정산에 등원 요일을 넣으면 예정 인원 기준으로 보여요' + (st.some(x => absT.has(x.id) && !a[x.id]) ? ' · 미등원·결석 통보 ' + st.filter(x => absT.has(x.id) && !a[x.id]).length + '명 제외' : '')) + '</span></div>';
   const rk = x => exSet.has(x.id) ? 2 : expSet.has(x.id) ? 3 : absT.has(x.id) ? 1 : 0; const order = exp ? [...st].sort((x, y) => (rk(y) - rk(x)) || (exSet.has(x.id) && exSet.has(y.id) ? ex.indexOf(x.id) - ex.indexOf(y.id) : x.name.localeCompare(y.name, 'ko'))) : st;
   const exAddSel = () => { const cand = st.filter(x => !expSet.has(x.id) && !(exB || []).includes(x.id) && !(a[x.id] && a[x.id].st !== '결석')); return cand.length ? '<span style="display:inline-flex;gap:6px;align-items:center;margin-left:10px;vertical-align:middle"><select id="exSel" style="width:auto;font-size:13px;padding:4px 8px"><option value="">보충 올 학생</option>' + cand.map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</select><button class="btn xs" data-a="exAdd">+ 보충 추가</button></span>' : ''; };
   // ① 할 일: 지금 처리할 것만 한 상자에 (없으면 한 줄)
@@ -232,7 +233,7 @@ function pDash() {
     toCheck.length ? '<section class="card"><h2>확인할 숙제 ' + toCheck.length + '</h2>' + hwTable(toCheck) + '</section>' : '',
     bkAlert()].filter(Boolean);
   // ② 현황: 숫자 4칸 + 학생별 출결 한눈에 (자세한 수정은 출결 메뉴)
-  const stTag = s => { const r = a[s.id], e = expSet.has(s.id), ab = absT.has(s.id) && !r ? absOf(s.id, day) : null; if (ab) return chip('결석 통보', 'bad'); if (exSet.has(s.id) && !r) return chip('보충 예정', 'pri'); if (!r) return exp && !e ? '' : chip('미등원'); return attChip(r); };
+  const stTag = s => { const r = a[s.id], e = expSet.has(s.id), ab = absT.has(s.id) && !r ? absOf(s.id, day) : null; if (ab) return chip(ab.grp ? '미등원' : '결석 통보', 'bad'); if (exSet.has(s.id) && !r) return chip('보충 예정', 'pri'); if (!r) return exp && !e ? '' : chip('미등원'); return attChip(r); };
   const stLog = s => D.logs.some(l => l.sid === s.id && l.date === day) ? '<span class="lgok" title="수업 기록 저장됨">기록 ✓</span>' : '';
   const board = order.filter(s => !exp || expSet.has(s.id) || a[s.id] || absT.has(s.id)).map(s => '<div class="sb1"><b>' + esc(s.name) + '</b>' + stTag(s) + stLog(s) + '</div>').join('');
   const rest = exp ? order.filter(s => !expSet.has(s.id) && !a[s.id] && !absT.has(s.id)).length : 0;
@@ -396,6 +397,17 @@ function pSet() {
     '</tbody></table></section>' + wifiSection() + kioskCard();
 }
 
+/* ---------- 미등원 일정 (원장님·부원장이 기간·사유 등록 → 그 기간 등원 예정·식사 인원에서 빠짐) ---------- */
+function nvCard() {
+  const gs = nvGroups(D.abs, TODAY);
+  const fr = r => fmtD(r.from) + (r.to !== r.from ? ' ~ ' + fmtD(r.to) + ' <span class="sub">(' + r.ids.length + '일)</span>' : '');
+  return '<section class="card"><h2>미등원 일정' + tip('여행·병원·시험 준비처럼 미리 정해진 미등원을 학생별로 등록해요. 그 기간엔 등원 예정 인원에서 빠지고, 오지 않으니 저녁 식사 명단에도 안 들어가요. 학부모님이 앱에서 알린 결석도 여기 함께 보여요.') + '</h2>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><select id="nvS" style="width:auto"><option value="">학생</option>' + active().map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</select>' +
+    '<input type="date" id="nvA" value="' + TODAY + '" style="width:auto"> ~ <input type="date" id="nvB" value="' + TODAY + '" style="width:auto">' +
+    '<input id="nvR" placeholder="사유 (예: 가족 여행, 입원, 시험 공부)" maxlength="60" style="flex:1;min-width:200px"><button class="btn sm" data-a="nvAdd">등록</button></div>' +
+    (gs.length ? '<table><tbody>' + gs.map(g => { const st = stu(g.sid) || { name: '?' }; return '<tr><td style="width:110px"><b>' + esc(st.name) + '</b></td><td>' + fr(g) + (g.from <= TODAY ? ' ' + chip('진행 중', 'bad') : '') + '</td><td>' + esc(g.reason) + '</td><td class="sub">' + (g.mine ? '미등원 일정' : '학부모 결석 통보') + (g.who ? ' · ' + esc(g.who) : '') + '</td><td class="r">' + (!g.ok ? '<button class="btn sm" data-a="absOk" data-id="' + g.ids[0] + '">확인</button> ' : '') + '<button class="btn sm ghost" data-a="nvDel" data-id="' + esc(g.key) + '">' + (V.nvArm === g.key ? '한 번 더 누르면 삭제' : '삭제') + '</button></td></tr>'; }).join('') + '</tbody></table>' : '<p class="empty">등록된 미등원 일정이 없어요</p>') + '</section>';
+}
+
 function pAtt() {
   const day = curDay(); const isT = day === off(0) || day === ds(new Date()); const dayLbl = isT ? '오늘' : fmtD(day);
   const [y, m] = V.calM.split('-').map(Number); const nd = new Date(y, m, 0).getDate();
@@ -407,7 +419,7 @@ function pAtt() {
       const r = (D.att[d] || {})[s.id]; if (r) c[isIn(r) ? 0 : 1]++;
       const ab = !r && absOf(s.id, d);
       const k = !r ? (ab ? 'bad' : '') : !isIn(r) ? 'bad' : (r.out || d === TODAY ? 'ok' : 'warn');
-      const t = !r && ab ? '결석 통보: ' + ab.reason + (ab.ok ? '' : ' (확인 전)') + ' · 눌러서 등·하원 입력' : r ? (isIn(r) ? '등원 ' + (r.at || '') + (r.out ? ' / 하원 ' + lateLabel(r.out) : ' / 하원 기록 없음') : '결석') + ' · 눌러서 수정' : '눌러서 등·하원 입력';
+      const t = !r && ab ? (ab.grp ? '미등원: ' : '결석 통보: ') + ab.reason + (ab.ok ? '' : ' (확인 전)') + ' · 눌러서 등·하원 입력' : r ? (isIn(r) ? '등원 ' + (r.at || '') + (r.out ? ' / 하원 ' + lateLabel(r.out) : ' / 하원 기록 없음') : '결석') + ' · 눌러서 수정' : '눌러서 등·하원 입력';
       return '<td class="c ' + k + (d === TODAY ? ' tdy' : '') + (d === day && d !== TODAY ? ' tdy' : '') + '" title="' + esc(t) + '" data-a="attEdit" data-id="' + s.id + '" data-v="' + d + '">' + (r ? (isIn(r) ? '●' : '결') : ab ? '통' : '') + '</td>';
     }).join('');
     return '<tr><th class="nm">' + esc(s.name) + '</th>' + cells + '<td class="sum">' + c[0] + '</td><td class="sum">' + c[1] + '</td></tr>';
@@ -422,10 +434,10 @@ function pAtt() {
   let prevG = null;
   const todayRows = ord.map(s => { const r = today[s.id]; const ab = !r && absOf(s.id, day); const g = rk(s); const dim = plan && g === 0 && !r;
     const sep = plan && g !== prevG && (g === 2 || (g === 0 && prevG !== null)) ? '<tr><td colspan="4" class="sub" style="padding-top:10px;font-weight:700">' + (g === 2 ? '보충' : '그 외 학생') + '</td></tr>' : ''; prevG = g;
-    return sep + '<tr' + (dim ? ' style="opacity:.5"' : '') + '><td><b>' + esc(s.name) + '</b></td>' + (plan ? '<td>' + tag(s) + '</td>' : '') + '<td>' + (ab ? chip('결석 통보', 'bad') + ' <span class="sub">' + esc(ab.reason) + '</span>' : attChip(r)) + '</td><td class="r"><button class="btn xs ghost" data-a="attEdit" data-id="' + s.id + '" data-v="' + day + '">' + (r ? '수정' : '입력') + '</button></td></tr>'; }).join('');
+    return sep + '<tr' + (dim ? ' style="opacity:.5"' : '') + '><td><b>' + esc(s.name) + '</b></td>' + (plan ? '<td>' + tag(s) + '</td>' : '') + '<td>' + (ab ? chip(ab.grp ? '미등원' : '결석 통보', 'bad') + ' <span class="sub">' + esc(ab.reason) + '</span>' : attChip(r)) + '</td><td class="r"><button class="btn xs ghost" data-a="attEdit" data-id="' + s.id + '" data-v="' + day + '">' + (r ? '수정' : '입력') + '</button></td></tr>'; }).join('');
   return '<h1>출결' + tip('달력 칸이나 [수정]을 누르면 등원·하원 시각을 직접 입력·수정·삭제할 수 있어요. 학부모 자동 알림·와이파이 자동 등원·출결 태블릿은 [설정]에 있어요.') + '</h1>' + dayBar(day, isT) +
     (pending().length ? '<section class="card hl"><h2>등원 승인 대기 ' + pending().length + '</h2>' + reqRows() + '</section>' : '') +
-    '<section class="card"><h2>' + dayLbl + ' 등·하원 <span class="sub">' + fmtD(day) + '</span></h2><table><tbody>' + (todayRows || '<tr><td class="empty">학생이 없어요</td></tr>') + '</tbody></table></section>' +
+    '<section class="card"><h2>' + dayLbl + ' 등·하원 <span class="sub">' + fmtD(day) + '</span></h2><table><tbody>' + (todayRows || '<tr><td class="empty">학생이 없어요</td></tr>') + '</tbody></table></section>' + nvCard() +
     '<div class="bar"><button class="btn sm ghost" data-a="calM" data-v="-1">‹ 이전 달</button><b class="mon">' + y + '년 ' + m + '월</b><button class="btn sm ghost" data-a="calM" data-v="1">다음 달 ›</button></div>' +
     '<section class="card scroll"><table class="att"><thead><tr><th class="nm">학생</th>' + head + '<th>등원</th><th>결석</th></tr></thead><tbody>' + (rows || '<tr><td class="empty">학생이 없어요</td></tr>') + '</tbody></table><p class="sub legend">' + chip('● 등원·하원', 'ok') + ' ' + chip('● 하원 기록 없음', 'warn') + ' ' + chip('결 결석', 'bad') + ' ' + chip('통 결석 통보', 'bad') + ' 칸에 마우스를 올리면 시각이 보여요.</p></section>';
 }
@@ -1403,6 +1415,12 @@ app.addEventListener('click', async e => {
     if (a === 'dashT') { V.dashD = null; V.calM = curDay().slice(0, 7); return render(); }
     if (a === 'logAll') { V.logAll = !V.logAll; return render(); }
     if (a === 'logDone') { V.logDone = !V.logDone; return render(); }
+    if (a === 'nvAdd') { const sid = (document.getElementById('nvS') || {}).value, A = (document.getElementById('nvA') || {}).value, B = (document.getElementById('nvB') || {}).value || A, R = ((document.getElementById('nvR') || {}).value || '').trim();
+      if (!sid) return toast('학생을 골라 주세요'); if (!A) return toast('시작 날짜를 골라 주세요'); if (B < A) return toast('끝 날짜가 시작보다 빨라요'); if (!R) return toast('사유를 적어 주세요');
+      const r = await addNv({ writeBatch, doc }, db, { sid, from: A, to: B, reason: R, who: TNAME(), uid: auth.currentUser.uid, abs: D.abs });
+      const nr = document.getElementById('nvR'); if (nr) nr.value = '';
+      return toast((stu(sid) || {}).name + ' 미등원 일정 ' + r.n + '일 등록' + (r.skip ? ' (이미 결석 통보된 ' + r.skip + '일은 그대로)' : '') + (A > B || r.n + r.skip >= NV_MAX ? ' · 한 번에 최대 ' + NV_MAX + '일' : '')); }
+    if (a === 'nvDel') { if (V.nvArm !== id) { V.nvArm = id; setTimeout(() => { if (V.nvArm === id) { V.nvArm = null; render(); } }, 4000); return render(); } V.nvArm = null; const g = nvGroups(D.abs, TODAY).find(x => x.key === id); if (!g) return; const n = await delNv({ writeBatch, doc }, db, g, TODAY); return toast((stu(g.sid) || {}).name + ' 미등원 일정 ' + n + '일 삭제'); }
     if (a === 'absOk') { const x = D.abs.find(y => y.id === id); if (!x) return; const s = stu(x.sid) || { name: '' }; await updateDoc(doc(db, 'abs', id), { ok: true, okBy: TNAME() }); const tx = '[결석 확인] ' + s.name + ' 학생 ' + fmtD(x.date) + ' 결석 통보를 확인했어요.'; push([x.sid + '|parent'], tx, { tag: 'abs' }); await sysP(x.sid, tx).catch(() => { }); return toast(s.name + ' 결석 확인 · 학부모님께 알렸어요'); }
     if (a === 'ok' || a === 'rej') {
       const q = D.req.find(x => x.id === id); if (!q) return; const s = stu(q.sid);

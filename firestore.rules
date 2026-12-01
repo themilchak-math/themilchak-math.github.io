@@ -186,6 +186,10 @@ service cloud.firestore {
         && id == request.resource.data.date + '_' + request.resource.data.sid
         && request.resource.data.uid == request.auth.uid && request.resource.data.ok == false
         && request.resource.data.keys().hasOnly(['sid', 'date', 'reason', 'uid', 'who', 'ts', 'ok']);
+      // 미등원 일정: 원장님·부원장이 기간을 정해 날짜마다 등록 (grp로 한 묶음, 바로 확인 상태)
+      allow create: if isTeacher() && id == request.resource.data.date + '_' + request.resource.data.sid
+        && request.resource.data.uid == request.auth.uid && request.resource.data.ok == true
+        && request.resource.data.keys().hasOnly(['sid', 'date', 'reason', 'uid', 'who', 'ts', 'ok', 'grp']);
       allow update: if isTeacher();
       allow delete: if isTeacher() || (linked(resource.data.sid) && resource.data.uid == request.auth.uid);
     }
