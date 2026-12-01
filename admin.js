@@ -11,6 +11,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { LEAD_SRC, LEAD_ST, LEAD_REACT, stLabel, leadPhone, leadTodo, leadSummary } from './leads.js';
 import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
+import { nextWeekdays, syncDinner } from './dinner.js';
 import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
 import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
@@ -18,7 +19,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.35.0';
+const ADMIN_VERSION = '2.36.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -179,6 +180,19 @@ function reqRows() {
 }
 
 // 정산 메뉴의 등원 요일(이번 달)로 오늘 올 학생 계산. 정산 자료가 없으면 null
+// 저녁 식사 시간 알림용: 앞으로 2주 월~금 중 등원 예정 학생이 있는 날과 인원 (정산 요일 − 미등원·결석 통보 + 보충)
+function dinnerDays() {
+  const months = Object.keys(D.fin || {}).filter(k => ((D.fin[k] || {}).rows || []).length).sort(); const map = {};
+  nextWeekdays(TODAY, 14).forEach(d => {
+    let reg = expectedToday(d);
+    if (reg === null && months.length) { const m = D.fin[months[months.length - 1]]; const w = new Date(d + 'T00:00').getDay(); reg = D.exams.some(e => evKind(e) === 'off' && onDay(e, d)) ? [] : active().filter(s => (m.rows || []).some(r => (r.sid === s.id || (!r.sid && r.name === s.name)) && (r.d || [])[w - 1])).map(s => s.id); }
+    const ids = new Set([...(reg || []), ...(((D.extra[d] || {}).sids) || []).filter(id => stu(id))]);
+    D.abs.filter(x => x.date === d).forEach(x => ids.delete(x.sid));
+    if (ids.size) map[d] = ids.size;
+  });
+  return map;
+}
+
 function expectedToday(day) {
   day = day || TODAY;
   if (D.exams.some(e => evKind(e) === 'off' && onDay(e, day))) return [];
@@ -1158,6 +1172,8 @@ const fail = (e, m) => { console.error(e); toast(m || '저장하지 못했어요
 
 /* ---------- 데이터 ---------- */
 let unsubs = [];
+// 저녁 식사 알림 날짜 동기화: 30초마다 확인, 바뀌었을 때만 서버로 (원장님 화면)
+setInterval(() => { if (isOwnerMe() && D.finLoaded && D.students.length) syncDinner(auth, dinnerDays()); }, 30000);
 let schedT = null; const schedSoon = () => { clearTimeout(schedT); schedT = setTimeout(() => syncSched(db, { students: D.students, fin: isOwnerMe() ? D.fin : null, extra: D.extra, sched: D.sched, owner: isOwnerMe() && !!D.finLoaded, today: TODAY }), 1500); };
 // 출결 태블릿 번호 입력용: 학생별 휴대폰 뒤 4자리(학생 번호, 없으면 부모님 번호)를 students.p4에 맞춰 둠 (원장님 기기만)
 let p4T = null; const p4Soon = () => { if (!isOwnerMe()) return; clearTimeout(p4T); p4T = setTimeout(syncP4, 2000); };

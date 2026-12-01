@@ -12,13 +12,14 @@ import { syncSched, plannedOn } from './sched.js';
 import { billYm, billCardHtml, computeBills, writeBills } from './bills.js';
 import { openScanner } from './scan.js';
 import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
+import { nextWeekdays, syncDinner } from './dinner.js';
 import { HW_MAX, uploadHwPhoto, clearHwPhotos, hwPhotosHtml, syncHwReminders, removeHwReminder, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 import { createTyping, TYPING_CSS, typingHtml } from './typing.js';
 import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from './meal.js';
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.17.0';
+const APP_VERSION = '2.18.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -236,9 +237,9 @@ function homeDefault(){const biz=off(0),cal=ds(new Date());if(cal===biz)return b
 const curDay=()=>U.dayPick||homeDefault();
 // 학부모 홈 날짜: 우리 아이가 등원해서 아직 하원 안 했으면 그 등원 날(하원하면 넘어감), 하원했거나 안 왔으면 밤 12시에 넘어감
 function famDay(sid){const biz=off(0),cal=ds(new Date());if(cal===biz)return biz;const r=(D.att[biz]||{})[sid];return r&&r.st!=='결석'&&!r.out?biz:cal}
-function regOf(day){ // 정산 등원 요일(원장님만) → 정규 예정 학생 id
+function regOf(day,fb){ // 정산 등원 요일(원장님만) → 정규 예정 학생 id · fb: 그 달 정산이 아직 없으면 가장 최근 달 요일로
   if((D.exams||[]).some(e=>evKind(e)==='off'&&onDay(e,day)))return [];
-  const m=(D.fin||{})[day.slice(0,7)];if(!m||!(m.rows||[]).length)return null;const w=new Date(day+'T00:00').getDay();if(w===0)return [];
+  let m=(D.fin||{})[day.slice(0,7)];if(fb&&!(m&&(m.rows||[]).length)){const ks=Object.keys(D.fin||{}).filter(k=>((D.fin[k]||{}).rows||[]).length).sort();m=ks.length?D.fin[ks[ks.length-1]]:null}if(!m||!(m.rows||[]).length)return null;const w=new Date(day+'T00:00').getDay();if(w===0)return [];
   return D.students.filter(s=>(m.rows||[]).some(r=>(r.sid===s.id||(!r.sid&&r.name===s.name))&&(r.d||[])[w-1])).map(s=>s.id)}
 function dayPlan(day){
   const a=D.att[day]||{};const reg=regOf(day);const ex=((D.extra[day]||{}).sids||[]).filter(id=>stu(id)&&!(reg||[]).includes(id));
@@ -742,6 +743,8 @@ const sortMsgs=l=>l.sort((a,b)=>(a.ts||0)-(b.ts||0));
 const sortStu=()=>D.students.sort((a,b)=>a.name.localeCompare(b.name,'ko'));
 function resetD(){Object.assign(D,{sched:{},calls:[],students:[],att:{},threads:{},hw:[],logs:[],notices:[],req:[],members:[],exams:[],staff:[],abs:[],fin:{},extra:{}})}
 
+// 저녁 식사 알림 날짜 동기화 (원장님 폰): 앞으로 2주 월~금 예정 인원(정산 요일 − 미등원·결석 통보 + 보충)
+setInterval(()=>{if(U.role!=='teacher'||!isOwnerMe()||!U.finLoaded||!D.students.length)return;const m={};nextWeekdays(TODAY,14).forEach(d=>{const ids=new Set([...(regOf(d,true)||[]),...(((D.extra[d]||{}).sids)||[]).filter(id=>stu(id))]);D.abs.filter(x=>x.date===d).forEach(x=>ids.delete(x.sid));if(ids.size)m[d]=ids.size});syncDinner(auth,m)},30000);
 let schedT=null;const schedSoon=()=>{clearTimeout(schedT);schedT=setTimeout(()=>syncSched(db,{students:D.students,fin:isOwnerMe()?D.fin:null,extra:D.extra,sched:D.sched,owner:isOwnerMe()&&!!U.finLoaded,today:TODAY}),1500)};
 function subTeacher(){
   resetD();
