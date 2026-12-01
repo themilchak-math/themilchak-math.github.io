@@ -13,7 +13,7 @@ import { billYm, billCardHtml, computeBills, writeBills } from './bills.js';
 import { openScanner } from './scan.js';
 import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
-import { TEST_KINDS, testData, testsHtml, testText } from './tests.js';
+import { TEST_KINDS, testData, testsHtml, testText, testsNotice } from './tests.js';
 const TSUBJS=SUBJS.filter(x=>x!==ACT);
 // 평가·문제 결과 입력 상태: 학생·과목을 고르면 수업 기록처럼 진도 과정·단원 목록이 따라와요 (단원 여러 개, 안 고르면 전 범위)
 function tfInit(sid){const st=stu(sid);const l0=st&&sortLogs(D.logs.filter(l=>l.sid===sid&&!isAct(l))).pop();const subj=l0&&TSUBJS.includes(subjOf(l0))?subjOf(l0):'수학';const li=st&&latestIn(sid,subj);let course=li?li.course:st?curCourse(st,subj):null;if(!course||!CUR[course])course=st?defCourse(st.grade,subj):null;if(!course||!CUR[course])course=GROUPS[subj][0][1][0];U.tf={sid:sid||'',subj,course,units:[]}}
@@ -23,7 +23,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.19.1';
+const APP_VERSION = '2.19.2';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -1135,6 +1135,8 @@ app.addEventListener('click',async e=>{
     const s=stu(U.me);const r=(D.att[TODAY]||{})[s.id];if(!r||!r.logged)return toast('아직 하원할 수 없어요');
     const out=hm();await updateDoc(doc(db,'att',TODAY+'_'+s.id),{out});const sm=lessonSummary(D.logs.filter(l=>l.sid===s.id&&l.date===TODAY&&l.sh));
     await notifyParent(s.id,'[하원 알림] '+s.name+' 학생이 '+lateLabel(out)+'에 하원했습니다.'+(sm?'\n'+sm:''));
+    // 오늘 평가·문제 결과는 수업 내용과 따로 한 번에
+    const tn=testsNotice(D.tests.filter(t=>t.sid===s.id&&t.date===TODAY),s.name);if(tn)await notifyParent(s.id,tn);
     return toast('하원 완료! 수고했어요');
   }
   if(a==='absent'){const s=stu(id);await setDoc(doc(db,'att',curDay()+'_'+id),{sid:id,date:curDay(),st:'결석',at:'',by:'teacher'});if(curDay()===TODAY)await notifyParent(id,'[출결 알림] '+s.name+' 학생이 오늘 결석으로 처리되었습니다.');return toast('결석 처리했어요')}
@@ -1287,8 +1289,11 @@ app.addEventListener('submit',async e=>{
   }
   if(U.sheet==='test'){
     const f=U.tf||{};let t;try{t=testData({sid:f.sid,date:g('tD'),kind:g('tK'),subj:f.subj,course:f.course,units:f.units,title:g('tT'),total:g('tN'),wrong:g('tW'),memo:g('tM'),by:TNAME()})}catch(e){return toast(e.message)}
-    await addDoc(collection(db,'tests'),t);const nm=(stu(t.sid)||{}).name||'';push([t.sid+'|parent'],'[평가 결과] '+testText(t,nm)+(t.memo?' · '+t.memo:''),{tag:'test'});
-    U.sheet=null;U.tf=null;U.logS=t.sid;return toast(nm+' '+t.kind+' 저장 · 학부모님께 알렸어요');
+    await addDoc(collection(db,'tests'),t);const nm=(stu(t.sid)||{}).name||'';
+    // 학부모 알림은 하원할 때 수업 내용과 따로 한 번에. 이미 하원했거나 지난 날짜면 지금 보내요
+    const r0=(D.att[t.date]||{})[t.sid];const later=t.date===TODAY&&!(r0&&r0.out);
+    if(!later)await notifyParent(t.sid,testsNotice([t],nm).replace(' 오늘 평가 결과예요',' '+fmtD(t.date)+' 평가 결과예요'));
+    U.sheet=null;U.tf=null;U.logS=t.sid;return toast(nm+' '+t.kind+' 저장 · '+(later?'하원할 때 학부모님께 함께 알려요':'학부모님께 알렸어요'));
   }
   if(U.sheet==='nv'){
     const sid=g('nvS'),A=g('nvA'),B=g('nvB')||A,R=g('nvR').trim();

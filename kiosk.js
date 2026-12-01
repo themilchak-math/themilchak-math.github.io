@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(설정 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.4.1';
+export const KIOSK_VERSION = '1.4.2';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -11,6 +11,7 @@ import { firebaseConfig } from './firebase-config.js';
 import { sendPush } from './push.js';
 import { plannedOn } from './sched.js';
 import { lessonSummary } from './subjects.js';
+import { testsNotice } from './tests.js';
 
 const app = initializeApp(firebaseConfig, 'kiosk');
 const auth = getAuth(app);
@@ -64,6 +65,8 @@ function subscribe() {
   dataUnsub.push(onSnapshot(query(collection(db, 'reqs'), where('date', '==', D.day)), s => { D.reqs = {}; s.docs.forEach(d => { const x = d.data(); if (x.st === 'pending') D.reqs[x.sid] = Object.assign({ id: d.id }, x); }); render(); }, er));
   // 하원 알림에 붙일 오늘 수업 내용 (학부모님께 공유된 기록만 읽을 수 있어요)
   dataUnsub.push(onSnapshot(query(collection(db, 'logs'), where('date', '==', D.day), where('sh', '==', true)), s => { D.logs = s.docs.map(d => d.data()); }, er));
+  // 하원 때 따로 보낼 오늘 평가·문제 결과
+  dataUnsub.push(onSnapshot(query(collection(db, 'tests'), where('date', '==', D.day)), s => { D.tests = s.docs.map(d => d.data()); }, er));
   dataUnsub.push(onSnapshot(collection(db, 'sched'), s => { D.sched = {}; s.docs.forEach(d => { D.sched[d.id] = d.data(); }); render(); }, er));
   dataUnsub.push(onSnapshot(collection(db, 'exams'), s => { D.exams = s.docs.map(d => d.data()); render(); }, er));
 }
@@ -178,6 +181,8 @@ async function doOut(s) {
   await commit(updateDoc(doc(db, 'att', day + '_' + s.id), { out: t }), s.name + ' 하원 ' + t);
   const sm = lessonSummary(D.logs.filter(l => l.sid === s.id && l.date === day && l.sh));
   notify(s, '[하원 알림] ' + s.name + ' 학생이 ' + lateLabel(t) + '에 하원했습니다.' + (sm ? '\n' + sm : ''), '[하원] ' + s.name + ' 학생 ' + lateLabel(t) + ' 하원 (출결 태블릿)');
+  const tn = testsNotice((D.tests || []).filter(x => x.sid === s.id && x.date === day), s.name);
+  if (tn && !(D.cfg && D.cfg.autoNotify === false)) { pushOrQueue([s.id + '|parent'], tn, { prune: false }); msgP(s.id, tn).catch(e => console.warn('msg', e)); }
   return t;
 }
 

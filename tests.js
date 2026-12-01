@@ -34,3 +34,9 @@ export function testsHtml(list, o) {
       (t.memo ? '<div class="sub" style="margin-top:4px;font-size:13px">' + o.esc(t.memo) + '</div>' : '') + '</div>';
   }).join('');
 }
+
+// 하원 때 수업 내용과 별도로 한 번에 보내는 '오늘 평가 결과' 알림 (없으면 '')
+export function testsNotice(list, name) {
+  const l = [...(list || [])].sort((a, b) => (a.ts || 0) - (b.ts || 0)); if (!l.length) return '';
+  return '[평가 결과] ' + name + ' 학생 오늘 평가 결과예요' + l.map(t => { const s = scoreOf(t); const sc = testScope(t); return '\n· ' + t.kind + (sc ? '(' + sc + ')' : '') + ' ' + s.n + '문제 중 ' + s.w + '개 틀림 · 정답률 ' + s.pct + '%' + (t.memo ? ' · ' + t.memo : ''); }).join('');
+}
