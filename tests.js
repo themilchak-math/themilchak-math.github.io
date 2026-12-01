@@ -1,5 +1,5 @@
 // 평가·문제 결과 — 단원평가, 시험범위평가, 모의고사, 그날 푼 문제 등 "몇 문제 중 몇 개 틀림"을 원장님이 입력
-// 저장: tests/<자동id> { sid, date, kind, subj, course, units[], title, total, wrong, memo, by, ts }
+// 저장: tests/<자동id> { sid, date, kind, subj, course, units[], title, total, wrong, memo, by, ts, (다시 풀기면) of, round, pk }
 // 과목·진도 과정·단원은 수업 기록과 같은 목록(subjects.js)에서 눌러서 골라요 (단원은 여러 개 가능, 안 고르면 전 범위) · 학부모·학생 앱 학습기록 탭에 보여요
 export const TEST_KINDS = ['단원평가', '시험범위평가', '모의고사', '오늘 푼 문제', '기타'];
 export const scoreOf = t => { const n = +t.total || 0, w = Math.min(n, +t.wrong || 0); return { n, w, ok: n - w, pct: n ? Math.round((n - w) / n * 100) : 0 }; };
@@ -7,39 +7,73 @@ export const testScope = t => [t.subj, (t.units || []).join(', ') || (t.course &
 export const testText = (t, name) => { const s = scoreOf(t); const sc = testScope(t); return (name ? name + ' · ' : '') + t.kind + (sc ? '(' + sc + ')' : '') + ' ' + s.n + '문제 중 ' + s.w + '개 틀렸어요 · 정답률 ' + s.pct + '%'; };
 const col = p => p >= 90 ? '#1a7f4b' : p >= 70 ? '#2b54d6' : p >= 50 ? '#b26a00' : '#c62828';
 
+// 오답 다시 풀기: 이미 입력한 시험(of)에서 틀린 문제를 다시 풀어 본 결과 (여러 번 가능, round 2차·3차…)
+export const RE_KIND = '오답 다시 풀기';
+// 그 시험의 다시 풀기 기록들 (입력 순서)
+export const retriesOf = (all, id) => (all || []).filter(x => x.of === id).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+// 다음 다시 풀기 때 기본 문제 수 = 마지막 시도에서 아직 틀린 수
+export const nextReTotal = (all, p) => { const r = retriesOf(all, p.id); return +((r.length ? r[r.length - 1] : p).wrong) || 0; };
+
 // 입력값 확인 → 저장할 데이터 (틀린 값이면 Error)
 export function testData(f) {
   const total = Math.floor(+f.total), wrong = Math.floor(+f.wrong || 0);
   if (!f.sid) throw new Error('학생을 골라 주세요');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date || '')) throw new Error('날짜를 골라 주세요');
-  if (!TEST_KINDS.includes(f.kind)) throw new Error('종류를 골라 주세요');
-  if (!(total >= 1 && total <= 500)) throw new Error('전체 문제 수를 1~500으로 적어 주세요');
-  if (!(wrong >= 0 && wrong <= total)) throw new Error('틀린 문제 수는 0~' + total + ' 사이로 적어 주세요');
+  if (!(f.of ? f.kind === RE_KIND : TEST_KINDS.includes(f.kind))) throw new Error('종류를 골라 주세요');
+  if (!(total >= 1 && total <= 500)) throw new Error(f.of ? '다시 푼 문제 수를 1 이상으로 적어 주세요' : '전체 문제 수를 1~500으로 적어 주세요');
+  if (!(wrong >= 0 && wrong <= total)) throw new Error((f.of ? '아직 틀린' : '틀린') + ' 문제 수는 0~' + total + ' 사이로 적어 주세요');
   const units = (Array.isArray(f.units) ? f.units : []).map(u => String(u).slice(0, 40)).filter(Boolean).slice(0, 10);
-  return { sid: f.sid, date: f.date, kind: f.kind, subj: String(f.subj || '').slice(0, 10), course: String(f.course || '').slice(0, 30), units, title: String(f.title || '').trim().slice(0, 40), total, wrong, memo: String(f.memo || '').trim().slice(0, 200), by: f.by || '', ts: Date.now() };
+  const d = { sid: f.sid, date: f.date, kind: f.kind, subj: String(f.subj || '').slice(0, 10), course: String(f.course || '').slice(0, 30), units, title: String(f.title || '').trim().slice(0, 40), total, wrong, memo: String(f.memo || '').trim().slice(0, 200), by: f.by || '', ts: Date.now() };
+  if (f.of) Object.assign(d, { of: String(f.of), round: Math.max(1, Math.min(20, Math.floor(+f.round) || 1)), pk: String(f.pk || '').slice(0, 20) });
+  return d;
+}
+// 다시 풀기 저장 데이터: 원래 시험(p)의 과목·단원을 그대로 물려받아요
+export function reData(p, all, f) {
+  const r = retriesOf(all, p.id);
+  return testData({ sid: p.sid, date: f.date, kind: RE_KIND, subj: p.subj, course: p.course, units: p.units, title: p.title, total: f.total, wrong: f.wrong, memo: f.memo, by: f.by, of: p.id, round: r.length + 1, pk: p.kind });
 }
 
-// 목록 html · o: { esc, fmtD, del(삭제 버튼 속성 이름: 'data-a'|'data-act'), arm(삭제 확인 중인 id), name(sid→이름, 여러 학생일 때) }
+const hhmm = ts => { if (!ts) return ''; const d = new Date(ts); const h = d.getHours(), m = d.getMinutes(); return (h < 12 ? '오전 ' : '오후 ') + ((h % 12) || 12) + ':' + String(m).padStart(2, '0'); };
+const bar = (s, c) => '<div style="flex:1;height:8px;border-radius:4px;background:#eceef4;overflow:hidden"><div style="height:100%;width:' + s.pct + '%;background:' + c + '"></div></div>';
+
+// 목록 html · o: { esc, fmtD, del(버튼 속성 이름: 'data-a'|'data-act' · 있으면 원장님 화면), arm(삭제 확인 중인 id), name(sid→이름), all(다시 풀기 기본값 계산용 전체 목록), reOpen(다시 풀기 입력 중인 시험 id), today }
 export function testsHtml(list, o) {
+  const all = list || [];
+  const ids = new Set(all.map(t => t.id));
   // 날짜는 최근 날짜가 위로, 같은 날은 입력한 시간 순서대로(먼저 본 시험이 위) ①②③ 번호와 입력 시각을 붙여요
-  const l = [...(list || [])].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (a.ts || 0) - (b.ts || 0));
+  // 다시 풀기는 원래 시험 바로 아래에 ↳ 로 (원래 시험이 목록에 없으면 따로 한 줄)
+  const l = all.filter(t => !(t.of && ids.has(t.of))).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (a.ts || 0) - (b.ts || 0));
   const nOf = {}; l.forEach(t => { nOf[t.date] = (nOf[t.date] || 0) + 1; }); const seq = {}; const NUM = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮';
-  const hhmm = ts => { if (!ts) return ''; const d = new Date(ts); const h = d.getHours(), m = d.getMinutes(); return (h < 12 ? '오전 ' : '오후 ') + ((h % 12) || 12) + ':' + String(m).padStart(2, '0'); };
   if (!l.length) return '<p class="empty" style="margin:0">아직 입력한 결과가 없어요</p>';
+  const A = o.del; const delBtn = t => A ? '<button class="btn sm ghost" ' + A + '="testDel" data-id="' + t.id + '">' + (o.arm === t.id ? '한 번 더 누르면 삭제' : '삭제') + '</button>' : '';
+  const reRow = r => { const s = scoreOf(r), fixed = s.ok; const c = col(s.pct);
+    return '<div style="margin:8px 0 0 14px;padding:8px 10px;border-left:3px solid ' + c + ';background:rgba(0,0,0,.025);border-radius:0 8px 8px 0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px">' +
+      '<b>↳ ' + (r.round > 1 ? r.round + '차 ' : '') + '오답 다시 풀기</b><span class="sub" style="font-size:12px">' + o.fmtD(r.date) + (r.ts ? ' ' + hhmm(r.ts) : '') + '</span>' +
+      '<span style="margin-left:auto;white-space:nowrap">' + s.n + '문제 중 <b style="color:#1a7f4b">' + fixed + '개 고침</b>' + (s.w ? ' · <b style="color:#c62828">' + s.w + '개 아직 틀림</b>' : ' · <b style="color:#1a7f4b">모두 해결 ✓</b>') + '</span>' + delBtn(r) + '</div>' +
+      (r.memo ? '<div class="sub" style="margin-top:3px;font-size:12.5px">' + o.esc(r.memo) + '</div>' : '') + '</div>'; };
   return l.map(t => {
+    if (t.of) return '<div style="padding:6px 0;border-top:1px solid var(--line,#e6e8ef)"><span class="sub" style="font-size:12px">' + o.esc(t.pk || '') + ' ' + o.esc(testScope(t)) + (o.name ? ' · ' + o.esc(o.name(t.sid)) : '') + '</span>' + reRow(t) + '</div>';
     const s = scoreOf(t), c = col(s.pct); seq[t.date] = (seq[t.date] || 0) + 1; const no = nOf[t.date] > 1 ? '<b style="color:var(--acc,#2b54d6)">' + (NUM[seq[t.date] - 1] || seq[t.date] + '.') + '</b>' : '';
+    const rs = retriesOf(all, t.id); const last = rs.length ? rs[rs.length - 1] : t; const left = +last.wrong || 0;
+    const reForm = A && o.reOpen === t.id ? '<div style="margin:8px 0 0 14px;padding:10px;border:1.5px dashed var(--acc,#2b54d6);border-radius:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px">' +
+      '<b>' + (rs.length + 1 > 1 ? (rs.length + 1) + '차 ' : '') + '오답 다시 풀기</b><label style="display:flex;align-items:center;gap:4px">다시 푼 문제<input id="rN" type="number" inputmode="numeric" min="1" max="500" value="' + (nextReTotal(all, t) || '') + '" style="width:70px">개</label>' +
+      '<label style="display:flex;align-items:center;gap:4px;color:#c62828">그중 아직 틀림<input id="rW" type="number" inputmode="numeric" min="0" max="500" placeholder="0" style="width:70px">개</label>' +
+      '<input id="rM" maxlength="200" placeholder="메모 (선택)" style="flex:1;min-width:140px"><button class="btn sm" ' + A + '="testReSave" data-id="' + t.id + '">저장</button><button class="btn sm ghost" ' + A + '="testRe" data-id="">취소</button></div>' : '';
     return '<div style="padding:10px 0;border-top:1px solid var(--line,#e6e8ef)"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
       no + '<b style="font-size:14px">' + o.fmtD(t.date) + '</b>' + (t.ts ? '<span class="sub" style="font-size:12px">' + hhmm(t.ts) + '</span>' : '') + '<span class="chip">' + o.esc(t.kind) + '</span>' + (o.name ? '<b>' + o.esc(o.name(t.sid)) + '</b>' : '') + (t.subj ? '<span class="sub" style="font-size:13px">' + o.esc(t.subj + (t.course && t.course !== t.subj ? ' · ' + t.course : '')) + '</span>' : '') + ((t.units || []).length || t.title ? '<span>' + o.esc([(t.units || []).join(', '), t.title].filter(Boolean).join(' · ')) + '</span>' : '') +
       '<span style="margin-left:auto;font-weight:800;color:' + c + '">' + s.pct + '%</span>' +
-      (o.del ? '<button class="btn sm ghost" ' + o.del + '="testDel" data-id="' + t.id + '">' + (o.arm === t.id ? '한 번 더 누르면 삭제' : '삭제') + '</button>' : '') + '</div>' +
-      '<div style="display:flex;align-items:center;gap:10px;margin-top:6px"><div style="flex:1;height:8px;border-radius:4px;background:#eceef4;overflow:hidden"><div style="height:100%;width:' + s.pct + '%;background:' + c + '"></div></div>' +
+      (A && left > 0 && o.reOpen !== t.id ? '<button class="btn sm" ' + A + '="testRe" data-id="' + t.id + '">↳ 다시 푼 결과</button>' : '') + delBtn(t) + '</div>' +
+      '<div style="display:flex;align-items:center;gap:10px;margin-top:6px">' + bar(s, c) +
       '<span style="font-size:13px;white-space:nowrap">' + s.n + '문제 중 <b style="color:' + (s.w ? '#c62828' : '#1a7f4b') + '">' + s.w + '개 틀림</b> (맞음 ' + s.ok + ')</span></div>' +
-      (t.memo ? '<div class="sub" style="margin-top:4px;font-size:13px">' + o.esc(t.memo) + '</div>' : '') + '</div>';
+      (t.memo ? '<div class="sub" style="margin-top:4px;font-size:13px">' + o.esc(t.memo) + '</div>' : '') + rs.map(reRow).join('') + reForm + '</div>';
   }).join('');
 }
 
-// 하원 때 수업 내용과 별도로 한 번에 보내는 '오늘 평가 결과' 알림 (없으면 '')
-export function testsNotice(list, name) {
+// 하원 때 수업 내용과 별도로 한 번에 보내는 '오늘 평가 결과' 알림 (없으면 '') · all: 원래 시험 찾기용
+export function testsNotice(list, name, all) {
   const l = [...(list || [])].sort((a, b) => (a.ts || 0) - (b.ts || 0)); if (!l.length) return '';
-  return '[평가 결과] ' + name + ' 학생 오늘 평가 결과예요' + l.map(t => { const s = scoreOf(t); const sc = testScope(t); return '\n· ' + t.kind + (sc ? '(' + sc + ')' : '') + ' ' + s.n + '문제 중 ' + s.w + '개 틀림 · 정답률 ' + s.pct + '%' + (t.memo ? ' · ' + t.memo : ''); }).join('');
+  const byId = {}; (all || list || []).forEach(x => { byId[x.id] = x; });
+  return '[평가 결과] ' + name + ' 학생 오늘 평가 결과예요' + l.map(t => { const s = scoreOf(t); const sc = testScope(t);
+    if (t.of) { const p = byId[t.of]; return '\n· ↳ ' + (p && p.date !== t.date ? p.date.slice(5).replace('-', '/') + ' ' : '') + (t.pk || '') + (sc ? '(' + sc + ')' : '') + ' ' + (t.round > 1 ? t.round + '차 ' : '') + '오답 다시 풀기: ' + s.n + '문제 중 ' + s.ok + '개 고침' + (s.w ? ', ' + s.w + '개 아직 틀림' : ', 모두 해결') + (t.memo ? ' · ' + t.memo : ''); }
+    return '\n· ' + t.kind + (sc ? '(' + sc + ')' : '') + ' ' + s.n + '문제 중 ' + s.w + '개 틀림 · 정답률 ' + s.pct + '%' + (t.memo ? ' · ' + t.memo : ''); }).join('');
 }

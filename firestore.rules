@@ -132,7 +132,7 @@ service cloud.firestore {
       allow read: if isTeacher() || linked(resource.data.sid) || isKiosk(); // 출결 태블릿: 하원 때 오늘 결과를 학부모님께
       allow create, update: if isTeacher() && request.resource.data.total is int && request.resource.data.wrong is int
         && request.resource.data.total >= 1 && request.resource.data.total <= 500 && request.resource.data.wrong >= 0 && request.resource.data.wrong <= request.resource.data.total
-        && request.resource.data.keys().hasOnly(['sid', 'date', 'kind', 'subj', 'course', 'units', 'title', 'total', 'wrong', 'memo', 'by', 'ts']);
+        && request.resource.data.keys().hasOnly(['sid', 'date', 'kind', 'subj', 'course', 'units', 'title', 'total', 'wrong', 'memo', 'by', 'ts', 'of', 'round', 'pk']);
       allow delete: if isTeacher();
     }
     match /notices/{id} {
