@@ -17,7 +17,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.16.0';
+const APP_VERSION = '2.16.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -263,6 +263,8 @@ function mealCardApp(){
   if(U.mealDay!==day){U.mealDay=day;U.mealNo=new Set(done?people.filter(p=>!mealAte(fin,day,p.key)).map(p=>p.key):[])}
   return mealCardHtml({day,people,no:U.mealNo,done,fin,attr:'data-act',esc,fmtD,busy:U.mealBusy});
 }
+// 할 일 제목 옆 요약: 각 항목 제목(첫 h2/h3)을 모아 한 줄로 · 예) 아직 안 온 학생 4명 · 확인할 숙제 2
+const todoSum = l => l.map(h => { const m = /<h[23][^>]*>([\s\S]*?)<\/h[23]>/.exec(h) || /<b>([^<]*)<\/b>/.exec(h); if (!m) return ''; const t = m[1].replace(/<span class="sub">[\s\S]*?<\/span>|<small[^>]*>/g, x => x.startsWith('<small') ? ' ' : '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(); return t.replace(/^[^\p{L}\p{N}]+/u, ''); }).filter(Boolean).join(' · ');
 function tHome(){
   const day=curDay();const P=dayPlan(day);const a=P.a;
   const present=D.students.filter(s=>a[s.id]&&a[s.id].st!=='결석').length;const expIn=P.exp.filter(x=>a[x.id]&&a[x.id].st!=='결석').length;
@@ -283,7 +285,7 @@ function tHome(){
   const chips=P.order.filter(s=>!P.plan||P.rk(s)>0||a[s.id]).map(s=>'<span class="sb1"><b>'+esc(s.name)+'</b>'+(a[s.id]?attChip(a[s.id]):P.plan?P.tag(s):attChip(a[s.id]))+(loggedOn(s.id,day)?'<i class="lgok">기록✓</i>':'')+'</span>').join('');
   const rest=P.plan?P.order.filter(s=>P.rk(s)===0&&!a[s.id]).length:0;
   return header(TNAME(),fmtD(day)+(day!==off(0)&&!U.dayPick?' · 모두 하원해서 다음 날 기준':''))+'<div class="body">'+pushLine+
-  (todo.length?'<div class="todo"><h3>할 일 <span class="cnt">'+todo.length+'</span></h3>'+todo.join('')+'</div>':(D.attLoaded?'<p class="todo0">✅ 지금 처리할 일이 없어요</p>':''))+
+  (todo.length?'<div class="todo"><h3>할 일 <span class="cnt">'+todo.length+'</span><span class="tsum">'+esc(todoSum(todo))+'</span></h3>'+todo.join('')+'</div>':(D.attLoaded?'<p class="todo0">✅ 지금 처리할 일이 없어요</p>':''))+
   '<div class="stats">'+kpiApp()+'<div data-act="go" data-tab="hw" style="cursor:pointer"><b>'+toCheck.length+'<small style="font-size:13px;font-weight:600;color:var(--sub);margin-left:6px">미완료 '+hwOpen.length+'</small></b><span>확인할 숙제'+(hwLate?' · <b style="display:inline;font:inherit;color:var(--bad)">기한 지남 '+hwLate+'</b>':'')+'</span></div><div><b>'+unreadTeacher()+'</b><span>새 메시지</span></div></div>'+
   (P.ev.length?'<div class="card"'+(P.ev.some(e=>evKind(e)==='off')?' style="border-color:var(--acc)"':'')+'><h3>일정</h3>'+P.ev.map(e=>examRow(e,false)).join('')+'</div>':'')+
   '<div class="card"><h3>출결 <button class="btn sm ghost" data-act="go" data-tab="att">자세히 ›</button></h3>'+dayNav(day)+
