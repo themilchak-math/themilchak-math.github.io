@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(설정 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.4.3';
+export const KIOSK_VERSION = '1.4.4';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';

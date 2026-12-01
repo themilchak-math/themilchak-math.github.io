@@ -70,10 +70,18 @@ export function testsHtml(list, o) {
 }
 
 // 하원 때 수업 내용과 별도로 한 번에 보내는 '오늘 평가 결과' 알림 (없으면 '') · all: 원래 시험 찾기용
+// 시험은 입력 순서대로 ①②③, 오답 다시 풀기는 입력 순서와 상관없이 해당 시험 바로 밑에 ↳ 1차·2차 순서로 붙여요
 export function testsNotice(list, name, all) {
   const l = [...(list || [])].sort((a, b) => (a.ts || 0) - (b.ts || 0)); if (!l.length) return '';
-  const byId = {}; (all || list || []).forEach(x => { byId[x.id] = x; });
-  return '[평가 결과] ' + name + ' 학생 오늘 평가 결과예요' + l.map(t => { const s = scoreOf(t); const sc = testScope(t);
-    if (t.of) { const p = byId[t.of]; return '\n· ↳ ' + (p && p.date !== t.date ? p.date.slice(5).replace('-', '/') + ' ' : '') + (t.pk || '') + (sc ? '(' + sc + ')' : '') + ' ' + (t.round > 1 ? t.round + '차 ' : '') + '오답 다시 풀기: ' + s.n + '문제 중 ' + s.ok + '개 고침' + (s.w ? ', ' + s.w + '개 아직 틀림' : ', 모두 해결') + (t.memo ? ' · ' + t.memo : ''); }
-    return '\n· ' + t.kind + (sc ? '(' + sc + ')' : '') + ' ' + s.n + '문제 중 ' + s.w + '개 틀림 · 정답률 ' + s.pct + '%' + (t.memo ? ' · ' + t.memo : ''); }).join('');
+  const byId = {}; (all || []).concat(l).forEach(x => { if (x.id) byId[x.id] = x; });
+  const inL = new Set(l.map(x => x.id));
+  const tops = l.filter(t => !(t.of && inL.has(t.of))); // 다시 풀기인데 원래 시험이 오늘 목록에 없으면(다른 날 시험) 따로 한 줄
+  const NUM = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮'; let n = 0;
+  const reLine = (r, indent) => { const s = scoreOf(r); return '\n' + indent + '↳ ' + (r.round > 1 ? r.round + '차 ' : '') + '다시 풀기: ' + s.n + '문제 중 ' + s.ok + '개 고침' + (s.w ? ', ' + s.w + '개 아직 틀림' : ', 모두 해결') + (r.memo ? ' · ' + r.memo : ''); };
+  return '[평가 결과] ' + name + ' 학생 오늘 평가 결과예요' + tops.map(t => {
+    const sc = testScope(t); const s = scoreOf(t); const no = NUM[n++] || n + '.';
+    if (t.of) { const p = byId[t.of]; return '\n' + no + ' ' + (p && p.date ? p.date.slice(5).replace('-', '/') + ' ' : '') + (t.pk || '') + (sc ? '(' + sc + ')' : '') + reLine(t, '   '); }
+    const kids = l.filter(x => x.of === t.id).sort((a, b) => (a.round || 0) - (b.round || 0) || (a.ts || 0) - (b.ts || 0));
+    return '\n' + no + ' ' + t.kind + (sc ? '(' + sc + ')' : '') + ' ' + s.n + '문제 중 ' + s.w + '개 틀림 · 정답률 ' + s.pct + '%' + (t.memo ? ' · ' + t.memo : '') + kids.map(r => reLine(r, '   ')).join('');
+  }).join('');
 }
