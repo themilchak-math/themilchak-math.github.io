@@ -249,7 +249,7 @@ function dayPlan(day){
   const tag=x=>{const r=a[x.id];const C=(t,c)=>'<span class="chip '+(c||'')+'">'+t+'</span>';
     if(exSet.has(x.id))return !r?C('보충 예정','c-pri'):r.st==='결석'?C('결석','c-bad'):r.out?C('완료','c-pri'):C('수업중','c-ok');
     if(r&&r.st==='결석')return C('결석','c-bad');if(r&&r.out)return C('완료','c-pri');if(r)return C('수업중','c-ok');
-    if(absD.has(x.id))return C(D.abs.some(y=>y.sid===x.id&&y.date===day&&y.grp)?'미등원':'결석 통보','c-bad');return regSet.has(x.id)?C('예정','c-warn'):C('없음')};
+    if(absD.has(x.id))return C(D.abs.some(y=>y.sid===x.id&&y.date===day&&y.grp)?'미등원 일정':'결석 통보','c-bad');return regSet.has(x.id)?C('예정','c-warn'):C('없음')};
   return {a,reg,ex,exSet,regSet,absD,rk,order,plan,exp,tag,ev:(D.exams||[]).filter(e=>onDay(e,day))};
 }
 function dayNav(day){const lbl=day===off(0)||day===ds(new Date())?'오늘':fmtD(day);return '<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px"><button class="btn sm ghost" data-act="dayM" data-v="-1">‹</button><b style="flex:1;text-align:center">'+lbl+(lbl==='오늘'?' · '+fmtD(day):'')+'</b><button class="btn sm ghost" data-act="dayM" data-v="1">›</button>'+(U.dayPick?'<button class="btn sm" data-act="dayT">오늘로</button>':'')+'</div>'}
@@ -340,7 +340,7 @@ function tAtt(){
   (()=>{const bq=!U.sheet?(pending().find(x=>!U.pushX[x.id])||{}).id:null;const n=pending().filter(q=>q.id!==bq).length;return n?'<div class="card" style="border-color:var(--acc)"><h3>등원 승인 대기 <small>'+n+'건</small></h3>'+reqRows(bq)+'</div>':''})()+
   (()=>{const P=dayPlan(curDay());return '<div class="card"><h3><span>학생별 등·하원'+tipM('학생이 앱에서 [등원하기]를 누르면 승인 요청이 와요. 승인해야 등원이 기록되고, 하원은 그날 학습 정리를 올린 뒤에만 열려요. 시각 수정·삭제는 PC 관리자 [출결]에서 해요.')+'</span></h3>'+dayNav(curDay())+P.order.map(s=>{const g=P.rk(s);
     const r=a[s.id];const lg=loggedOn(s.id,curDay());
-    const ab=absOf(s.id,curDay());const line=!r&&ab?(ab.grp?'미등원 · ':'결석 통보 · ')+ab.reason+(ab.ok?'':' (확인 전)'):!r?'등원 전':r.st==='결석'?'결석 처리됨':'등원 '+r.at+(r.out?' · 하원 '+lateLabel(r.out):lg?' · 학습 정리 완료, 하원 대기':' · 수업 중');
+    const ab=absOf(s.id,curDay());const line=!r&&ab?(ab.grp?'미등원 일정 · ':'결석 통보 · ')+ab.reason+(ab.ok?'':' (확인 전)'):!r?'등원 전':r.st==='결석'?'결석 처리됨':'등원 '+r.at+(r.out?' · 하원 '+lateLabel(r.out):lg?' · 학습 정리 완료, 하원 대기':' · 수업 중');
     // 버튼은 꼭 필요한 하나만, 나머지(결석 처리·기록 삭제)는 ⋯ 눌러서
     let act='',more='';
     if(r&&r.st!=='결석'&&!r.out&&!lg&&isT)act='<button class="btn sm" data-act="logFor" data-id="'+s.id+'">학습 정리</button>';

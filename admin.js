@@ -156,7 +156,7 @@ const memChip = m => !m ? '<span class="sub">번호 없음</span>' : m.st === 'o
 const hwChip = h => h.st === 'checked' ? chip('확인 완료', 'ok') : h.st === 'done' ? chip('확인 중' + ((h.photos || []).length ? ' · 사진 ' + h.photos.length + '장' : ''), 'pri') : h.redo ? chip('다시 제출', 'bad') : h.due < TODAY ? chip('기한 지남', 'bad') : chip('진행 중', 'warn');
 
 const absOf = (sid, d) => D.abs.find(x => x.sid === sid && x.date === d);
-const clsChip = (r, e, ab) => r && r.st === '결석' ? chip('결석', 'bad') : r && r.out ? chip('완료', 'pri') : r ? chip('수업중', 'ok') : ab ? chip(ab.grp ? '미등원' : '결석 통보', 'bad') : e ? chip('예정', 'warn') : chip('없음');
+const clsChip = (r, e, ab) => r && r.st === '결석' ? chip('결석', 'bad') : r && r.out ? chip('완료', 'pri') : r ? chip('수업중', 'ok') : ab ? chip(ab.grp ? '미등원 일정' : '결석 통보', 'bad') : e ? chip('예정', 'warn') : chip('없음');
 
 const NAV0 = [['dash', '대시보드'], ['att', '출결'], ['log', '수업 기록'], ['hw', '숙제'], ['msg', '메시지'], ['students', '학생 관리'], ['lead', '진단·상담'], ['fin', '정산'], ['exam', '일정 등록'], ['notice', '소식'], ['staff', '부원장'], ['set', '설정']];
 const NAV_DAILY = ['dash', 'att', 'log', 'hw', 'msg']; // 매일 쓰는 메뉴 · 나머지는 '관리'
@@ -233,7 +233,7 @@ function pDash() {
     toCheck.length ? '<section class="card"><h2>확인할 숙제 ' + toCheck.length + '</h2>' + hwTable(toCheck) + '</section>' : '',
     bkAlert()].filter(Boolean);
   // ② 현황: 숫자 4칸 + 학생별 출결 한눈에 (자세한 수정은 출결 메뉴)
-  const stTag = s => { const r = a[s.id], e = expSet.has(s.id), ab = absT.has(s.id) && !r ? absOf(s.id, day) : null; if (ab) return chip(ab.grp ? '미등원' : '결석 통보', 'bad'); if (exSet.has(s.id) && !r) return chip('보충 예정', 'pri'); if (!r) return exp && !e ? '' : chip('미등원'); return attChip(r); };
+  const stTag = s => { const r = a[s.id], e = expSet.has(s.id), ab = absT.has(s.id) && !r ? absOf(s.id, day) : null; if (ab) return chip(ab.grp ? '미등원 일정' : '결석 통보', 'bad'); if (exSet.has(s.id) && !r) return chip('보충 예정', 'pri'); if (!r) return exp && !e ? '' : chip('미등원'); return attChip(r); };
   const stLog = s => D.logs.some(l => l.sid === s.id && l.date === day) ? '<span class="lgok" title="수업 기록 저장됨">기록 ✓</span>' : '';
   const board = order.filter(s => !exp || expSet.has(s.id) || a[s.id] || absT.has(s.id)).map(s => '<div class="sb1"><b>' + esc(s.name) + '</b>' + stTag(s) + stLog(s) + '</div>').join('');
   const rest = exp ? order.filter(s => !expSet.has(s.id) && !a[s.id] && !absT.has(s.id)).length : 0;
@@ -419,7 +419,7 @@ function pAtt() {
       const r = (D.att[d] || {})[s.id]; if (r) c[isIn(r) ? 0 : 1]++;
       const ab = !r && absOf(s.id, d);
       const k = !r ? (ab ? 'bad' : '') : !isIn(r) ? 'bad' : (r.out || d === TODAY ? 'ok' : 'warn');
-      const t = !r && ab ? (ab.grp ? '미등원: ' : '결석 통보: ') + ab.reason + (ab.ok ? '' : ' (확인 전)') + ' · 눌러서 등·하원 입력' : r ? (isIn(r) ? '등원 ' + (r.at || '') + (r.out ? ' / 하원 ' + lateLabel(r.out) : ' / 하원 기록 없음') : '결석') + ' · 눌러서 수정' : '눌러서 등·하원 입력';
+      const t = !r && ab ? (ab.grp ? '미등원 일정: ' : '결석 통보: ') + ab.reason + (ab.ok ? '' : ' (확인 전)') + ' · 눌러서 등·하원 입력' : r ? (isIn(r) ? '등원 ' + (r.at || '') + (r.out ? ' / 하원 ' + lateLabel(r.out) : ' / 하원 기록 없음') : '결석') + ' · 눌러서 수정' : '눌러서 등·하원 입력';
       return '<td class="c ' + k + (d === TODAY ? ' tdy' : '') + (d === day && d !== TODAY ? ' tdy' : '') + '" title="' + esc(t) + '" data-a="attEdit" data-id="' + s.id + '" data-v="' + d + '">' + (r ? (isIn(r) ? '●' : '결') : ab ? '통' : '') + '</td>';
     }).join('');
     return '<tr><th class="nm">' + esc(s.name) + '</th>' + cells + '<td class="sum">' + c[0] + '</td><td class="sum">' + c[1] + '</td></tr>';
@@ -434,7 +434,7 @@ function pAtt() {
   let prevG = null;
   const todayRows = ord.map(s => { const r = today[s.id]; const ab = !r && absOf(s.id, day); const g = rk(s); const dim = plan && g === 0 && !r;
     const sep = plan && g !== prevG && (g === 2 || (g === 0 && prevG !== null)) ? '<tr><td colspan="4" class="sub" style="padding-top:10px;font-weight:700">' + (g === 2 ? '보충' : '그 외 학생') + '</td></tr>' : ''; prevG = g;
-    return sep + '<tr' + (dim ? ' style="opacity:.5"' : '') + '><td><b>' + esc(s.name) + '</b></td>' + (plan ? '<td>' + tag(s) + '</td>' : '') + '<td>' + (ab ? chip(ab.grp ? '미등원' : '결석 통보', 'bad') + ' <span class="sub">' + esc(ab.reason) + '</span>' : attChip(r)) + '</td><td class="r"><button class="btn xs ghost" data-a="attEdit" data-id="' + s.id + '" data-v="' + day + '">' + (r ? '수정' : '입력') + '</button></td></tr>'; }).join('');
+    return sep + '<tr' + (dim ? ' style="opacity:.5"' : '') + '><td><b>' + esc(s.name) + '</b></td>' + (plan ? '<td>' + tag(s) + '</td>' : '') + '<td>' + (ab ? chip(ab.grp ? '미등원 일정' : '결석 통보', 'bad') + ' <span class="sub">' + esc(ab.reason) + '</span>' : attChip(r)) + '</td><td class="r"><button class="btn xs ghost" data-a="attEdit" data-id="' + s.id + '" data-v="' + day + '">' + (r ? '수정' : '입력') + '</button></td></tr>'; }).join('');
   return '<h1>출결' + tip('달력 칸이나 [수정]을 누르면 등원·하원 시각을 직접 입력·수정·삭제할 수 있어요. 학부모 자동 알림·와이파이 자동 등원·출결 태블릿은 [설정]에 있어요.') + '</h1>' + dayBar(day, isT) +
     (pending().length ? '<section class="card hl"><h2>등원 승인 대기 ' + pending().length + '</h2>' + reqRows() + '</section>' : '') +
     '<section class="card"><h2>' + dayLbl + ' 등·하원 <span class="sub">' + fmtD(day) + '</span></h2><table><tbody>' + (todayRows || '<tr><td class="empty">학생이 없어요</td></tr>') + '</tbody></table></section>' + nvCard() +
