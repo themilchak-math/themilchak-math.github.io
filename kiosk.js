@@ -1,9 +1,9 @@
 // 더밀착수학 출결 태블릿 (kiosk.html)
 // - 교습소 입구 태블릿에 띄워 두고, 학생이 자기 이름을 눌러 등원·하원
-// - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(학생 관리 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
+// - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(설정 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.4.0';
+export const KIOSK_VERSION = '1.4.1';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -94,7 +94,7 @@ function render(errMsg) {
   if (!paired()) {
     el.innerHTML = '<div class="pair"><div class="box"><div style="font-size:52px">📲</div><p><b>출결 태블릿 연결이 필요해요</b></p>' +
       '<div class="code">' + esc((D.kreq && D.kreq.code) || '······') + '</div>' +
-      '<p>원장님 PC 관리자 → <b>학생 관리</b> → <b>출결 태블릿</b>에서<br>이 번호가 보이면 <b>연결</b>을 눌러 주세요.</p>' +
+      '<p>원장님 PC 관리자 → <b>설정</b> → <b>출결 태블릿</b>에서<br>이 번호가 보이면 <b>연결</b>을 눌러 주세요.</p>' +
       (errMsg ? '<p style="color:#ff8b8e">' + esc(errMsg) + '</p>' : '') + '<small>승인되면 이 화면이 자동으로 바뀌어요 · v' + KIOSK_VERSION + '</small></div></div>';
     return;
   }
