@@ -13,6 +13,7 @@ import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.j
 import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
 import { TEST_KINDS, testData, testsHtml, testText } from './tests.js';
+const TSUBJS = SUBJS.filter(x => x !== ACT);
 import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
 import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
@@ -20,7 +21,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.37.0';
+const ADMIN_VERSION = '2.37.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -534,15 +535,27 @@ function pLog() {
     testCard(day) + '<section class="card"><h2>최근 기록</h2>' + recentLogs() + '</section>';
 }
 /* ---------- 평가·문제 결과 (단원평가·시험범위평가·모의고사·오늘 푼 문제) → 학부모·학생 앱 학습기록에 보여요 ---------- */
+// 입력 상태: V.tf = { sid, subj, course, units[] } · 학생·과목을 고르면 수업 기록처럼 진도 과정·단원 목록이 따라와요
+function tfState() {
+  const f = V.tf || (V.tf = { sid: '', subj: '수학', course: '', units: [] });
+  if (!f.course || !CUR[f.course] || !Object.keys(BY_SUBJ[f.subj] || {}).includes(f.course)) { const s = stu(f.sid); let c = s ? defaultsFor(s, f.subj).course : null; if (!c || !CUR[c]) c = s ? defCourse(s.grade, f.subj) : null; if (!c || !CUR[c]) c = (GROUPS[f.subj] || GROUPS.수학)[0][1][0]; f.course = c; f.units = []; }
+  return f;
+}
 function testCard(day) {
-  const att = D.att[day] || {}; const st = active(); const came = st.filter(x => att[x.id] && att[x.id].st !== '결석');
-  const opts = (came.length ? '<optgroup label="' + (day === TODAY ? '오늘' : fmtD(day)) + ' 등원">' + came.map(x => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('') + '</optgroup>' : '') + '<optgroup label="전체">' + st.filter(x => !came.includes(x)).map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</optgroup>';
+  const f = tfState(); const att = D.att[day] || {}; const st = active(); const came = st.filter(x => att[x.id] && att[x.id].st !== '결석');
+  const so = x => '<option value="' + x.id + '"' + (x.id === f.sid ? ' selected' : '') + '>' + esc(x.name) + ' (' + esc(x.grade) + ')</option>';
+  const opts = (came.length ? '<optgroup label="' + (day === TODAY ? '오늘' : fmtD(day)) + ' 등원">' + came.map(so).join('') + '</optgroup>' : '') + '<optgroup label="전체">' + st.filter(x => !came.includes(x)).map(so).join('') + '</optgroup>';
+  const us = f.sid ? unitsOf(f.sid, f.course) : (CUR[f.course] || []);
   const recent = D.tests.filter(t => t.date >= off(-30));
-  return '<section class="card"><h2>평가·문제 결과' + tip('단원평가·시험범위평가·모의고사나 그날 푼 문제를 "몇 문제 중 몇 개 틀림"으로 입력해요. 저장하면 학부모님께 알림이 가고, 학부모·학생 앱 학습기록 탭에 정답률과 함께 보여요.') + '</h2>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px"><select id="tS" style="width:auto"><option value="">학생</option>' + opts + '</select>' +
+  const lbl = 'display:flex;align-items:center;gap:4px;font-size:13px;font-weight:600';
+  return '<section class="card"><h2>평가·문제 결과' + tip('단원평가·시험범위평가·모의고사나 그날 푼 문제를 "몇 문제 중 몇 개 틀림"으로 입력해요. 과목·진도 과정·단원은 수업 기록처럼 목록에서 골라요(단원 여러 개 가능, 안 고르면 전 범위). 저장하면 학부모님께 알림이 가고, 학부모·학생 앱 학습기록 탭에 정답률과 함께 보여요.') + '</h2>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><select id="tS" style="width:auto"><option value="">학생</option>' + opts + '</select>' +
     '<input type="date" id="tD" value="' + day + '" style="width:auto"><select id="tK" style="width:auto">' + TEST_KINDS.map(k => '<option>' + k + '</option>').join('') + '</select>' +
-    '<input id="tT" maxlength="40" placeholder="단원·범위 (선택)" style="flex:1;min-width:160px">' +
-    '<label style="display:flex;align-items:center;gap:4px;font-size:13px;font-weight:600">전체<input id="tN" type="number" min="1" max="500" placeholder="20" style="width:76px">문제</label><label style="display:flex;align-items:center;gap:4px;font-size:13px;font-weight:600;color:#c62828">틀림<input id="tW" type="number" min="0" max="500" placeholder="3" style="width:76px">개</label></div>' +
+    '<select data-tfk="J" style="width:auto">' + TSUBJS.map(x => opt(x, f.subj)).join('') + '</select><select data-tfk="C" style="width:auto">' + courseOpts(f.subj, f.course) + '</select></div>' +
+    '<div class="ck" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"><span class="sub" style="font-size:13px;align-self:center;margin-right:4px">단원' + (f.units.length ? ' ' + f.units.length + '개' : ' (안 고르면 전 범위)') + '</span>' +
+    us.map(u => { const on = f.units.includes(u); return '<button class="btn xs ' + (on ? '' : 'ghost') + '" data-a="tfU" data-v="' + esc(u) + '">' + (on ? '✓ ' : '') + esc(u) + '</button>'; }).join('') + '</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><input id="tT" maxlength="40" placeholder="범위 직접 입력 (선택) 예: 2학기 중간고사 범위, 3월 모의고사" style="flex:1;min-width:220px">' +
+    '<label style="' + lbl + '">전체<input id="tN" type="number" min="1" max="500" placeholder="20" style="width:76px">문제</label><label style="' + lbl + ';color:#c62828">틀림<input id="tW" type="number" min="0" max="500" placeholder="3" style="width:76px">개</label></div>' +
     '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input id="tM" maxlength="200" placeholder="메모 (선택 · 학부모님도 봐요) 예: 서술형 감점, 계산 실수 주의" style="flex:1"><button class="btn" data-a="testSave">저장</button></div>' +
     '<p class="sub" style="margin:4px 0 0">최근 30일</p>' + testsHtml(recent, { esc, fmtD, del: 'data-a', arm: V.testArm, name: sid => (stu(sid) || { name: '?' }).name }) + '</section>';
 }
@@ -1447,9 +1460,10 @@ app.addEventListener('click', async e => {
     if (a === 'dashT') { V.dashD = null; V.calM = curDay().slice(0, 7); return render(); }
     if (a === 'logAll') { V.logAll = !V.logAll; return render(); }
     if (a === 'logDone') { V.logDone = !V.logDone; return render(); }
-    if (a === 'testSave') { const v = x => ((document.getElementById(x) || {}).value || ''); let t; try { t = testData({ sid: v('tS'), date: v('tD'), kind: v('tK'), title: v('tT'), total: v('tN'), wrong: v('tW'), memo: v('tM'), by: TNAME() }); } catch (e) { return toast(e.message); }
+    if (a === 'testSave') { const v = x => ((document.getElementById(x) || {}).value || ''); let t; try { const f = tfState(); t = testData({ sid: v('tS'), date: v('tD'), kind: v('tK'), subj: f.subj, course: f.course, units: f.units, title: v('tT'), total: v('tN'), wrong: v('tW'), memo: v('tM'), by: TNAME() }); } catch (e) { return toast(e.message); }
       await addDoc(collection(db, 'tests'), t); const nm = (stu(t.sid) || {}).name || ''; push([t.sid + '|parent'], '[평가 결과] ' + testText(t, nm) + (t.memo ? ' · ' + t.memo : ''), { tag: 'test' });
-      ['tT', 'tN', 'tW', 'tM'].forEach(x => { const el = document.getElementById(x); if (el) el.value = ''; }); return toast(nm + ' ' + t.kind + ' 저장 · 학부모님께 알렸어요'); }
+      ['tT', 'tN', 'tW', 'tM'].forEach(x => { const el = document.getElementById(x); if (el) el.value = ''; }); V.tf.units = []; render(); return toast(nm + ' ' + t.kind + ' 저장 · 학부모님께 알렸어요'); }
+    if (a === 'tfU') { const f = tfState(); f.units = f.units.includes(v) ? f.units.filter(x => x !== v) : f.units.concat(v).slice(0, 10); return render(); }
     if (a === 'testDel') { if (V.testArm !== id) { V.testArm = id; setTimeout(() => { if (V.testArm === id) { V.testArm = null; render(); } }, 4000); return render(); } V.testArm = null; await deleteDoc(doc(db, 'tests', id)); return toast('삭제했어요'); }
     if (a === 'nvAdd') { const sid = (document.getElementById('nvS') || {}).value, A = (document.getElementById('nvA') || {}).value, B = (document.getElementById('nvB') || {}).value || A, R = ((document.getElementById('nvR') || {}).value || '').trim();
       if (!sid) return toast('학생을 골라 주세요'); if (!A) return toast('시작 날짜를 골라 주세요'); if (B < A) return toast('끝 날짜가 시작보다 빨라요'); if (!R) return toast('사유를 적어 주세요');
@@ -1533,6 +1547,11 @@ app.addEventListener('click', async e => {
 });
 
 app.addEventListener('change', async e => {
+  // 평가·문제 결과: 학생·과목·과정을 바꾸면 단원 목록이 따라와요
+  if (e.target.id === 'tS' || e.target.dataset.tfk) { const f = tfState(); const v = e.target.value;
+    if (e.target.id === 'tS') { f.sid = v; const s = stu(v); if (s) { const l0 = latest(s.id); f.subj = l0 && TSUBJS.includes(subjOf(l0)) ? subjOf(l0) : '수학'; } f.course = ''; }
+    else if (e.target.dataset.tfk === 'J') { f.subj = v; f.course = ''; } else { f.course = v; f.units = []; }
+    tfState(); return render(); }
   if (e.target.id === 'bFile' && e.target.files) { (V.bf = V.bf || []).push(...e.target.files); e.target.value = ''; return render(); }
   if (e.target.id === 'newChat' && e.target.value) { V.chat = e.target.value; if ((D.hid || {})[V.chat]) setDoc(doc(db, 'config', 'hid'), { [V.chat]: 0 }, { merge: true }).catch(() => { }); markRead(V.chat); return render(); }
   if (e.target.id === 'dashD') { V.dashD = e.target.value && e.target.value !== dashDefault() ? e.target.value : null; V.calM = curDay().slice(0, 7); return render(); }
