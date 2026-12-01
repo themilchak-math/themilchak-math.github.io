@@ -744,7 +744,7 @@ const sortStu=()=>D.students.sort((a,b)=>a.name.localeCompare(b.name,'ko'));
 function resetD(){Object.assign(D,{sched:{},calls:[],students:[],att:{},threads:{},hw:[],logs:[],notices:[],req:[],members:[],exams:[],staff:[],abs:[],fin:{},extra:{}})}
 
 // 저녁 식사 알림 날짜 동기화 (원장님 폰): 앞으로 2주 월~금 예정 인원(정산 요일 − 미등원·결석 통보 + 보충)
-setInterval(()=>{if(U.role!=='teacher'||!isOwnerMe()||!U.finLoaded||!D.students.length)return;const m={};nextWeekdays(TODAY,14).forEach(d=>{const ids=new Set([...(regOf(d,true)||[]),...(((D.extra[d]||{}).sids)||[]).filter(id=>stu(id))]);D.abs.filter(x=>x.date===d).forEach(x=>ids.delete(x.sid));if(ids.size)m[d]=ids.size});syncDinner(auth,m)},30000);
+setInterval(()=>{if(U.role!=='teacher'||!isOwnerMe()||!U.finLoaded||!D.students.length)return;const m={};nextWeekdays(TODAY,14).forEach(d=>{const ids=new Set([...(regOf(d,true)||[]),...(((D.extra[d]||{}).sids)||[]).filter(id=>stu(id))]);D.abs.filter(x=>x.date===d).forEach(x=>ids.delete(x.sid));if(ids.size)m[d]=ids.size});syncDinner(db,auth,m,nextWeekdays(TODAY,14))},30000);
 let schedT=null;const schedSoon=()=>{clearTimeout(schedT);schedT=setTimeout(()=>syncSched(db,{students:D.students,fin:isOwnerMe()?D.fin:null,extra:D.extra,sched:D.sched,owner:isOwnerMe()&&!!U.finLoaded,today:TODAY}),1500)};
 function subTeacher(){
   resetD();

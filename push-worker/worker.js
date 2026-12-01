@@ -7,7 +7,6 @@
 // - POST /hw-photo?hw=<id>   : 숙제 사진 제출 (그 숙제의 학생 본인만, 장당 8MB·숙제당 10장)
 // - POST /hw-clear { hw }    : 숙제 사진 모두 삭제 (원장·부원장만 — 확인·다시 제출 때)
 // - GET  /hw-orphans          : 숙제 사진 폴더 목록 (원장·부원장 — 주인 없는 사진 정리용)
-// - POST /dinner-sync { days: {날짜: 예정 인원} } : 앞으로 2주 월~금 등원 예정 (원장·부원장 기기) → 그날 저녁 6시 반 원장님께 식사 시간 알림
 // - POST /hwr-sync { items, late } : 아직 안 낸 숙제 목록 동기화 (원장·부원장 기기) → 기한 전날 학생 알림, 기한 지나면 학부모 알림
 // - POST /hwr-del { id }      : 학생이 제출하면 그 숙제 알림 빼기 (그 숙제를 읽을 수 있는 사람)
 // - GET  /usage              : 저장소 사용량 (원장·부원장만)
@@ -146,17 +145,6 @@ async function runMsgReminders(env) {
   }
   await env.KV.put('mrems', JSON.stringify(keep)); return due.length;
 }
-/* ---------- 저녁 식사 시간 알림: 등원 예정 학생이 있는 월~금 저녁 6시 30분, 원장님 기기에만 ---------- */
-async function dinnerNudge(env) {
-  const k = new Date(Date.now() + 9 * 3600e3); const w = k.getUTCDay(), h = k.getUTCHours(), m = k.getUTCMinutes();
-  if (w < 1 || w > 5 || h !== 18 || m < 30 || m > 40) return 0;
-  const day = k.toISOString().slice(0, 10); if (await env.KV.get('dinner:' + day)) return 0;
-  const plan = (await env.KV.get('dinner', 'json')) || {}; const n = +((plan.days || {})[day] || 0); if (!n) return 0;
-  await env.KV.put('dinner:' + day, '1', { expirationTtl: 172800 });
-  const subs = (await env.KV.get('osubs', 'json')) || []; if (!subs.length) return 0;
-  await sendAll(env, subs, { title: '🍽 저녁 식사 시간이에요', body: '오늘 등원 예정 학생 ' + n + '명 · 저녁 식사를 챙겨 주세요', url: './', tag: 'dinner' });
-  return 1;
-}
 /* ---------- 저녁 식대 확인 알림: 월~금 저녁 8시, 원장님 기기에만 ---------- */
 async function mealNudge(env) {
   const k = new Date(Date.now() + 9 * 3600e3); const w = k.getUTCDay(), h = k.getUTCHours(), m = k.getUTCMinutes();
@@ -196,7 +184,7 @@ async function hwNudge(env) {
 async function isTeacherReq(req) { try { await requireTeacher(req); return true; } catch (e) { return false; } }
 
 export default {
-  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.all([runReminders(env), runMsgReminders(env), mealNudge(env), dinnerNudge(env), hwNudge(env)])); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.all([runReminders(env), runMsgReminders(env), mealNudge(env), hwNudge(env)])); },
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors(req) });
@@ -314,11 +302,6 @@ export default {
         await requireTeacher(req); const by = {}; let cur = null;
         do { const l = await env.FILES.list(Object.assign({ prefix: 'h/', limit: 1000 }, cur ? { cursor: cur } : {})); l.objects.forEach(o => { const h = o.key.split('/')[1]; const b = by[h] || (by[h] = { hw: h, n: 0, last: 0, size: 0 }); b.n++; b.size += o.size; b.last = Math.max(b.last, +new Date(o.uploaded)); }); cur = l.truncated ? l.cursor : null; } while (cur);
         return json(req, { list: Object.values(by) });
-      }
-      if (url.pathname === '/dinner-sync' && req.method === 'POST') {
-        await requireTeacher(req); const { days } = await req.json(); const out = {};
-        Object.entries(days && typeof days === 'object' ? days : {}).slice(0, 40).forEach(([d, n]) => { if (/^\d{4}-\d{2}-\d{2}$/.test(d) && +n > 0) out[d] = Math.min(99, Math.floor(+n)); });
-        await env.KV.put('dinner', JSON.stringify({ days: out, at: Date.now() })); return json(req, { ok: true, n: Object.keys(out).length });
       }
       if (url.pathname === '/hwr-sync' && req.method === 'POST') {
         const tok = (req.headers.get('Authorization') || '').replace(/^Bearer /, ''); await requireTeacher(req);

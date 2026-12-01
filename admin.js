@@ -1173,7 +1173,7 @@ const fail = (e, m) => { console.error(e); toast(m || '저장하지 못했어요
 /* ---------- 데이터 ---------- */
 let unsubs = [];
 // 저녁 식사 알림 날짜 동기화: 30초마다 확인, 바뀌었을 때만 서버로 (원장님 화면)
-setInterval(() => { if (isOwnerMe() && D.finLoaded && D.students.length) syncDinner(auth, dinnerDays()); }, 30000);
+setInterval(() => { if (isOwnerMe() && D.finLoaded && D.students.length) syncDinner(db, auth, dinnerDays(), nextWeekdays(TODAY, 14)); }, 30000);
 let schedT = null; const schedSoon = () => { clearTimeout(schedT); schedT = setTimeout(() => syncSched(db, { students: D.students, fin: isOwnerMe() ? D.fin : null, extra: D.extra, sched: D.sched, owner: isOwnerMe() && !!D.finLoaded, today: TODAY }), 1500); };
 // 출결 태블릿 번호 입력용: 학생별 휴대폰 뒤 4자리(학생 번호, 없으면 부모님 번호)를 students.p4에 맞춰 둠 (원장님 기기만)
 let p4T = null; const p4Soon = () => { if (!isOwnerMe()) return; clearTimeout(p4T); p4T = setTimeout(syncP4, 2000); };
