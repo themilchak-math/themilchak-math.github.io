@@ -12,6 +12,7 @@ import { LEAD_SRC, LEAD_ST, LEAD_REACT, stLabel, leadPhone, leadTodo, leadSummar
 import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
+import { TEST_KINDS, testData, testsHtml, testText } from './tests.js';
 import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
 import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
@@ -19,7 +20,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.36.0';
+const ADMIN_VERSION = '2.37.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -52,7 +53,7 @@ const COURSES = Object.keys(BY_SUBJ['수학']);
 const PCT = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 
 /* ---------- 상태 ---------- */
-const D = { leads: [], sched: null, calls: [], students: [], att: {}, threads: {}, hw: [], logs: [], notices: [], req: [], members: [], exams: [], staff: [], abs: [], extra: {}, apply: [], forms: {}, fin: {}, finSet: null, sinfo: {}, cfg: null };
+const D = { tests: [], leads: [], sched: null, calls: [], students: [], att: {}, threads: {}, hw: [], logs: [], notices: [], req: [], members: [], exams: [], staff: [], abs: [], extra: {}, apply: [], forms: {}, fin: {}, finSet: null, sinfo: {}, cfg: null };
 const V = { screen: 'loading', page: 'dash', msg: '', busy: false, calM: TODAY.slice(0, 7), chat: null, hwF: 'all', modal: null, bulk: null, toast: '' };
 const app = document.getElementById('app');
 const docs = s => s.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -530,8 +531,22 @@ function pLog() {
     '<div class="bar"><button class="btn" data-a="saveChecked">체크한 학생 한꺼번에 저장</button><button class="btn ghost" data-a="modal" data-v="act">🎬 다 같이 특별활동</button>' + (hidden ? '<button class="btn sm ghost" style="margin-left:auto" data-a="logAll">' + (V.logAll ? '오늘 등원한 학생만 보기' : '등원 안 한 학생도 보기 (' + hidden + '명)') + '</button>' : '') + '</div>' +
     (saved.length ? '<p class="sub" style="margin:0 0 8px">✅ 저장 완료 ' + saved.length + '명: ' + saved.map(x => esc(x.name)).join(', ') + ' <button class="btn xs ghost" data-a="logDone">' + (V.logDone ? '저장한 학생 숨기기' : '저장한 학생도 보기 (기록 추가)') + '</button></p>' : '') +
     '<section class="card scroll"><table class="log"><thead><tr><th></th><th>학생</th><th>과목</th><th>진도 과정</th><th>단원</th><th>항목 비중</th><th>오늘 개념 비중</th><th>문제풀이 비중</th><th>특별 메모</th><th></th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="11" class="empty">' + (saved.length ? '등원한 학생 기록을 모두 저장했어요 👍' : '아직 오늘 등원한 학생이 없어요') + '</td></tr>') + '</tbody></table></section>' +
-    '<section class="card"><h2>최근 기록</h2>' + recentLogs() + '</section>';
+    testCard(day) + '<section class="card"><h2>최근 기록</h2>' + recentLogs() + '</section>';
 }
+/* ---------- 평가·문제 결과 (단원평가·시험범위평가·모의고사·오늘 푼 문제) → 학부모·학생 앱 학습기록에 보여요 ---------- */
+function testCard(day) {
+  const att = D.att[day] || {}; const st = active(); const came = st.filter(x => att[x.id] && att[x.id].st !== '결석');
+  const opts = (came.length ? '<optgroup label="' + (day === TODAY ? '오늘' : fmtD(day)) + ' 등원">' + came.map(x => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('') + '</optgroup>' : '') + '<optgroup label="전체">' + st.filter(x => !came.includes(x)).map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</optgroup>';
+  const recent = D.tests.filter(t => t.date >= off(-30));
+  return '<section class="card"><h2>평가·문제 결과' + tip('단원평가·시험범위평가·모의고사나 그날 푼 문제를 "몇 문제 중 몇 개 틀림"으로 입력해요. 저장하면 학부모님께 알림이 가고, 학부모·학생 앱 학습기록 탭에 정답률과 함께 보여요.') + '</h2>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px"><select id="tS" style="width:auto"><option value="">학생</option>' + opts + '</select>' +
+    '<input type="date" id="tD" value="' + day + '" style="width:auto"><select id="tK" style="width:auto">' + TEST_KINDS.map(k => '<option>' + k + '</option>').join('') + '</select>' +
+    '<input id="tT" maxlength="40" placeholder="단원·범위 (선택)" style="flex:1;min-width:160px">' +
+    '<label style="display:flex;align-items:center;gap:4px;font-size:13px;font-weight:600">전체<input id="tN" type="number" min="1" max="500" placeholder="20" style="width:76px">문제</label><label style="display:flex;align-items:center;gap:4px;font-size:13px;font-weight:600;color:#c62828">틀림<input id="tW" type="number" min="0" max="500" placeholder="3" style="width:76px">개</label></div>' +
+    '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input id="tM" maxlength="200" placeholder="메모 (선택 · 학부모님도 봐요) 예: 서술형 감점, 계산 실수 주의" style="flex:1"><button class="btn" data-a="testSave">저장</button></div>' +
+    '<p class="sub" style="margin:4px 0 0">최근 30일</p>' + testsHtml(recent, { esc, fmtD, del: 'data-a', arm: V.testArm, name: sid => (stu(sid) || { name: '?' }).name }) + '</section>';
+}
+
 function recentLogs() {
   const l = sortLogs(D.logs).reverse().slice(0, 30);
   if (!l.length) return '<p class="empty">기록이 없어요</p>';
@@ -1194,6 +1209,7 @@ function subscribe() {
   L(query(collection(db, 'msgs'), where('ts', '>=', now() - 150 * 864e5)), s => { D.threads = {}; docs(s).forEach(m => (D.threads[m.th] || (D.threads[m.th] = [])).push(m)); Object.values(D.threads).forEach(t => t.sort((a, b) => (a.ts || 0) - (b.ts || 0))); if (V.chat && V.page === 'msg') markRead(V.chat); sr(); });
   L(collection(db, 'hw'), s => { D.hw = docs(s); D.hwLoaded = true; sr(); hwSoon(); });
   L(collection(db, 'logs'), s => { D.logs = docs(s); sr(); });
+  L(query(collection(db, 'tests'), where('date', '>=', off(-400))), s => { D.tests = docs(s); sr(); });
   L(collection(db, 'notices'), s => { D.notices = docs(s); sr(); });
   L(query(collection(db, 'reqs'), where('st', '==', 'pending')), s => { D.req = docs(s); sr(); });
   L(collection(db, 'push'), s => { D.push = Object.fromEntries(s.docs.map(d => [d.id, (d.data().subs || []).map(x => x.endpoint)])); sr(); });
@@ -1431,6 +1447,10 @@ app.addEventListener('click', async e => {
     if (a === 'dashT') { V.dashD = null; V.calM = curDay().slice(0, 7); return render(); }
     if (a === 'logAll') { V.logAll = !V.logAll; return render(); }
     if (a === 'logDone') { V.logDone = !V.logDone; return render(); }
+    if (a === 'testSave') { const v = x => ((document.getElementById(x) || {}).value || ''); let t; try { t = testData({ sid: v('tS'), date: v('tD'), kind: v('tK'), title: v('tT'), total: v('tN'), wrong: v('tW'), memo: v('tM'), by: TNAME() }); } catch (e) { return toast(e.message); }
+      await addDoc(collection(db, 'tests'), t); const nm = (stu(t.sid) || {}).name || ''; push([t.sid + '|parent'], '[평가 결과] ' + testText(t, nm) + (t.memo ? ' · ' + t.memo : ''), { tag: 'test' });
+      ['tT', 'tN', 'tW', 'tM'].forEach(x => { const el = document.getElementById(x); if (el) el.value = ''; }); return toast(nm + ' ' + t.kind + ' 저장 · 학부모님께 알렸어요'); }
+    if (a === 'testDel') { if (V.testArm !== id) { V.testArm = id; setTimeout(() => { if (V.testArm === id) { V.testArm = null; render(); } }, 4000); return render(); } V.testArm = null; await deleteDoc(doc(db, 'tests', id)); return toast('삭제했어요'); }
     if (a === 'nvAdd') { const sid = (document.getElementById('nvS') || {}).value, A = (document.getElementById('nvA') || {}).value, B = (document.getElementById('nvB') || {}).value || A, R = ((document.getElementById('nvR') || {}).value || '').trim();
       if (!sid) return toast('학생을 골라 주세요'); if (!A) return toast('시작 날짜를 골라 주세요'); if (B < A) return toast('끝 날짜가 시작보다 빨라요'); if (!R) return toast('사유를 적어 주세요');
       const r = await addNv({ writeBatch, doc }, db, { sid, from: A, to: B, reason: R, who: TNAME(), uid: auth.currentUser.uid, abs: D.abs });

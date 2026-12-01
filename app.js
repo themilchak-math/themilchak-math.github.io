@@ -13,13 +13,14 @@ import { billYm, billCardHtml, computeBills, writeBills } from './bills.js';
 import { openScanner } from './scan.js';
 import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
+import { TEST_KINDS, testData, testsHtml, testText, testFormHtml } from './tests.js';
 import { HW_MAX, uploadHwPhoto, clearHwPhotos, hwPhotosHtml, syncHwReminders, removeHwReminder, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 import { createTyping, TYPING_CSS, typingHtml } from './typing.js';
 import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from './meal.js';
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.18.0';
+const APP_VERSION = '2.19.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -383,7 +384,8 @@ function tLog(){
   return header('학습기록','')+'<div class="body">'+
   '<div class="pills">'+D.students.map(x=>'<button data-act="logS" data-v="'+x.id+'" class="'+(U.logS===x.id?'on':'')+'">'+esc(x.name)+'</button>').join('')+'</div>'+
   progressCard(s)+
-  '<button class="btn" style="width:100%;margin-bottom:12px" data-act="sheet" data-s="log">+ 오늘 수업 기록하기</button>'+
+  '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px"><button class="btn" data-act="sheet" data-s="log">+ 오늘 수업 기록</button><button class="btn ghost" data-act="sheet" data-s="test">+ 평가·문제 결과</button></div>'+
+  '<div class="card"><h3>평가·문제 결과</h3>'+testsHtml(D.tests.filter(t=>t.sid===s.id).slice(0,1e3),{esc,fmtD,del:'data-act',arm:U.testArm})+'</div>'+
   '<div class="card"><h3>수업 기록</h3>'+logList(s.id,false)+'</div></div>';
 }
 
@@ -437,7 +439,7 @@ function sHome(){
   '<div class="card"><h3>소식 <button class="btn sm ghost" style="float:right" data-act="go" data-tab="comm" data-comm="notice">전체</button></h3>'+noticeList(2)+'</div></div>';
 }
 function sHw(){const s=stu(U.me);const l=D.hw.filter(h=>h.sid===s.id).sort((a,b)=>(a.st!=='todo')-(b.st!=='todo')||(a.due>b.due?1:-1));return header('내 숙제','완료하면 원장님께 바로 알려져요')+'<div class="body"><div class="card">'+hwList(l,'student')+'</div></div>'}
-function myLog(){const s=stu(U.me);return header(U.role==='student'?'내 진도':s.name+' 학습기록',nowLabel(s))+'<div class="body">'+progressCard(s)+'<div class="card"><h3>수업 기록</h3>'+logList(s.id,true)+'</div></div>'}
+function myLog(){const s=stu(U.me);const ts=D.tests.filter(t=>t.sid===s.id);return header(U.role==='student'?'내 진도':s.name+' 학습기록',nowLabel(s))+'<div class="body">'+progressCard(s)+(ts.length?'<div class="card"><h3>평가·문제 결과</h3>'+testsHtml(ts,{esc,fmtD})+'</div>':'')+'<div class="card"><h3>수업 기록</h3>'+logList(s.id,true)+'</div></div>'}
 function pHome(){
   const s=stu(U.me);const fd=famDay(s.id);const a=(D.att[fd]||{})[s.id];
   const hs=D.hw.filter(h=>h.sid===s.id);const doneRate=hs.length?Math.round(hs.filter(h=>h.st!=='todo').length/hs.length*100):0;
@@ -523,6 +525,7 @@ function sheetHtml(){
   if(t==='staff')h='<h3>부원장 등록</h3><label class="f"><span>이름</span><input id="sfN" autocomplete="off" placeholder="예: 홍길동"></label><label class="f"><span>휴대폰 (로그인 아이디)</span><input id="sfP" inputmode="numeric" placeholder="010-0000-0000"></label><p class="sub" style="margin:0 0 10px">부원장님이 이 번호로 가입하면 원장님께 승인 요청이 와요. 승인하면 학생 관리·출결·숙제·기록·메시지를 원장님과 똑같이 쓸 수 있어요. (부원장 등록·앱 설정은 원장님만)</p>';
   if(t==='school'){const s=stu(U.schSid)||{};h='<h3>'+esc(s.name||'')+' 학교</h3><label class="f"><span>학교</span><input id="scIn" list="scInL" value="'+esc(s.school||'')+'" placeholder="예: 동탄중" autocomplete="off"><datalist id="scInL">'+schools().map(x=>'<option value="'+esc(x)+'">').join('')+'</datalist></label>'}
   if(t==='call'){const s=stu(U.me)||{};const ho=(id,v)=>'<select id="'+id+'">'+CALL_HOURS.map(x=>'<option value="'+x+'"'+(x===v?' selected':'')+'>'+x+'시</option>').join('')+'</select>';h='<h3>'+esc(s.name||'')+' 전화 상담 요청</h3><label class="f"><span>날짜</span><input type="date" id="clD" min="'+TODAY+'" value="'+TODAY+'"></label><div class="f"><span>통화 가능한 시간대 <small class="sub" style="font-weight:400">정각 기준</small></span><div style="display:grid;grid-template-columns:1fr auto 1fr auto;gap:8px;align-items:center">'+ho('clA',14)+'<span>부터</span>'+ho('clB',17)+'<span>까지</span></div><small class="sub">예: 14시부터 17시 → 14:00~17:00 사이에 통화 가능</small></div><label class="f"><span>상담하고 싶은 내용 (선택)</span><textarea id="clM" maxlength="200" placeholder="예: 기말고사 대비, 진도 상담"></textarea></label><p class="sub" style="margin:0 0 10px">보내면 원장님께 바로 알림이 가요. 원장님이 시간을 정하면 알림으로 알려 드려요.</p>'}
+  if(t==='test'){const s0=stu(U.logS);h='<h3>평가·문제 결과 입력</h3>'+testFormHtml({esc,date:curDay(),students:D.students.filter(x=>!x.left),sid:s0&&s0.id})+'<p class="sub" style="margin:0 0 10px">저장하면 학부모님께 알림이 가고, 학부모·학생 앱 학습기록에 정답률과 함께 보여요.</p>'}
   if(t==='nv'){h='<h3>미등원 일정 등록</h3><label class="f"><span>학생</span><select id="nvS"><option value="">학생 선택</option>'+D.students.filter(x=>!x.left).map(x=>'<option value="'+x.id+'">'+esc(x.name)+' ('+esc(x.grade||'')+')</option>').join('')+'</select></label><label class="f"><span>시작</span><input type="date" id="nvA" value="'+TODAY+'"></label><label class="f"><span>끝 (하루면 같은 날)</span><input type="date" id="nvB" value="'+TODAY+'"></label><label class="f"><span>사유</span><input id="nvR" maxlength="60" placeholder="예: 가족 여행, 입원, 시험 공부"></label><p class="sub" style="margin:0 0 10px">그 기간엔 등원 예정 인원과 저녁 식사 명단에서 빠져요. 이미 결석 통보가 있는 날은 그대로 둬요.</p>'}
   if(t==='abs'){const s=stu(U.me)||{};h='<h3>'+esc(s.name||'')+' 결석 알리기</h3><label class="f"><span>결석하는 날</span><input type="date" id="abD" min="'+TODAY+'" value="'+TODAY+'"></label><label class="f"><span>사유</span><textarea id="abR" placeholder="예: 가족 행사, 병원 진료, 학교 행사"></textarea></label><p class="sub" style="margin:0 0 10px">저장하면 원장님·부원장님께 바로 알림이 가요. 날짜가 지나기 전에는 취소할 수 있어요.</p>'}
   if(t==='notice'){const own=isOwnerMe();const cats=own?CATS:CATS.filter(c=>c[0]!=='notice');const gs=['초4','초5','초6','중1','중2','중3','고1','고2','고3'].filter(g=>D.students.some(x=>x.grade===g));const q=U.bf||[];
@@ -557,7 +560,7 @@ const TY=createTyping({db,doc,setDoc,onSnapshot,myF:()=>U.role==='teacher'?'t':'
 document.addEventListener('input',e=>{if(e.target&&e.target.id==='msgIn'){if(e.target.value.trim())TY.ping();else TY.stop()}});
 document.addEventListener('focusout',e=>{if(e.target&&e.target.id==='msgIn')setTimeout(()=>{const x=document.activeElement;if(!x||x.id!=='msgIn')TY.stop()},300)});
 /* ================= 상태 ================= */
-const D={apply:[],sinfo:{},students:[],att:{},threads:{},hw:[],logs:[],notices:[],req:[],members:[],exams:[],staff:[],abs:[],fin:{},extra:{},autoNotify:true,cfg:null};
+const D={tests:[],apply:[],sinfo:{},students:[],att:{},threads:{},hw:[],logs:[],notices:[],req:[],members:[],exams:[],staff:[],abs:[],fin:{},extra:{},autoNotify:true,cfg:null};
 const ME={uid:null,phone:'',sids:[],rels:{},ths:[]};
 const U={screen:'loading',authMsg:'',authTab:'login',busy:false,wait:[],update:null,
   calM:TODAY.slice(0,7),calS:'all',calD:TODAY,page:null,pc:{},lf:null,pushX:{},
@@ -741,7 +744,7 @@ const L=(q,fn)=>dataUnsubs.push(onSnapshot(q,fn,e=>console.warn('구독 오류',
 const B=(q,fn)=>baseUnsubs.push(onSnapshot(q,fn,e=>console.warn('구독 오류',e.code)));
 const sortMsgs=l=>l.sort((a,b)=>(a.ts||0)-(b.ts||0));
 const sortStu=()=>D.students.sort((a,b)=>a.name.localeCompare(b.name,'ko'));
-function resetD(){Object.assign(D,{sched:{},calls:[],students:[],att:{},threads:{},hw:[],logs:[],notices:[],req:[],members:[],exams:[],staff:[],abs:[],fin:{},extra:{}})}
+function resetD(){Object.assign(D,{tests:[],sched:{},calls:[],students:[],att:{},threads:{},hw:[],logs:[],notices:[],req:[],members:[],exams:[],staff:[],abs:[],fin:{},extra:{}})}
 
 // 저녁 식사 알림 날짜 동기화 (원장님 폰): 앞으로 2주 월~금 예정 인원(정산 요일 − 미등원·결석 통보 + 보충)
 setInterval(()=>{if(U.role!=='teacher'||!isOwnerMe()||!U.finLoaded||!D.students.length)return;const m={};nextWeekdays(TODAY,14).forEach(d=>{const ids=new Set([...(regOf(d,true)||[]),...(((D.extra[d]||{}).sids)||[]).filter(id=>stu(id))]);D.abs.filter(x=>x.date===d).forEach(x=>ids.delete(x.sid));if(ids.size)m[d]=ids.size});syncDinner(db,auth,m,nextWeekdays(TODAY,14))},30000);
@@ -753,6 +756,7 @@ function subTeacher(){
   L(query(collection(db,'msgs'),where('ts','>=',now()-150*864e5)),s=>{D.threads={};docs(s).forEach(m=>(D.threads[m.th]||(D.threads[m.th]=[])).push(m));Object.values(D.threads).forEach(sortMsgs);if(U.chat)markRead(U.chat);sr()});
   L(collection(db,'hw'),s=>{D.hw=docs(s);D.hwLoaded=true;sr();hwSoon()});
   L(collection(db,'logs'),s=>{D.logs=docs(s);sr()});
+  L(query(collection(db,'tests'),where('date','>=',off(-400))),s=>{D.tests=docs(s);sr()});
   L(collection(db,'notices'),s=>{D.notices=docs(s);sr()});
   L(query(collection(db,'reqs'),where('st','==','pending')),s=>{D.req=docs(s).filter(q=>q.date===TODAY);sr()});
   L(collection(db,'members'),s=>{D.members=docs(s);sr()});
@@ -780,6 +784,7 @@ function subFamily(){
     L(query(collection(db,'att'),where('sid','==',sid)),s=>{attBy[sid]=docs(s);rebuildAtt();U.attReady=true;sr();setTimeout(autoCheckin,300)});
     L(query(collection(db,'hw'),where('sid','==',sid)),s=>{D.hw=D.hw.filter(h=>h.sid!==sid).concat(docs(s));sr()});
     L(query(collection(db,'logs'),where('sid','==',sid),where('sh','==',true)),s=>{D.logs=D.logs.filter(h=>h.sid!==sid).concat(docs(s));sr()});
+    L(query(collection(db,'tests'),where('sid','==',sid)),s=>{D.tests=D.tests.filter(h=>h.sid!==sid).concat(docs(s));sr()});
     L(query(collection(db,'abs'),where('sid','==',sid)),s=>{D.abs=D.abs.filter(x=>x.sid!==sid).concat(docs(s));sr()});
     L(doc(db,'sched',sid),d=>{D.sched=D.sched||{};D.sched[sid]=d.exists()?d.data():null;sr();setTimeout(autoCheckin,300)});
     // 납부 안내 (부모님만)
@@ -1120,6 +1125,7 @@ app.addEventListener('click',async e=>{
     return toast('하원 완료! 수고했어요');
   }
   if(a==='absent'){const s=stu(id);await setDoc(doc(db,'att',curDay()+'_'+id),{sid:id,date:curDay(),st:'결석',at:'',by:'teacher'});if(curDay()===TODAY)await notifyParent(id,'[출결 알림] '+s.name+' 학생이 오늘 결석으로 처리되었습니다.');return toast('결석 처리했어요')}
+  if(a==='testDel'){if(U.testArm!==id){U.testArm=id;setTimeout(()=>{if(U.testArm===id){U.testArm=null;render()}},4000);return render()}U.testArm=null;await deleteDoc(doc(db,'tests',id));return toast('삭제했어요')}
   if(a==='nvDel'){if(U.nvArm!==id){U.nvArm=id;setTimeout(()=>{if(U.nvArm===id){U.nvArm=null;render()}},4000);return render()}U.nvArm=null;const g0=nvGroups(D.abs,TODAY).find(x=>x.key===id);if(!g0)return;const n=await delNv({writeBatch,doc},db,g0,TODAY);return toast((stu(g0.sid)||{}).name+' 미등원 일정 '+n+'일 삭제')}
   if(a==='attMore'){U.attMore=U.attMore===id?null:id;return render()}
   if(a==='attDel'){const s0=stu(id);if(U.attDelArm!==id){U.attDelArm=id;setTimeout(()=>{if(U.attDelArm===id){U.attDelArm=null;render()}},4000);return render()}U.attDelArm=null;await deleteDoc(doc(db,'att',curDay()+'_'+id));return toast((s0?s0.name+' ':'')+fmtD(curDay())+' 등·하원 기록을 삭제했어요')}
@@ -1260,6 +1266,11 @@ app.addEventListener('submit',async e=>{
     const tx='[상담 요청] '+fmtD(d)+' '+fr+'시~'+to+'시 통화 가능'+(memo?' · '+memo:'');
     push(['teacher'],tx,{title:who,tag:'call'});msg(s.id+'|'+(PREL.includes(rel)?rel:'parent'),s.id,'o',tx).catch(()=>{});
     U.sheet=null;return toast('원장님께 상담을 요청했어요');
+  }
+  if(U.sheet==='test'){
+    let t;try{t=testData({sid:g('tS'),date:g('tD'),kind:g('tK'),title:g('tT'),total:g('tN'),wrong:g('tW'),memo:g('tM'),by:TNAME()})}catch(e){return toast(e.message)}
+    await addDoc(collection(db,'tests'),t);const nm=(stu(t.sid)||{}).name||'';push([t.sid+'|parent'],'[평가 결과] '+testText(t,nm)+(t.memo?' · '+t.memo:''),{tag:'test'});
+    U.sheet=null;U.logS=t.sid;return toast(nm+' '+t.kind+' 저장 · 학부모님께 알렸어요');
   }
   if(U.sheet==='nv'){
     const sid=g('nvS'),A=g('nvA'),B=g('nvB')||A,R=g('nvR').trim();

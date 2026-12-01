@@ -127,6 +127,14 @@ service cloud.firestore {
         || (isKiosk() && resource.data.sh == true); // 출결 태블릿: 하원 알림에 붙일 오늘 수업 내용(학부모 공유된 것만)
       allow write: if isTeacher();
     }
+    match /tests/{id} {
+      // 평가·문제 결과(단원평가·모의고사 등 몇 문제 중 몇 개 틀림): 원장님·부원장 입력, 연결된 학부모·학생은 읽기만
+      allow read: if isTeacher() || linked(resource.data.sid);
+      allow create, update: if isTeacher() && request.resource.data.total is int && request.resource.data.wrong is int
+        && request.resource.data.total >= 1 && request.resource.data.total <= 500 && request.resource.data.wrong >= 0 && request.resource.data.wrong <= request.resource.data.total
+        && request.resource.data.keys().hasOnly(['sid', 'date', 'kind', 'title', 'total', 'wrong', 'memo', 'by', 'ts']);
+      allow delete: if isTeacher();
+    }
     match /notices/{id} {
       // 소식 게시판: 공지(cat 없음/'notice')는 원장님만, 자료실·앨범·가정통신문은 원장님·부원장 작성
       // 학생·학부모는 읽기 + '확인했어요'(reads에 자기 uid 추가)만
