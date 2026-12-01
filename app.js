@@ -23,7 +23,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.19.2';
+const APP_VERSION = '2.19.3';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -442,7 +442,7 @@ function sHome(){
   '<div class="card"><h3>소식 <button class="btn sm ghost" style="float:right" data-act="go" data-tab="comm" data-comm="notice">전체</button></h3>'+noticeList(2)+'</div></div>';
 }
 function sHw(){const s=stu(U.me);const l=D.hw.filter(h=>h.sid===s.id).sort((a,b)=>(a.st!=='todo')-(b.st!=='todo')||(a.due>b.due?1:-1));return header('내 숙제','완료하면 원장님께 바로 알려져요')+'<div class="body"><div class="card">'+hwList(l,'student')+'</div></div>'}
-function myLog(){const s=stu(U.me);const ts=D.tests.filter(t=>t.sid===s.id);return header(U.role==='student'?'내 진도':s.name+' 학습기록',nowLabel(s))+'<div class="body">'+progressCard(s)+(ts.length?'<div class="card"><h3>평가·문제 결과</h3>'+testsHtml(ts,{esc,fmtD})+'</div>':'')+'<div class="card"><h3>수업 기록</h3>'+logList(s.id,true)+'</div></div>'}
+function myLog(){const s=stu(U.me);const outT=((D.att[TODAY]||{})[s.id]||{}).out;const ts=D.tests.filter(t=>t.sid===s.id&&(t.date!==TODAY||outT)); /* 오늘 결과는 하원한 뒤에 보여요 */return header(U.role==='student'?'내 진도':s.name+' 학습기록',nowLabel(s))+'<div class="body">'+progressCard(s)+(ts.length?'<div class="card"><h3>평가·문제 결과</h3>'+testsHtml(ts,{esc,fmtD})+'</div>':'')+'<div class="card"><h3>수업 기록</h3>'+logList(s.id,true)+'</div></div>'}
 function pHome(){
   const s=stu(U.me);const fd=famDay(s.id);const a=(D.att[fd]||{})[s.id];
   const hs=D.hw.filter(h=>h.sid===s.id);const doneRate=hs.length?Math.round(hs.filter(h=>h.st!=='todo').length/hs.length*100):0;

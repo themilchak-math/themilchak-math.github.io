@@ -21,12 +21,15 @@ export function testData(f) {
 
 // 목록 html · o: { esc, fmtD, del(삭제 버튼 속성 이름: 'data-a'|'data-act'), arm(삭제 확인 중인 id), name(sid→이름, 여러 학생일 때) }
 export function testsHtml(list, o) {
-  const l = [...(list || [])].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.ts || 0) - (a.ts || 0));
+  // 날짜는 최근 날짜가 위로, 같은 날은 입력한 시간 순서대로(먼저 본 시험이 위) ①②③ 번호와 입력 시각을 붙여요
+  const l = [...(list || [])].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (a.ts || 0) - (b.ts || 0));
+  const nOf = {}; l.forEach(t => { nOf[t.date] = (nOf[t.date] || 0) + 1; }); const seq = {}; const NUM = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮';
+  const hhmm = ts => { if (!ts) return ''; const d = new Date(ts); const h = d.getHours(), m = d.getMinutes(); return (h < 12 ? '오전 ' : '오후 ') + ((h % 12) || 12) + ':' + String(m).padStart(2, '0'); };
   if (!l.length) return '<p class="empty" style="margin:0">아직 입력한 결과가 없어요</p>';
   return l.map(t => {
-    const s = scoreOf(t), c = col(s.pct);
+    const s = scoreOf(t), c = col(s.pct); seq[t.date] = (seq[t.date] || 0) + 1; const no = nOf[t.date] > 1 ? '<b style="color:var(--acc,#2b54d6)">' + (NUM[seq[t.date] - 1] || seq[t.date] + '.') + '</b>' : '';
     return '<div style="padding:10px 0;border-top:1px solid var(--line,#e6e8ef)"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
-      '<b style="font-size:14px">' + o.fmtD(t.date) + '</b><span class="chip">' + o.esc(t.kind) + '</span>' + (o.name ? '<b>' + o.esc(o.name(t.sid)) + '</b>' : '') + (t.subj ? '<span class="sub" style="font-size:13px">' + o.esc(t.subj + (t.course && t.course !== t.subj ? ' · ' + t.course : '')) + '</span>' : '') + ((t.units || []).length || t.title ? '<span>' + o.esc([(t.units || []).join(', '), t.title].filter(Boolean).join(' · ')) + '</span>' : '') +
+      no + '<b style="font-size:14px">' + o.fmtD(t.date) + '</b>' + (t.ts ? '<span class="sub" style="font-size:12px">' + hhmm(t.ts) + '</span>' : '') + '<span class="chip">' + o.esc(t.kind) + '</span>' + (o.name ? '<b>' + o.esc(o.name(t.sid)) + '</b>' : '') + (t.subj ? '<span class="sub" style="font-size:13px">' + o.esc(t.subj + (t.course && t.course !== t.subj ? ' · ' + t.course : '')) + '</span>' : '') + ((t.units || []).length || t.title ? '<span>' + o.esc([(t.units || []).join(', '), t.title].filter(Boolean).join(' · ')) + '</span>' : '') +
       '<span style="margin-left:auto;font-weight:800;color:' + c + '">' + s.pct + '%</span>' +
       (o.del ? '<button class="btn sm ghost" ' + o.del + '="testDel" data-id="' + t.id + '">' + (o.arm === t.id ? '한 번 더 누르면 삭제' : '삭제') + '</button>' : '') + '</div>' +
       '<div style="display:flex;align-items:center;gap:10px;margin-top:6px"><div style="flex:1;height:8px;border-radius:4px;background:#eceef4;overflow:hidden"><div style="height:100%;width:' + s.pct + '%;background:' + c + '"></div></div>' +
