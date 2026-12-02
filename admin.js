@@ -21,7 +21,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.38.1';
+const ADMIN_VERSION = '2.38.2';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -554,7 +554,8 @@ function testCard(day) {
   const so = x => '<option value="' + x.id + '"' + (x.id === f.sid ? ' selected' : '') + '>' + esc(x.name) + ' (' + esc(x.grade) + ')</option>';
   const opts = (came.length ? '<optgroup label="' + (day === TODAY ? '오늘' : fmtD(day)) + ' 등원">' + came.map(so).join('') + '</optgroup>' : '') + '<optgroup label="전체">' + st.filter(x => !came.includes(x)).map(so).join('') + '</optgroup>';
   const us = f.sid ? unitsOf(f.sid, f.course) : (CUR[f.course] || []);
-  const recent = D.tests.filter(t => t.date >= off(-30));
+  // 기본은 보고 있는 날짜(오늘)의 결과만 · 지난 시험에 다시 풀기를 입력할 때만 [지난 30일 보기]로 펼쳐요
+  const recent = V.testPast ? D.tests.filter(t => t.date >= off(-30)) : D.tests.filter(t => t.date === day);
   const lbl = 'display:flex;align-items:center;gap:4px;font-size:13px;font-weight:600';
   return '<section class="card"><h2>평가·문제 결과' + tip('단원평가·시험범위평가·모의고사나 그날 푼 문제를 "몇 문제 중 몇 개 틀림"으로 입력해요. 과목·진도 과정·단원은 수업 기록처럼 목록에서 골라요(단원 여러 개 가능, 안 고르면 전 범위). 저장하면 학부모님께 알림이 가고, 학부모·학생 앱 학습기록 탭에 정답률과 함께 보여요.') + '</h2>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><select id="tS" style="width:auto"><option value="">학생</option>' + opts + '</select>' +
@@ -565,7 +566,7 @@ function testCard(day) {
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><input id="tT" maxlength="40" placeholder="범위 직접 입력 (선택) 예: 2학기 중간고사 범위, 3월 모의고사" style="flex:1;min-width:220px">' +
     '<label style="' + lbl + '">전체<input id="tN" type="number" min="1" max="500" placeholder="20" style="width:76px">문제</label><label style="' + lbl + ';color:#c62828">틀림<input id="tW" type="number" min="0" max="500" placeholder="3" style="width:76px">개</label></div>' +
     '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input id="tM" maxlength="200" placeholder="메모 (선택 · 학부모님도 봐요) 예: 서술형 감점, 계산 실수 주의" style="flex:1"><button class="btn" data-a="testSave">저장</button></div>' +
-    '<p class="sub" style="margin:4px 0 0">최근 30일</p>' + testsHtml(recent, { esc, fmtD, del: 'data-a', arm: V.testArm, reOpen: V.reOpen, name: sid => (stu(sid) || { name: '?' }).name }) + '</section>';
+    '<div style="display:flex;align-items:center;gap:8px;margin:4px 0 0"><p class="sub" style="margin:0">' + (V.testPast ? '최근 30일' : (day === off(0) ? '오늘' : fmtD(day)) + ' 입력한 결과') + '</p><button class="btn xs ghost" data-a="testPast">' + (V.testPast ? '오늘 것만 보기' : '지난 30일 보기') + '</button></div>' + (recent.length || V.testPast ? '' : '<p class="empty" style="margin:6px 0 0">' + (day === off(0) ? '오늘' : '이 날') + ' 입력한 결과가 없어요</p>') + (recent.length || V.testPast ? testsHtml(recent, { esc, fmtD, del: 'data-a', arm: V.testArm, reOpen: V.reOpen, name: sid => (stu(sid) || { name: '?' }).name }) : '') + '</section>';
 }
 
 function recentLogs() {
@@ -1473,6 +1474,7 @@ app.addEventListener('click', async e => {
       ['tT', 'tN', 'tW', 'tM'].forEach(x => { const el = document.getElementById(x); if (el) el.value = ''; }); V.tf.units = []; render(); return toast(nm + ' ' + t.kind + ' 저장 · ' + (later ? '하원할 때 학부모님께 함께 알려요' : '학부모님께 알렸어요')); }
     if (a === 'tfU') { const f = tfState(); f.units = f.units.includes(v) ? f.units.filter(x => x !== v) : f.units.concat(v).slice(0, 10); return render(); }
     if (a === 'testDel') { if (V.testArm !== id) { V.testArm = id; setTimeout(() => { if (V.testArm === id) { V.testArm = null; render(); } }, 4000); return render(); } V.testArm = null; const kids = retriesOf(D.tests, id); await deleteDoc(doc(db, 'tests', id)); for (const k of kids) await deleteDoc(doc(db, 'tests', k.id)); return toast('삭제했어요' + (kids.length ? ' (다시 풀기 ' + kids.length + '개 포함)' : '')); }
+    if (a === 'testPast') { V.testPast = !V.testPast; return render(); }
     if (a === 'testRe') { V.reOpen = id || null; return render(); }
     if (a === 'testReSave') { const p = D.tests.find(x => x.id === id); if (!p) return; const v = x => ((document.getElementById(x) || {}).value || ''); let t; try { t = reData(p, D.tests, { date: off(0), total: v('rN'), wrong: v('rW'), memo: v('rM'), by: TNAME() }); } catch (e) { return toast(e.message); }
       V.reOpen = null; const { nm, later } = await saveTest(t); return toast(nm + ' 오답 다시 풀기 저장 · ' + (later ? '하원할 때 학부모님께 함께 알려요' : '학부모님께 알렸어요')); }
