@@ -26,7 +26,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.20.1';
+const APP_VERSION = '2.20.2';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -376,11 +376,13 @@ function checkCard(s){
 
 function tHw(){
   const f=U.hwF;
-  const list=D.hw.filter(h=>f==='all'||h.sid===f).sort((a,b)=>(a.st==='checked')-(b.st==='checked')||(a.due>b.due?1:-1));
+  // 확인 완료(checked)된 숙제는 [완료된 숙제 보기]를 눌러야 보여요
+  const all=D.hw.filter(h=>f==='all'||h.sid===f);const doneN=all.filter(h=>h.st==='checked').length;
+  const list=all.filter(h=>U.hwShowDone||h.st!=='checked').sort((a,b)=>(a.st==='checked')-(b.st==='checked')||(a.due>b.due?1:-1));
   return header('숙제 관리','')+'<div class="body">'+
   '<div class="pills"><button data-act="hwF" data-v="all" class="'+(f==='all'?'on':'')+'">전체</button>'+D.students.map(s=>'<button data-act="hwF" data-v="'+s.id+'" class="'+(f===s.id?'on':'')+'">'+esc(s.name)+'</button>').join('')+'</div>'+
   '<button class="btn" style="width:100%;margin-bottom:12px" data-act="sheet" data-s="hw">+ 숙제 내기</button>'+
-  '<div class="card">'+hwList(list,'teacher')+'</div>'+
+  '<div class="card">'+(list.length?hwList(list,'teacher'):'<p class="sub" style="margin:0">'+(doneN?'확인할 숙제가 없어요':'숙제가 없어요')+'</p>')+(doneN?'<button class="btn sm ghost" style="width:100%;margin-top:10px" data-act="hwShowDone">'+(U.hwShowDone?'완료된 숙제 숨기기':'완료된 숙제 '+doneN+'개 보기')+'</button>':'')+'</div>'+
   (()=>{const ym=U.hwStM||TODAY.slice(0,7);const [y,m]=ym.split('-').map(Number);return '<div class="card"><h3 style="display:flex;align-items:center;gap:6px">숙제 성실도'+tipM('마감일 기준이에요. 기한 내 제출은 사진 제출 기능 이후 숙제만 계산돼요.')+' <button class="btn sm ghost" data-act="hwStM" data-v="-1">‹</button><small>'+y+'.'+m+'</small><button class="btn sm ghost" data-act="hwStM" data-v="1">›</button></h3>'+hwStatsHtml(hwStats(D.hw,D.students,ym),esc,true)+'</div>'})()+
   '</div>';
 }
@@ -1148,6 +1150,7 @@ app.addEventListener('click',async e=>{
   if(a==='tfJ'){const f=U.tf;const li=f.sid&&latestIn(f.sid,v);const st=stu(f.sid);f.subj=v;f.course=li?li.course:st?curCourse(st,v):null;if(!f.course||!CUR[f.course])f.course=st?defCourse(st.grade,v):null;if(!f.course||!CUR[f.course])f.course=GROUPS[v][0][1][0];f.units=[];return render()}
   if(a==='tfU'){const f=U.tf;f.units=f.units.includes(v)?f.units.filter(x=>x!==v):f.units.concat(v).slice(0,10);return render()}
   if(a==='testDel'){if(U.testArm!==id){U.testArm=id;setTimeout(()=>{if(U.testArm===id){U.testArm=null;render()}},4000);return render()}U.testArm=null;const kids=retriesOf(D.tests,id);await deleteDoc(doc(db,'tests',id));for(const k of kids)await deleteDoc(doc(db,'tests',k.id));return toast('삭제했어요'+(kids.length?' (다시 풀기 '+kids.length+'개 포함)':''))}
+  if(a==='hwShowDone'){U.hwShowDone=!U.hwShowDone;return render()}
   if(a==='testRe'){U.reOpen=id||null;return render()}
   if(a==='testReSave'){const p=D.tests.find(x=>x.id===id);if(!p)return;let t;try{const gv=x=>((document.getElementById(x)||{}).value||'').trim();t=reData(p,D.tests,{date:TODAY,total:gv('rN'),wrong:gv('rW'),memo:gv('rM'),by:TNAME()})}catch(e){return toast(e.message)}U.reOpen=null;const {nm,later}=await saveTest(t);return toast(nm+' 오답 다시 풀기 저장 · '+(later?'하원할 때 학부모님께 함께 알려요':'학부모님께 알렸어요'))}
   if(a==='nvDel'){if(U.nvArm!==id){U.nvArm=id;setTimeout(()=>{if(U.nvArm===id){U.nvArm=null;render()}},4000);return render()}U.nvArm=null;const g0=nvGroups(D.abs,TODAY).find(x=>x.key===id);if(!g0)return;const n=await delNv({writeBatch,doc},db,g0,TODAY);return toast((stu(g0.sid)||{}).name+' 미등원 일정 '+n+'일 삭제')}

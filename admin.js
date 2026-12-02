@@ -21,7 +21,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.38.2';
+const ADMIN_VERSION = '2.38.3';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -583,9 +583,10 @@ function hwTable(list) {
     '</td><td class="r">' + (h.st === 'done' ? '<button class="btn xs" data-a="hwChk" data-id="' + h.id + '">확인</button> <button class="btn xs ghost" data-a="hwRedo" data-id="' + h.id + '">다시 제출</button> ' : '') + '<button class="btn xs ghost" data-a="hwDel" data-id="' + h.id + '">삭제</button></td></tr>'; }).join('') + '</tbody></table>';
 }
 function pHw() {
-  const f = V.hwF; const list = D.hw.filter(h => f === 'all' || h.sid === f).sort((a, b) => (a.st === 'checked') - (b.st === 'checked') || (a.due > b.due ? 1 : -1));
+  // 확인 완료(checked)된 숙제는 [완료된 숙제 보기]를 눌러야 보여요
+  const f = V.hwF; const all = D.hw.filter(h => f === 'all' || h.sid === f); const doneN = all.filter(h => h.st === 'checked').length; const list = all.filter(h => V.hwShowDone || h.st !== 'checked').sort((a, b) => (a.st === 'checked') - (b.st === 'checked') || (a.due > b.due ? 1 : -1));
   return '<h1>숙제</h1><section class="card"><h2>숙제 내기</h2><form id="hwF" class="form"><div class="ck">' + active().map(s => '<label><input type="checkbox" name="hwS" value="' + s.id + '"> ' + esc(s.name) + '</label>').join('') + '</div><div class="row3"><input id="hwT" placeholder="숙제 제목 (예: 쎈 B단계 유형 3)"><input id="hwR" placeholder="범위 (예: p.40~45 짝수)"><input type="date" id="hwD" value="' + off(2) + '"><button class="btn" type="submit">숙제 내기</button></div></form></section>' +
-    '<section class="card"><div class="bar"><b>숙제 목록</b><select id="hwFilter">' + opt('all', f, '전체 학생') + active().map(s => opt(s.id, f, s.name)).join('') + '</select>' + (isOwnerMe() ? '<label class="sw" style="margin-left:auto"><input type="checkbox" id="hwLateN"' + (D.cfg && D.cfg.hwLate === false ? '' : ' checked') + '> 기한 지나면 학부모님께 알림</label>' : '') + '</div>' + hwTable(list) +
+    '<section class="card"><div class="bar"><b>숙제 목록</b><select id="hwFilter">' + opt('all', f, '전체 학생') + active().map(s => opt(s.id, f, s.name)).join('') + '</select>' + (isOwnerMe() ? '<label class="sw" style="margin-left:auto"><input type="checkbox" id="hwLateN"' + (D.cfg && D.cfg.hwLate === false ? '' : ' checked') + '> 기한 지나면 학부모님께 알림</label>' : '') + '</div>' + (list.length ? hwTable(list) : '<p class="empty">' + (doneN ? '확인할 숙제가 없어요' : '숙제가 없어요') + '</p>') + (doneN ? '<div style="text-align:center;margin-top:10px"><button class="btn sm ghost" data-a="hwShowDone">' + (V.hwShowDone ? '완료된 숙제 숨기기' : '완료된 숙제 ' + doneN + '개 보기') + '</button></div>' : '') +
     '<p class="sub" style="margin:10px 0 0">📚 기한 전날 저녁 8시 반에 학생에게 "내일까지 숙제" 알림이 가요.' + (D.cfg && D.cfg.hwLate === false ? '' : ' 기한이 지나도 안 내면 다음 날 저녁 학부모님께도 한 번 알려요.') + '</p></section>' +
     (() => { const ym = V.hwStM || TODAY.slice(0, 7); const [y, m] = ym.split('-').map(Number); return '<section class="card"><div class="bar"><b>숙제 성실도</b><button class="btn xs ghost" data-a="hwStM" data-v="-1">‹</button><b class="mon">' + y + '년 ' + m + '월</b><button class="btn xs ghost" data-a="hwStM" data-v="1">›</button><span class="sub">마감일 기준 · 기한 내 제출은 사진 제출 기능 이후 숙제만 계산돼요</span></div>' + hwStatsHtml(hwStats(D.hw, D.students, ym), esc) + '</section>'; })();
 }
@@ -1474,6 +1475,7 @@ app.addEventListener('click', async e => {
       ['tT', 'tN', 'tW', 'tM'].forEach(x => { const el = document.getElementById(x); if (el) el.value = ''; }); V.tf.units = []; render(); return toast(nm + ' ' + t.kind + ' 저장 · ' + (later ? '하원할 때 학부모님께 함께 알려요' : '학부모님께 알렸어요')); }
     if (a === 'tfU') { const f = tfState(); f.units = f.units.includes(v) ? f.units.filter(x => x !== v) : f.units.concat(v).slice(0, 10); return render(); }
     if (a === 'testDel') { if (V.testArm !== id) { V.testArm = id; setTimeout(() => { if (V.testArm === id) { V.testArm = null; render(); } }, 4000); return render(); } V.testArm = null; const kids = retriesOf(D.tests, id); await deleteDoc(doc(db, 'tests', id)); for (const k of kids) await deleteDoc(doc(db, 'tests', k.id)); return toast('삭제했어요' + (kids.length ? ' (다시 풀기 ' + kids.length + '개 포함)' : '')); }
+    if (a === 'hwShowDone') { V.hwShowDone = !V.hwShowDone; return render(); }
     if (a === 'testPast') { V.testPast = !V.testPast; return render(); }
     if (a === 'testRe') { V.reOpen = id || null; return render(); }
     if (a === 'testReSave') { const p = D.tests.find(x => x.id === id); if (!p) return; const v = x => ((document.getElementById(x) || {}).value || ''); let t; try { t = reData(p, D.tests, { date: off(0), total: v('rN'), wrong: v('rW'), memo: v('rM'), by: TNAME() }); } catch (e) { return toast(e.message); }
