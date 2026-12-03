@@ -21,7 +21,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.38.4';
+const ADMIN_VERSION = '2.38.5';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -1743,8 +1743,10 @@ async function serverAdminVer() { try { const t = await fetch('./admin.js?t=' + 
 async function appUpdate() {
   V.updBusy = true; render();
   try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); if (r && r.waiting) r.waiting.postMessage('skip'); } catch (e) { }
-  const files = ['./admin.html', './admin.js', './push.js', './board.js', './subjects.js', './calendar.js', './calls.js', './sched.js', './typing.js', './meal.js', './hwphoto.js', './bills.js', './leads.js', './forms.js', './firebase-config.js'];
-  try { await Promise.all(files.map(f => fetch(f, { cache: 'reload' }).catch(() => { }))); } catch (e) { }
+  // 새로 추가된 파일도 빠지지 않게: admin.js부터 import된 ./*.js 를 따라가며 전부 새로 받아요
+  const seen = new Set(['./admin.html']); const q = ['./admin.js'];
+  try { while (q.length && seen.size < 60) { const f = q.shift(); if (seen.has(f)) continue; seen.add(f); const t = await fetch(f, { cache: 'reload' }).then(r => r.ok ? r.text() : '').catch(() => ''); for (const m of t.matchAll(/from\s+'(\.\/[\w.-]+\.js)'/g)) if (!seen.has(m[1])) q.push(m[1]); }
+    await fetch('./admin.html', { cache: 'reload' }).catch(() => { }); } catch (e) { }
   location.reload();
 }
 setInterval(async () => { const v = await serverAdminVer(); const nv = v && v !== ADMIN_VERSION ? v : null; if (nv !== (V.newVer || null)) { V.newVer = nv; render(); } }, 300000);
