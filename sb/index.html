@@ -225,7 +225,7 @@ function mk(s,tag,at){ const e=document.createElementNS(NS,tag); for(const k in 
   const cut=new Date(Date.now()-3*864e5).toISOString().slice(0,10);
   const latestPid=(C.find(x=>x.level==='change'&&x.pid)||{}).pid;
   const recent=C.filter(c=>c.level!=='ok' && String(c.time).slice(0,10)>=cut);
-  const seen=new Set(), imp=recent.filter(c=>{ const k=c.title+'|'+String(c.detail||'').slice(0,40); if(seen.has(k)) return false; seen.add(k); return true; }).slice(0,3);
+  const seen=new Set(), imp=recent.filter(c=>{ const k=c.level==='change'?c.pid:c.title; if(seen.has(k)) return false; seen.add(k); return true; }).slice(0,2);
   function render(c, host){ const d=el('div',null,'alert '+c.level);
     d.appendChild(el('div',`${c.title||'점검'} · ${LB[c.level]||''}`,'h'));
     d.appendChild(el('div',String(c.time).slice(5,16),'faint'));
