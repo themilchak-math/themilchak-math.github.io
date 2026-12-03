@@ -100,7 +100,7 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}th,td{padding:7px 4px
 .mk{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
 .mkc{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:14px;padding:10px 12px;box-shadow:0 0 0 1px var(--line) inset}
 .mkc .fl{font-size:20px;line-height:1}
-.mkc .t{font-weight:700;font-size:13.5px}.mkc .s{font-size:11.5px;color:var(--sub)}
+.mkc .t{font-weight:700;font-size:13.5px}.mkc .s{font-size:11.5px;color:var(--sub)}.mkc .s2{color:var(--warn)}.mkc .s2:empty{display:none}
 .mkc.on{background:var(--accSoft);box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 40%,transparent) inset}
 .mkc.on .t{color:var(--acc)}
 .lamp{width:8px;height:8px;border-radius:50%;background:var(--faint);margin-left:auto;flex:none}
@@ -147,22 +147,37 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}th,td{padding:7px 4px
   <div class="foot" id="foot"></div>
 </div>
 <script>
-// ── 장 상태 (한국·미국 정규장 시간 기준, 휴장일은 반영 안 됨)
+// ── 장 상태 (거래소 휴장일 달력 반영: 2026~2028, 봇과 같은 exchange_calendars 기준)
 (function(){
-  function partsIn(tz){ const f=new Intl.DateTimeFormat('en-US',{timeZone:tz,weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
-    const g=t=>f.find(p=>p.type===t).value; return {wd:g('weekday'), m:(+g('hour')%24)*60+(+g('minute'))}; }
-  const wk=d=>!['Sat','Sun'].includes(d);
-  const hm=m=>`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
-  function usKST(nyMin){ // 뉴욕 시각을 한국 시각으로
-    const ny=partsIn('America/New_York').m, kr=partsIn('Asia/Seoul').m; let off=(kr-ny+1440)%1440; return hm((nyMin+off)%1440); }
-  function card(fl,name,on,sub){ const c=document.createElement('div'); c.className='mkc'+(on?' on':'');
-    c.innerHTML=`<span class="fl">${fl}</span><div><div class="t"></div><div class="s"></div></div><span class="lamp"></span>`;
-    c.querySelector('.t').textContent=name+(on?' 매매중':' 장 마감'); c.querySelector('.s').textContent=sub; return c; }
+  const HOL={KR:{"2026-01-01": "신정", "2026-02-16": "설날 연휴", "2026-02-17": "설날", "2026-02-18": "설날 연휴", "2026-03-02": "삼일절 대체휴일", "2026-05-01": "노동절", "2026-05-05": "어린이날", "2026-05-25": "부처님오신날 대체휴일", "2026-06-03": "지방선거일", "2026-08-17": "광복절 대체휴일", "2026-09-24": "추석 연휴", "2026-09-25": "추석", "2026-10-05": "개천절 대체휴일", "2026-10-09": "한글날", "2026-12-25": "성탄절", "2026-12-31": "연말 휴장", "2027-01-01": "신정", "2027-02-08": "설날 연휴", "2027-02-09": "설날 대체휴일", "2027-03-01": "삼일절", "2027-05-03": "노동절 대체휴일", "2027-05-05": "어린이날", "2027-05-13": "부처님오신날", "2027-08-16": "광복절 대체휴일", "2027-09-14": "추석 연휴", "2027-09-15": "추석", "2027-09-16": "추석 연휴", "2027-10-04": "개천절 대체휴일", "2027-10-11": "한글날 대체휴일", "2027-12-27": "성탄절 대체휴일", "2027-12-31": "연말 휴장", "2028-01-26": "설날 연휴", "2028-01-27": "설날", "2028-01-28": "설날 연휴", "2028-03-01": "삼일절", "2028-05-01": "노동절", "2028-05-02": "부처님오신날", "2028-05-05": "어린이날", "2028-06-06": "현충일", "2028-08-15": "광복절", "2028-10-02": "추석 연휴", "2028-10-03": "개천절·추석", "2028-10-04": "추석 연휴", "2028-10-05": "추석 대체휴일", "2028-10-09": "한글날", "2028-12-25": "성탄절", "2028-12-29": "연말 휴장"},US:{"2026-01-01": "신정", "2026-01-19": "마틴루터킹 데이", "2026-02-16": "대통령의 날", "2026-04-03": "성금요일", "2026-05-25": "메모리얼 데이", "2026-06-19": "준틴스", "2026-07-03": "독립기념일", "2026-09-07": "노동절", "2026-11-26": "추수감사절", "2026-12-25": "크리스마스", "2027-01-01": "신정", "2027-01-18": "마틴루터킹 데이", "2027-02-15": "대통령의 날", "2027-03-26": "성금요일", "2027-05-31": "메모리얼 데이", "2027-06-18": "준틴스", "2027-07-05": "독립기념일", "2027-09-06": "노동절", "2027-11-25": "추수감사절", "2027-12-24": "크리스마스", "2028-01-17": "마틴루터킹 데이", "2028-02-21": "대통령의 날", "2028-04-14": "성금요일", "2028-05-29": "메모리얼 데이", "2028-06-19": "준틴스", "2028-07-04": "독립기념일", "2028-09-04": "노동절", "2028-11-23": "추수감사절", "2028-12-25": "크리스마스"}}, EARLY=["2026-11-27", "2026-12-24", "2027-11-26", "2028-07-03", "2028-11-24"];
+  function now(tz){ const f=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
+    const g=t=>f.find(p=>p.type===t).value; return {d:`${g('year')}-${g('month')}-${g('day')}`, m:(+g('hour')%24)*60+(+g('minute'))}; }
+  const add=(d,n)=>{ const x=new Date(d+'T12:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); };
+  const dow=d=>new Date(d+'T12:00:00Z').getUTCDay();
+  const isSess=(mk,d)=>dow(d)%6!==0 && !HOL[mk][d];
+  const nextSess=(mk,d)=>{ let x=d; for(let i=0;i<20;i++){ x=add(x,1); if(isSess(mk,x)) return x; } return x; };
+  const W='일월화수목금토', md=d=>`${+d.slice(5,7)}/${+d.slice(8)}(${W[dow(d)]})`;
+  const hm=m=>`${String(Math.floor(m/60)%24).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
+  function hours(mk,d){ if(mk==='KR'){ const first=!Object.keys(HOL.KR).length||(()=>{let x=d.slice(0,4)+'-01-01'; while(!isSess('KR',x)) x=add(x,1); return x===d;})();
+      return [first?600:540, 930]; } return [570, EARLY.includes(d)?780:960]; }
+  function upcoming(mk,d){ for(let i=1;i<=14;i++){ const x=add(d,i); if(HOL[mk][x] && dow(x)%6!==0) return `다음 휴장 ${md(x)} ${HOL[mk][x]}`; } return ''; }
+  function card(fl,name,on,sub,sub2){ const c=document.createElement('div'); c.className='mkc'+(on?' on':'');
+    c.innerHTML=`<span class="fl">${fl}</span><div><div class="t"></div><div class="s"></div><div class="s s2"></div></div><span class="lamp"></span>`;
+    c.querySelector('.t').textContent=name+(on?' 매매중':' 장 마감'); c.querySelector('.s').textContent=sub; c.querySelector('.s2').textContent=sub2||''; return c; }
   function draw(){ const box=document.getElementById('mk'); if(!box) return; box.innerHTML='';
-    const k=partsIn('Asia/Seoul'), kOn=wk(k.wd)&&k.m>=540&&k.m<930;
-    box.appendChild(card('🇰🇷','한국',kOn, kOn?'15:30 마감 · 봇 09:05·14:30 매매':'평일 09:00~15:30 열림'));
-    const u=partsIn('America/New_York'), uOn=wk(u.wd)&&u.m>=570&&u.m<960;
-    box.appendChild(card('🇺🇸','미국',uOn, uOn?`${usKST(960)} 마감 · 봇 23:45 매매`:`평일 밤 ${usKST(570)} 열림`)); }
+    // 한국
+    const k=now('Asia/Seoul'), [ko,kc]=hours('KR',k.d), kS=isSess('KR',k.d), kOn=kS&&k.m>=ko&&k.m<kc;
+    let ks; if(kOn) ks=`${hm(kc)} 마감 · 봇 09:05·14:30 매매`;
+    else if(kS&&k.m<ko) ks=`오늘 ${hm(ko)} 개장`;
+    else { const n=nextSess('KR',k.d); ks=(HOL.KR[k.d]?`오늘 휴장(${HOL.KR[k.d]}) · `:'')+`다음 개장 ${md(n)} ${hm(hours('KR',n)[0])}`; }
+    box.appendChild(card('🇰🇷','한국',kOn,ks,upcoming('KR',k.d)));
+    // 미국 (뉴욕 날짜 기준, 한국 시각으로 표시)
+    const u=now('America/New_York'), off=((k.m-u.m)+1440)%1440 + (k.d>u.d?0:0);
+    const toK=m=>hm(m+off), [uo,uc]=hours('US',u.d), uS=isSess('US',u.d), uOn=uS&&u.m>=uo&&u.m<uc;
+    let us; if(uOn) us=`${toK(uc)} 마감${EARLY.includes(u.d)?'(조기 마감)':''} · 봇 23:45 매매`;
+    else if(uS&&u.m<uo) us=`${md(k.d)} 밤 ${toK(uo)} 개장`;
+    else { const n=nextSess('US',u.d); us=(HOL.US[u.d]?`휴장(${HOL.US[u.d]}) · `:'')+`다음 개장 ${md(n)} 밤 ${toK(uo)}`; }
+    box.appendChild(card('🇺🇸','미국',uOn,us,upcoming('US',u.d))); }
   draw(); setInterval(draw,30000);
 })();
 </script>
