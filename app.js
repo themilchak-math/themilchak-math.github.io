@@ -17,7 +17,7 @@ import { TEST_KINDS, testData, testsHtml, testText, testsNotice, reData, retries
 const TSUBJS=SUBJS.filter(x=>x!==ACT);
 // 평가·문제 결과 입력 상태: 학생·과목을 고르면 수업 기록처럼 진도 과정·단원 목록이 따라와요 (단원 여러 개, 안 고르면 전 범위)
 // 평가 결과 저장 + 학부모 알림: 하원할 때 수업 내용과 따로 한 번에. 이미 하원했거나 지난 날짜면 지금 보내요
-async function saveTest(t){const ref=await addDoc(collection(db,'tests'),t);const nm=(stu(t.sid)||{}).name||'';const r0=(D.att[t.date]||{})[t.sid];const later=t.date===TODAY&&!(r0&&r0.out);
+async function saveTest(t){const ref=await addDoc(collection(db,'tests'),t);const nm=(stu(t.sid)||{}).name||'';const r0=(D.att[t.date]||{})[t.sid];const later=t.date===TODAY&&!!r0&&r0.st!=='결석'&&!r0.out;/* 오늘 와 있고 아직 하원 전일 때만 하원까지 보류 */
   if(!later)await notifyParent(t.sid,testsNotice([Object.assign({id:ref.id},t)],nm,D.tests).replace(' 오늘 평가 결과예요',' '+fmtD(t.date)+' 평가 결과예요'));return {nm,later}}
 function tfInit(sid){const st=stu(sid);const l0=st&&sortLogs(D.logs.filter(l=>l.sid===sid&&!isAct(l))).pop();const subj=l0&&TSUBJS.includes(subjOf(l0))?subjOf(l0):'수학';const li=st&&latestIn(sid,subj);let course=li?li.course:st?curCourse(st,subj):null;if(!course||!CUR[course])course=st?defCourse(st.grade,subj):null;if(!course||!CUR[course])course=GROUPS[subj][0][1][0];U.tf={sid:sid||'',subj,course,units:[]}}
 import { HW_MAX, uploadHwPhoto, clearHwPhotos, hwPhotosHtml, syncHwReminders, removeHwReminder, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
@@ -26,7 +26,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.20.3';
+const APP_VERSION = '2.20.4';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -447,7 +447,7 @@ function sHome(){
   '<div class="card"><h3>소식 <button class="btn sm ghost" style="float:right" data-act="go" data-tab="comm" data-comm="notice">전체</button></h3>'+noticeList(2)+'</div></div>';
 }
 function sHw(){const s=stu(U.me);const l=D.hw.filter(h=>h.sid===s.id).sort((a,b)=>(a.st!=='todo')-(b.st!=='todo')||(a.due>b.due?1:-1));return header('내 숙제','완료하면 원장님께 바로 알려져요')+'<div class="body"><div class="card">'+hwList(l,'student')+'</div></div>'}
-function myLog(){const s=stu(U.me);const outT=((D.att[TODAY]||{})[s.id]||{}).out;const ts=D.tests.filter(t=>t.sid===s.id&&(t.date!==TODAY||outT)); /* 오늘 결과는 하원한 뒤에 보여요 */return header(U.role==='student'?'내 진도':s.name+' 학습기록',nowLabel(s))+'<div class="body">'+progressCard(s)+(ts.length?'<div class="card"><h3>평가·문제 결과</h3>'+testsHtml(ts,{esc,fmtD})+'</div>':'')+'<div class="card"><h3>수업 기록</h3>'+logList(s.id,true)+'</div></div>'}
+function myLog(){const s=stu(U.me);const r0=(D.att[TODAY]||{})[s.id];const waitOut=!!r0&&r0.st!=='결석'&&!r0.out;const ts=D.tests.filter(t=>t.sid===s.id&&(t.date!==TODAY||!waitOut)); /* 오늘 결과는 하원한 뒤에 보여요 */return header(U.role==='student'?'내 진도':s.name+' 학습기록',nowLabel(s))+'<div class="body">'+progressCard(s)+(ts.length?'<div class="card"><h3>평가·문제 결과</h3>'+testsHtml(ts,{esc,fmtD})+'</div>':'')+'<div class="card"><h3>수업 기록</h3>'+logList(s.id,true)+'</div></div>'}
 function pHome(){
   const s=stu(U.me);const fd=famDay(s.id);const a=(D.att[fd]||{})[s.id];
   const hs=D.hw.filter(h=>h.sid===s.id);const doneRate=hs.length?Math.round(hs.filter(h=>h.st!=='todo').length/hs.length*100):0;

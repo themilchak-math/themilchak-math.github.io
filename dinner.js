@@ -17,7 +17,8 @@ let lastSig = '', busy = false;
 export async function syncDinner(db, auth, map, days) {
   if (busy || !auth.currentUser || !PUSH_URL) return;
   const now = Date.now(); const fut = (days || Object.keys(map)).filter(d => atOf(d) > now + 60e3);
-  const sig = JSON.stringify(fut.map(d => [d, map[d] || 0])); if (sig === lastSig) return;
+  // 6시간마다 한 번은 다시 맞춰요: 그 사이 알림을 새로 켠 원장님·부원장 기기도 예약에 들어가게
+  const sig = Math.floor(now / 216e5) + JSON.stringify(fut.map(d => [d, map[d] || 0])); if (sig === lastSig) return;
   busy = true;
   try {
     const sd = await getDoc(doc(db, 'push', 'teacher')); const subs = sd.exists() ? (sd.data().subs || []).filter(x => x && x.endpoint).slice(0, 20) : [];

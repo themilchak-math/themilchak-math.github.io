@@ -21,7 +21,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.38.5';
+const ADMIN_VERSION = '2.38.6';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -538,7 +538,7 @@ function pLog() {
 // 평가 결과 저장 + 학부모 알림: 하원할 때 수업 내용과 따로 한 번에. 이미 하원했거나 지난 날짜면 지금 보내요
 async function saveTest(t) {
   const ref = await addDoc(collection(db, 'tests'), t); const nm = (stu(t.sid) || {}).name || '';
-  const r0 = (D.att[t.date] || {})[t.sid]; const later = t.date === off(0) && !(r0 && r0.out);
+  const r0 = (D.att[t.date] || {})[t.sid]; const later = t.date === off(0) && !!r0 && r0.st !== '결석' && !r0.out; // 오늘 와 있고 아직 하원 전일 때만 하원까지 보류
   if (!later && D.cfg && D.cfg.autoNotify !== false) { const tx = testsNotice([Object.assign({ id: ref.id }, t)], nm, D.tests).replace(' 오늘 평가 결과예요', ' ' + fmtD(t.date) + ' 평가 결과예요'); push([t.sid + '|parent'], tx); await sysP(t.sid, tx).catch(() => { }); }
   return { nm, later };
 }
