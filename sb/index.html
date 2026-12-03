@@ -96,10 +96,22 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}th,td{padding:7px 4px
 .scroll{overflow-x:auto}
 .empty{color:var(--faint);font-size:13px;padding:6px 0}
 .foot{text-align:center;color:var(--faint);font-size:11.5px;margin-top:18px}
+/* 장 상태 */
+.mk{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.mkc{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:14px;padding:10px 12px;box-shadow:0 0 0 1px var(--line) inset}
+.mkc .fl{font-size:20px;line-height:1}
+.mkc .t{font-weight:700;font-size:13.5px}.mkc .s{font-size:11.5px;color:var(--sub)}
+.mkc.on{background:var(--accSoft);box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 40%,transparent) inset}
+.mkc.on .t{color:var(--acc)}
+.lamp{width:8px;height:8px;border-radius:50%;background:var(--faint);margin-left:auto;flex:none}
+.mkc.on .lamp{background:#22b07d;animation:pulse 1.6s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,176,125,.55)}70%{box-shadow:0 0 0 8px rgba(34,176,125,0)}100%{box-shadow:0 0 0 0 rgba(34,176,125,0)}}
 </style></head><body>
 <div class="wrap">
   <div class="top"><div class="brand"><span class="dot"></span>StockBot</div>
     <button class="rf" onclick="this.textContent='불러오는 중…';location.reload()">⟳ 새로고침</button></div>
+
+  <div class="mk" id="mk"></div>
 
   <section class="hero" id="hero">
     <div class="pills" id="pills"><span class="pill">불러오는 중…</span></div>
@@ -134,6 +146,26 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}th,td{padding:7px 4px
 
   <div class="foot" id="foot"></div>
 </div>
+<script>
+// ── 장 상태 (한국·미국 정규장 시간 기준, 휴장일은 반영 안 됨)
+(function(){
+  function partsIn(tz){ const f=new Intl.DateTimeFormat('en-US',{timeZone:tz,weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
+    const g=t=>f.find(p=>p.type===t).value; return {wd:g('weekday'), m:(+g('hour')%24)*60+(+g('minute'))}; }
+  const wk=d=>!['Sat','Sun'].includes(d);
+  const hm=m=>`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
+  function usKST(nyMin){ // 뉴욕 시각을 한국 시각으로
+    const ny=partsIn('America/New_York').m, kr=partsIn('Asia/Seoul').m; let off=(kr-ny+1440)%1440; return hm((nyMin+off)%1440); }
+  function card(fl,name,on,sub){ const c=document.createElement('div'); c.className='mkc'+(on?' on':'');
+    c.innerHTML=`<span class="fl">${fl}</span><div><div class="t"></div><div class="s"></div></div><span class="lamp"></span>`;
+    c.querySelector('.t').textContent=name+(on?' 매매중':' 장 마감'); c.querySelector('.s').textContent=sub; return c; }
+  function draw(){ const box=document.getElementById('mk'); if(!box) return; box.innerHTML='';
+    const k=partsIn('Asia/Seoul'), kOn=wk(k.wd)&&k.m>=540&&k.m<930;
+    box.appendChild(card('🇰🇷','한국',kOn, kOn?'15:30 마감 · 봇 09:05·14:30 매매':'평일 09:00~15:30 열림'));
+    const u=partsIn('America/New_York'), uOn=wk(u.wd)&&u.m>=570&&u.m<960;
+    box.appendChild(card('🇺🇸','미국',uOn, uOn?`${usKST(960)} 마감 · 봇 23:45 매매`:`평일 밤 ${usKST(570)} 열림`)); }
+  draw(); setInterval(draw,30000);
+})();
+</script>
 <script>
 const API = 'https://script.google.com/macros/s/AKfycbywGvAbh8iuCuK5UlBbI7dZI0C_a0cKaLHCj9xEl1wgXVT7M4iyo3eNRnNGXRRuCCjOLQ/exec';
 let KEY = (location.hash.match(/k=([\w-]+)/) || [])[1] || '';
