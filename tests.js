@@ -1,7 +1,7 @@
 // 평가·문제 결과 — 단원평가, 시험범위평가, 모의고사, 그날 푼 문제 등 "몇 문제 중 몇 개 틀림"을 원장님이 입력
 // 저장: tests/<자동id> { sid, date, kind, subj, course, units[], title, total, wrong, memo, by, ts, (다시 풀기면) of, round, pk }
 // 과목·진도 과정·단원은 수업 기록과 같은 목록(subjects.js)에서 눌러서 골라요 (단원은 여러 개 가능, 안 고르면 전 범위) · 학부모·학생 앱 학습기록 탭에 보여요
-export const TEST_KINDS = ['단원평가', '시험범위평가', '모의고사', '오늘 푼 문제', '기타'];
+export const TEST_KINDS = ['단원평가', '시험범위평가', '모의고사', '오늘 푼 문제', '숙제 클리닉', '기타'];
 export const scoreOf = t => { const n = +t.total || 0, w = Math.min(n, +t.wrong || 0); return { n, w, ok: n - w, pct: n ? Math.round((n - w) / n * 100) : 0 }; };
 export const testScope = t => [t.subj, (t.units || []).join(', ') || (t.course && t.course !== t.subj ? t.course : ''), t.title].filter(Boolean).join(' · ');
 export const testText = (t, name) => { const s = scoreOf(t); const sc = testScope(t); return (name ? name + ' · ' : '') + t.kind + (sc ? '(' + sc + ')' : '') + ' ' + s.n + '문제 중 ' + s.w + '개 틀렸어요 · 정답률 ' + s.pct + '%'; };
