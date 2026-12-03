@@ -13,6 +13,7 @@ import { billYm, billCardHtml, computeBills, writeBills } from './bills.js';
 import { openScanner } from './scan.js';
 import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
+import { runAlerts } from './alerts.js';
 import { TEST_KINDS, testData, testsHtml, testText, testsNotice, reData, retriesOf } from './tests.js';
 const TSUBJS=SUBJS.filter(x=>x!==ACT);
 // 평가·문제 결과 입력 상태: 학생·과목을 고르면 수업 기록처럼 진도 과정·단원 목록이 따라와요 (단원 여러 개, 안 고르면 전 범위)
@@ -26,7 +27,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.20.4';
+const APP_VERSION = '2.21.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -329,6 +330,7 @@ function setView(){
   const pc=pushCard();
   return header('설정','',true)+'<div class="body">'+
   (pc?pc.replace(/<button class="btn sm ghost" data-act="pushHide"[^>]*>나중에<\/button>/,''):'<div class="card"><h3>알림 <span class="chip c-ok">켜짐</span></h3><p class="sub" style="margin:0">이 폰에서 등원·가입 요청, 숙제 제출, 메시지 알림을 받고 있어요.</p></div>')+
+  (isOwnerMe()?'<div class="card"><h3>등원 지연 안심 알림</h3><label style="display:flex;align-items:center;gap:8px;font-weight:600"><input type="checkbox" id="lateN" '+(D.cfg&&D.cfg.lateAlert===false?'':'checked')+'> 평소보다 30분 넘게 안 오면 학부모님께 알림</label><p class="sub" style="margin:6px 0 0">평소 등원 시각은 최근 8주 같은 요일 기록으로 정해요. 미등원 일정·결석 통보가 있는 날, 휴무일, 밤 9시 이후에는 안 보내요. 밤 10시 반에 하원을 안 누른 학생이 있으면 원장님께도 알려요.</p></div>':'')+
   (isOwnerMe()?'<div class="card"><h3>학부모 알림</h3><label style="display:flex;align-items:center;justify-content:flex-start;gap:8px;font-weight:600"><input type="checkbox" id="hwLateN"'+(D.cfg&&D.cfg.hwLate===false?'':' checked')+'> 기한 지나면 학부모님께 알림</label><p class="sub" style="margin:6px 0 0">기한 전날 저녁 8시 반에 학생에게 "내일까지 숙제" 알림이 가요. 켜 두면 기한이 지나도 안 낸 숙제를 다음 날 저녁 학부모님께도 한 번 알려요.</p></div>':'')+
   wifiCard()+
   '<div class="card"><h3>PC 관리자 페이지</h3><p class="sub" style="margin:0 0 10px">정산·학생명부·백업·출결 태블릿 같은 큰 작업은 PC에서 해요.</p><a class="btn ghost" style="display:flex;justify-content:center;text-decoration:none" href="./admin.html">관리자 페이지 열기 ›</a></div>'+
@@ -739,7 +741,7 @@ function render(){
   if(U.toast)html+='<div class="toast" role="status">'+esc(U.toast)+'</div>';
   const sameView=app.dataset.v===(U.screen+U.tab+U.chat+U.page+U.role+U.me);
   navTrack();app.innerHTML=html;app.dataset.v=U.screen+U.tab+U.chat+U.page+U.role+U.me;
-  Object.entries(keep).forEach(([id,k])=>{const el=document.getElementById(id);if(!el)return;if('c' in k){if(el.type==='checkbox'&&id!=='autoN'&&id!=='lgSh'&&id!=='hwLateN')el.checked=k.c}else if((el.tagName!=='SELECT'||id==='bCat'||id==='bTo')&&id!=='attDate')el.value=k.v});
+  Object.entries(keep).forEach(([id,k])=>{const el=document.getElementById(id);if(!el)return;if('c' in k){if(el.type==='checkbox'&&id!=='autoN'&&id!=='lgSh'&&id!=='hwLateN'&&id!=='lateN')el.checked=k.c}else if((el.tagName!=='SELECT'||id==='bCat'||id==='bTo')&&id!=='attDate')el.value=k.v});
   app.querySelectorAll('input[name=hwS]').forEach(el=>{if(el.value in checks)el.checked=checks[el.value]});
   if(focusId){const el=document.getElementById(focusId);if(el){el.focus();try{if(selS!=null)el.setSelectionRange(selS,selE)}catch(e){}}}
   TY.sync(U.chat||null);
@@ -764,13 +766,17 @@ const sortMsgs=l=>l.sort((a,b)=>(a.ts||0)-(b.ts||0));
 const sortStu=()=>D.students.sort((a,b)=>a.name.localeCompare(b.name,'ko'));
 function resetD(){Object.assign(D,{tests:[],sched:{},calls:[],students:[],att:{},threads:{},hw:[],logs:[],notices:[],req:[],members:[],exams:[],staff:[],abs:[],fin:{},extra:{}})}
 
+// 등원 지연 안심 알림·하원 누락 알림: 원장님·부원장 앱이 열려 있으면 1분마다 확인 (태블릿·PC와 겹쳐도 한 번만)
+setInterval(()=>{if(U.role!=='teacher'||!D.attLoaded||!D.students.length||!D.sched)return;const day=off(0);
+  runAlerts(db,{day,nowHm:hm(),students:D.students,att:D.att[day]||{},sched:D.sched,absSids:new Set((D.abs||[]).filter(x=>x.date===day).map(x=>x.sid)),offDay:(D.exams||[]).some(e=>evKind(e)==='off'&&onDay(e,day)),cfg:D.cfg},'app',{
+    late:async(s,u,tx)=>{await notifyParent(s.id,tx)},noout:async(l,tx)=>{await sendPush(db,auth,['teacher'],tx,{tag:'noout'})}})},60000);
 // 저녁 식사 알림 날짜 동기화 (원장님 폰): 앞으로 2주 월~금 예정 인원(정산 요일 − 미등원·결석 통보 + 보충)
 setInterval(()=>{if(U.role!=='teacher'||!isOwnerMe()||!U.finLoaded||!D.students.length)return;const m={};nextWeekdays(TODAY,14).forEach(d=>{const ids=new Set([...(regOf(d,true)||[]),...(((D.extra[d]||{}).sids)||[]).filter(id=>stu(id))]);D.abs.filter(x=>x.date===d).forEach(x=>ids.delete(x.sid));if(ids.size)m[d]=ids.size});syncDinner(db,auth,m,nextWeekdays(TODAY,14))},30000);
-let schedT=null;const schedSoon=()=>{clearTimeout(schedT);schedT=setTimeout(()=>syncSched(db,{students:D.students,fin:isOwnerMe()?D.fin:null,extra:D.extra,sched:D.sched,owner:isOwnerMe()&&!!U.finLoaded,today:TODAY}),1500)};
+let schedT=null;const schedSoon=()=>{clearTimeout(schedT);schedT=setTimeout(()=>syncSched(db,{students:D.students,fin:isOwnerMe()?D.fin:null,extra:D.extra,sched:D.sched,owner:isOwnerMe()&&!!U.finLoaded,today:TODAY,att:D.attLoaded?D.att:null}),1500)};
 function subTeacher(){
   resetD();
   L(collection(db,'students'),s=>{D.students=docs(s).filter(x=>!x.left);sortStu();if(!stu(U.logS))U.logS=D.students[0]?D.students[0].id:null;sr()});
-  L(query(collection(db,'att'),where('date','>=',off(-200))),s=>{D.att={};docs(s).forEach(x=>{(D.att[x.date]||(D.att[x.date]={}))[x.sid]=x});D.attLoaded=true;sr()});
+  L(query(collection(db,'att'),where('date','>=',off(-200))),s=>{D.att={};docs(s).forEach(x=>{(D.att[x.date]||(D.att[x.date]={}))[x.sid]=x});if(!D.attLoaded)setTimeout(schedSoon,3000);D.attLoaded=true;sr()});
   L(query(collection(db,'msgs'),where('ts','>=',now()-150*864e5)),s=>{D.threads={};docs(s).forEach(m=>(D.threads[m.th]||(D.threads[m.th]=[])).push(m));Object.values(D.threads).forEach(sortMsgs);if(U.chat)markRead(U.chat);sr()});
   L(collection(db,'hw'),s=>{D.hw=docs(s);D.hwLoaded=true;sr();hwSoon()});
   L(collection(db,'logs'),s=>{D.logs=docs(s);sr()});
@@ -1193,6 +1199,7 @@ app.addEventListener('change',async e=>{
   if(t.id==='newChat'&&t.value){U.chat=t.value;if((D.hid||{})[t.value])setDoc(doc(db,'config','hid'),{[t.value]:0},{merge:true}).catch(()=>{});markRead(U.chat);return render()}
   if(t.id==='attDate'&&t.value){U.dayPick=t.value===homeDefault()?null:t.value;U.calM=curDay().slice(0,7);return render()}
   if(t.id==='hwLateN'){await updateDoc(doc(db,'config','main'),{hwLate:t.checked});hwSoon();return toast(t.checked?'기한 지난 숙제 학부모 알림 켬':'기한 지난 숙제 학부모 알림 끔')}
+  if(t.id==='lateN'){await updateDoc(doc(db,'config','main'),{lateAlert:t.checked});return toast(t.checked?'등원 지연 안심 알림 켬':'등원 지연 안심 알림 끔')}
   if(t.id==='autoN'){await updateDoc(doc(db,'config','main'),{autoNotify:t.checked});return toast(t.checked?'자동 알림 켬':'자동 알림 끔')}
   if(t.dataset&&t.dataset.tfk==="C"){U.tf.course=t.value;U.tf.units=[];return render()}
   if(t.id==='lfCourse'){U.lf.course=t.value;U.lf.unit=null;lfStash();return render()}

@@ -127,6 +127,11 @@ service cloud.firestore {
         || (isKiosk() && resource.data.sh == true); // 출결 태블릿: 하원 알림에 붙일 오늘 수업 내용(학부모 공유된 것만)
       allow write: if isTeacher();
     }
+    match /alerts/{id} {
+      // 자동 확인 알림(등원 지연·하원 누락) 한 번만 보내기용 표시: 먼저 만든 기기만 보내고, 이미 있으면 덮어쓸 수 없어요
+      allow read, delete: if isTeacher();
+      allow create: if (isTeacher() || isKiosk()) && request.resource.data.keys().hasOnly(['at', 'by']);
+    }
     match /tests/{id} {
       // 평가·문제 결과(단원평가·모의고사 등 몇 문제 중 몇 개 틀림): 원장님·부원장 입력, 연결된 학부모·학생은 읽기만
       allow read: if isTeacher() || linked(resource.data.sid) || isKiosk(); // 출결 태블릿: 하원 때 오늘 결과를 학부모님께
@@ -189,7 +194,7 @@ service cloud.firestore {
     }
     match /abs/{id} {
       // 결석 미리 알리기: 학부모가 날짜·사유를 올리고, 원장님·부원장이 확인. 올린 학부모는 취소 가능
-      allow read: if isTeacher() || linked(resource.data.sid);
+      allow read: if isTeacher() || linked(resource.data.sid) || isKiosk(); // 태블릿: 등원 지연 알림에서 오늘 쉬는 학생 빼기
       allow create: if linked(request.resource.data.sid) && me().rels[request.resource.data.sid] != 'student'
         && id == request.resource.data.date + '_' + request.resource.data.sid
         && request.resource.data.uid == request.auth.uid && request.resource.data.ok == false
@@ -242,7 +247,8 @@ service cloud.firestore {
         && request.resource.data.apply is map && request.resource.data.up is int)
         // 학부모님이 직접 진단 예약 신청(consult.html?book=1): 열린 상담 서류로 만들어져 바로 설문까지 이어서 작성
         || (request.resource.data.st == 'open' && request.resource.data.self == 'book'
-        && request.resource.data.keys().hasOnly(['st', 'self', 'name', 'grade', 'school', 'pMother', 'pStudent', 'src', 'wantDate', 'wantTime', 'note', 'ts', 'up'])
+        && request.resource.data.keys().hasOnly(['st', 'self', 'name', 'grade', 'school', 'pMother', 'pStudent', 'src', 'scope', 'wantDate', 'wantTime', 'note', 'ts', 'up'])
+        && (!('scope' in request.resource.data) || (request.resource.data.scope is list && request.resource.data.scope.size() <= 2))
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 20
         && request.resource.data.pMother is string && request.resource.data.pMother.matches('01[0-9]{8,9}')
         && request.resource.data.pStudent is string && request.resource.data.pStudent.matches('01[0-9]{8,9}')

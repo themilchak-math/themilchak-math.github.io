@@ -12,6 +12,7 @@ import { LEAD_SRC, LEAD_ST, LEAD_REACT, stLabel, leadPhone, leadTodo, leadSummar
 import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
+import { runAlerts } from './alerts.js';
 import { TEST_KINDS, testData, testsHtml, testText, testsNotice, reData, retriesOf } from './tests.js';
 const TSUBJS = SUBJS.filter(x => x !== ACT);
 import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
@@ -21,7 +22,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.38.6';
+const ADMIN_VERSION = '2.39.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -410,6 +411,7 @@ function pSet() {
     '<section class="card"><h2>알림</h2><table class="kv"><tbody>' +
     '<tr><td style="width:180px"><b>이 PC 알림</b>' + tip('등원·가입 요청, 숙제 완료, 학생·학부모 메시지가 오면 이 PC에도 알림이 떠요. 폰 앱 알림은 폰에서 따로 켜요.') + '</td><td>' + pcN + '</td></tr>' +
     '<tr><td><b>학부모 등·하원 알림</b></td><td><label class="sw" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="autoN" ' + (D.cfg && D.cfg.autoNotify !== false ? 'checked' : '') + '> 등·하원 시 학부모님께 알림 자동 발송</label></td></tr>' +
+    '<tr><td><b>등원 지연 안심 알림</b>' + tip('수업 예정일에 평소 등원 시각(최근 8주 같은 요일 가운데 값)보다 30분 넘게 등원 기록이 없으면 학부모님께 한 번 알려요. 미등원 일정·결석 통보가 있는 날, 휴무일, 밤 9시 이후에는 안 보내요. 밤 10시 반에 하원을 안 누른 학생이 있으면 원장님께도 알려요.') + '</td><td><label class="sw" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="lateN" ' + (D.cfg && D.cfg.lateAlert === false ? '' : 'checked') + '> 평소보다 30분 넘게 안 오면 학부모님께 알림</label></td></tr>' +
     '</tbody></table></section>' + wifiSection() + kioskCard();
 }
 
@@ -734,12 +736,12 @@ async function adoptRemote() {
         const same = D.leads.find(l => l.st !== 'enrolled' && l.st !== 'lost' && digits(l.pMother) === digits(f.pMother) && (l.name || '').trim() === (f.name || '').trim());
         // 새로 받은 링크(어머님이 지금 쓰는 중)를 살리고, 예전 링크에 적어 둔 설문·신청서는 새 링크로 옮긴 뒤 예전 링크는 닫아요
         if (same) { const of = (same.tok && D.forms[same.tok]) || {}; const carry = {}; ['parent', 'student', 'apply'].forEach(k => { if (of[k] && !f[k]) carry[k] = of[k]; }); const b = writeBatch(db);
-          b.update(doc(db, 'leads', same.id), { fresh: true, up: TODAY, tok: fid, ...(same.date ? {} : { date: f.wantDate || '', time: f.wantTime || '' }), ...(f.pStudent && !same.pStudent ? { pStudent: f.pStudent } : {}), memo: [same.memo, f.note ? '신청 메모: ' + f.note : '', '(예약 신청 한 번 더 들어옴)'].filter(Boolean).join(' / ') });
+          b.update(doc(db, 'leads', same.id), { fresh: true, up: TODAY, tok: fid, ...(same.date ? {} : { date: f.wantDate || '', time: f.wantTime || '' }), ...(f.pStudent && !same.pStudent ? { pStudent: f.pStudent } : {}), memo: [same.memo, (f.scope || []).length ? '진단 범위: ' + f.scope.join(', ') : '', f.note ? '신청 메모: ' + f.note : '', '(예약 신청 한 번 더 들어옴)'].filter(Boolean).join(' / ') });
           b.update(doc(db, 'forms', fid), { lead: same.id, up: Date.now(), ...carry });
           if (same.tok && same.tok !== fid && D.forms[same.tok]) b.update(doc(db, 'forms', same.tok), { st: 'closed', up: Date.now() });
           await b.commit(); continue; }
         const id = 'b_' + fid; const b = writeBatch(db);
-        b.set(doc(db, 'leads', id), { name: f.name || '', grade: f.grade || '', school: f.school || '', src: f.src || '학부모 직접 신청', pMother: f.pMother || '', pFather: '', pStudent: f.pStudent || '', date: f.wantDate || '', time: f.wantTime || '', st: 'booked', selfBook: true, fresh: true, tok: fid, memo: f.note ? '신청 메모: ' + f.note : '', ts: now(), up: TODAY }, { merge: true });
+        b.set(doc(db, 'leads', id), { name: f.name || '', grade: f.grade || '', school: f.school || '', src: f.src || '학부모 직접 신청', pMother: f.pMother || '', pFather: '', pStudent: f.pStudent || '', date: f.wantDate || '', time: f.wantTime || '', st: 'booked', selfBook: true, fresh: true, tok: fid, memo: [(f.scope || []).length ? '진단 범위: ' + f.scope.join(', ') : '', f.note ? '신청 메모: ' + f.note : ''].filter(Boolean).join(' / '), ts: now(), up: TODAY }, { merge: true });
         b.update(doc(db, 'forms', fid), { lead: id, up: Date.now() }); await b.commit();
       } catch (e) { console.warn('예약 신청 가져오기 실패', e); } continue; }
     if (f.st !== 'remote' || f.lead || adopting.has(fid)) continue; adopting.add(fid);
@@ -1185,7 +1187,7 @@ function render() {
   if (V.toast) html += '<div class="toast">' + esc(V.toast) + '</div>';
   const same = app.dataset.p === V.page + V.screen;
   app.innerHTML = html; app.dataset.p = V.page + V.screen;
-  Object.entries(keep).forEach(([id, k]) => { const el = document.getElementById(id); if (!el || el.disabled || id.startsWith('fn_') || id === 'dashD' || id === 'exSel') return; if ('c' in k) { if (id !== 'autoN' && id !== 'hwLateN') el.checked = k.c; } else { el.value = k.v; if (el.tagName === 'SELECT' && el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0; } });
+  Object.entries(keep).forEach(([id, k]) => { const el = document.getElementById(id); if (!el || el.disabled || id.startsWith('fn_') || id === 'dashD' || id === 'exSel') return; if ('c' in k) { if (id !== 'autoN' && id !== 'hwLateN' && id !== 'lateN') el.checked = k.c; } else { el.value = k.v; if (el.tagName === 'SELECT' && el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0; } });
   app.querySelectorAll('input[name=hwS],input[name=schCk]').forEach(el => { if (el.value in hw) el.checked = hw[el.value]; });
   { const lf = document.getElementById('leadF'); if (lf && V.modal === 'lead' && !V.editId) window.__leadV(lf); }
   if (focusId) { const el = document.getElementById(focusId); if (el) el.focus(); }
@@ -1210,9 +1212,14 @@ const fail = (e, m) => { console.error(e); toast(m || '저장하지 못했어요
 
 /* ---------- 데이터 ---------- */
 let unsubs = [];
+// 등원 지연 안심 알림·하원 누락 알림: 1분마다 확인 (태블릿·폰과 겹쳐도 한 번만 가요)
+setInterval(() => { if (!D.attLoaded || !D.students.length || !D.sched) return; const day = off(0);
+  runAlerts(db, { day, nowHm: hm(), students: active(), att: D.att[day] || {}, sched: D.sched, absSids: new Set(D.abs.filter(x => x.date === day).map(x => x.sid)), offDay: D.exams.some(e => evKind(e) === 'off' && onDay(e, day)), cfg: D.cfg }, 'pc', {
+    late: async (s, u, tx) => { push([s.id + '|parent'], tx, { tag: 'late' }); await sysP(s.id, tx).catch(() => { }); },
+    noout: async (l, tx) => { push(['teacher'], tx, { tag: 'noout' }); } }); }, 60000);
 // 저녁 식사 알림 날짜 동기화: 30초마다 확인, 바뀌었을 때만 서버로 (원장님 화면)
 setInterval(() => { if (isOwnerMe() && D.finLoaded && D.students.length) syncDinner(db, auth, dinnerDays(), nextWeekdays(TODAY, 14)); }, 30000);
-let schedT = null; const schedSoon = () => { clearTimeout(schedT); schedT = setTimeout(() => syncSched(db, { students: D.students, fin: isOwnerMe() ? D.fin : null, extra: D.extra, sched: D.sched, owner: isOwnerMe() && !!D.finLoaded, today: TODAY }), 1500); };
+let schedT = null; const schedSoon = () => { clearTimeout(schedT); schedT = setTimeout(() => syncSched(db, { students: D.students, fin: isOwnerMe() ? D.fin : null, extra: D.extra, sched: D.sched, owner: isOwnerMe() && !!D.finLoaded, today: TODAY, att: D.attLoaded ? D.att : null }), 1500); };
 // 출결 태블릿 번호 입력용: 학생별 휴대폰 뒤 4자리(학생 번호, 없으면 부모님 번호)를 students.p4에 맞춰 둠 (원장님 기기만)
 let p4T = null; const p4Soon = () => { if (!isOwnerMe()) return; clearTimeout(p4T); p4T = setTimeout(syncP4, 2000); };
 const p4Of = sid => { const ms = (D.members || []).filter(m => m.sid === sid && m.phone); const st = ms.filter(m => m.rel === 'student'); const use = st.length ? st : ms.filter(m => m.rel === 'mother' || m.rel === 'father'); return [...new Set(use.map(m => String(m.phone).replace(/\D/g, '').slice(-4)).filter(x => x.length === 4))].sort(); };
@@ -1228,7 +1235,7 @@ function subscribe() {
   L(doc(db, 'config', 'hid'), d => { D.hid = d.exists() ? d.data() : {}; sr(); });
   setTimeout(() => { syncTeacherSubs(db, auth); if (isOwnerMe()) syncOwnerSub(auth); }, 4000);
   L(collection(db, 'students'), s => { D.students = docs(s).sort((a, b) => a.name.localeCompare(b.name, 'ko')); p4Soon(); billSoon(); if (isOwnerMe()) { const nl = D.students.filter(x => x.left && !x.leftAt); if (nl.length) { const b = writeBatch(db); nl.forEach(x => b.update(doc(db, 'students', x.id), { leftAt: TODAY })); b.commit().catch(e => console.warn(e)); } } sr(); });
-  L(query(collection(db, 'att'), where('date', '>=', off(-400))), s => { D.att = {}; docs(s).forEach(x => { (D.att[x.date] || (D.att[x.date] = {}))[x.sid] = x; }); D.attLoaded = true; sr(); });
+  L(query(collection(db, 'att'), where('date', '>=', off(-400))), s => { D.att = {}; docs(s).forEach(x => { (D.att[x.date] || (D.att[x.date] = {}))[x.sid] = x; }); if (!D.attLoaded) setTimeout(schedSoon, 3000); D.attLoaded = true; sr(); });
   L(query(collection(db, 'msgs'), where('ts', '>=', now() - 150 * 864e5)), s => { D.threads = {}; docs(s).forEach(m => (D.threads[m.th] || (D.threads[m.th] = [])).push(m)); Object.values(D.threads).forEach(t => t.sort((a, b) => (a.ts || 0) - (b.ts || 0))); if (V.chat && V.page === 'msg') markRead(V.chat); sr(); });
   L(collection(db, 'hw'), s => { D.hw = docs(s); D.hwLoaded = true; sr(); hwSoon(); });
   L(collection(db, 'logs'), s => { D.logs = docs(s); sr(); });
@@ -1578,6 +1585,7 @@ app.addEventListener('change', async e => {
   const t = e.target;
   try {
     if (t.id === 'hwLateN') { await updateDoc(doc(db, 'config', 'main'), { hwLate: t.checked }); hwSoon(); return toast(t.checked ? '기한 지난 숙제 학부모 알림 켬' : '기한 지난 숙제 학부모 알림 끔'); }
+    if (t.id === 'lateN') { await updateDoc(doc(db, 'config', 'main'), { lateAlert: t.checked }); return toast(t.checked ? '등원 지연 안심 알림 켬' : '등원 지연 안심 알림 끔'); }
     if (t.id === 'autoN') { await updateDoc(doc(db, 'config', 'main'), { autoNotify: t.checked }); return toast(t.checked ? '자동 알림 켬' : '자동 알림 끔'); }
     if (t.id === 'hwFilter') { V.hwF = t.value; return render(); }
     if (t.classList.contains('lw')) {

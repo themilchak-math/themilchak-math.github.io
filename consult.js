@@ -119,6 +119,12 @@ function sigData(id) { const st = sigs[id]; if (!st || !st.strokes.length) retur
 /* ---------- 진단 예약 신청 (학부모님이 직접) ---------- */
 const GRADES = ['초4', '초5', '초6', '중1', '중2', '중3', '고1', '고2', '고3'];
 const BOOK_SRC = ['네이버 예약', '지인 소개', '블로그·검색', '전단·현수막', '기타'];
+// 진단 테스트 범위: 초6부터 고3까지 학기(고등은 과목) 중 최대 두 개
+const SCOPE_G = [['초등', ['초6-1', '초6-2']], ['중학교', ['중1-1', '중1-2', '중2-1', '중2-2', '중3-1', '중3-2']], ['고등학교', ['공통수학1 (고1-1)', '공통수학2 (고1-2)', '대수 (고2)', '미적분Ⅰ (고2)', '확률과 통계 (고2·3)', '미적분Ⅱ (고3)', '기하 (고3)']]];
+const SCOPE_ALL = SCOPE_G.flatMap(g => g[1]);
+const scopeHtml = a => { const on = a.scope || []; return '<div class="q"><span class="ql">진단 테스트 보고 싶은 범위 <span class="sub">(최대 두 학기 · 선택)</span></span>' +
+  SCOPE_G.map(([g, l]) => '<div class="sub" style="font-size:13px;margin:8px 0 4px">' + g + '</div><div class="opts sm">' + l.map(o => '<button type="button" class="opt m' + (on.includes(o) ? ' on' : '') + '" data-scope="' + esc(o) + '">' + esc(o) + '</button>').join('') + '</div>').join('') +
+  '<p class="mut" style="margin:8px 0 0">' + (on.length ? '선택: ' + on.map(esc).join(', ') : '잘 모르시면 비워 두세요. 학년에 맞춰 원장님이 정해 드려요.') + '</p></div>'; };
 function bookForm() {
   const a = S.a; const inp = (k, ph, type) => '<input type="' + (type || 'text') + '" data-in="' + k + '" value="' + esc(a[k] || '') + '" placeholder="' + esc(ph || '') + '"' + (type === 'tel' ? ' inputmode="numeric"' : '') + '>';
   const radio = (k, opts) => '<div class="opts sm">' + opts.map(o => '<button type="button" class="opt' + (a[k] === o ? ' on' : '') + '" data-k="' + k + '" data-v="' + esc(o) + '" data-t="r">' + esc(o) + '</button>').join('') + '</div>';
@@ -126,6 +132,7 @@ function bookForm() {
     '<div class="card"><h2>학생 정보</h2><div class="row2"><div class="q"><span class="ql">학생 이름</span>' + inp('name', '예: 홍길동') + '</div><div class="q"><span class="ql">학년</span><select data-in="grade">' + GRADES.map(x => '<option' + (x === (a.grade || '중1') ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></div></div>' +
     '<div class="q"><span class="ql">학교 <span class="sub">(선택)</span></span>' + inp('school', '예: 치동중') + '</div></div>' +
     '<div class="card"><h2>연락처</h2><div class="row2"><div class="q"><span class="ql">어머님(보호자) 휴대폰</span>' + inp('pMother', '010-0000-0000', 'tel') + '</div><div class="q"><span class="ql">학생 휴대폰</span>' + inp('pStudent', '010-0000-0000', 'tel') + '</div></div><p class="mut" style="margin:0">학생 휴대폰으로는 진단 전 학생 설문 링크만 보내 드려요.</p></div>' +
+    '<div class="card"><h2>진단 범위</h2>' + scopeHtml(a) + '</div>' +
     '<div class="card"><h2>희망 일정 <span class="sub" style="font-weight:400;color:var(--mut);font-size:14px">(선택 · 원장님이 확인 후 확정)</span></h2><div class="row2"><div class="q"><span class="ql">희망 날짜</span>' + inp('wantDate', '', 'date') + '</div><div class="q"><span class="ql">희망 시간</span>' + inp('wantTime', '', 'time') + '</div></div>' +
     '<div class="q"><span class="ql">어떻게 알고 오셨나요</span>' + radio('src', BOOK_SRC) + '</div><div class="q"><span class="ql">궁금한 점 <span class="sub">(선택)</span></span><textarea data-in="note" placeholder="아이 상황, 상담에서 듣고 싶은 이야기 등">' + esc(a.note || '') + '</textarea></div></div>' +
     '<div class="card"><h2>개인정보 수집·이용 동의</h2><p class="mut" style="margin:0 0 10px">수집 항목: 학생 이름·학년·학교, 보호자·학생 휴대폰 번호 · 목적: 진단 예약 연락과 상담 · 보유: 등록하지 않으면 마지막 상담 후 1년 뒤 파기 · <a href="./privacy.html" target="_blank">처리방침 전문</a></p>' + radio('agree', ['동의합니다', '동의하지 않습니다']) + (S.err ? '<p class="err">' + esc(S.err) + '</p>' : '') + '</div></main>' +
@@ -166,6 +173,7 @@ function render() {
 async function save(w, extra) { await updateDoc(doc(db, 'forms', TOK), { [w]: { ...S.a, ...(extra || {}), savedAt: Date.now() }, up: Date.now() }); S.f[w] = { ...S.a, ...(extra || {}) }; }
 
 app.addEventListener('click', async e => {
+  const sc = e.target.closest('[data-scope]'); if (sc) { const v = sc.dataset.scope; const l = S.a.scope || []; S.a.scope = l.includes(v) ? l.filter(x => x !== v) : l.length >= 2 ? [l[1], v] : l.concat(v); const y = scrollY; render(); scrollTo(0, y); return; }
   const o = e.target.closest('.opt'); if (o) {
     const k = o.dataset.k, v = o.dataset.v;
     if (o.dataset.t === 'r') S.a[k] = v;
@@ -191,7 +199,7 @@ app.addEventListener('click', async e => {
     if (!/^01\d{8,9}$/.test(ps)) { S.err = '학생 휴대폰 번호를 확인해 주세요'; return render(); }
     if (A.agree !== '동의합니다') { S.err = '개인정보 수집·이용에 동의해 주셔야 신청할 수 있어요'; return render(); }
     S.busy = true; render();
-    try { const ref = doc(collection(db, 'forms')); await setDoc(ref, { st: 'open', self: 'book', name: String(A.name).trim().slice(0, 20), grade: A.grade || '중1', school: String(A.school || '').trim().slice(0, 30), pMother: pm, pStudent: ps, src: A.src || '', wantDate: A.wantDate || '', wantTime: A.wantTime || '', note: String(A.note || '').slice(0, 500), ts: Date.now(), up: Date.now() });
+    try { const ref = doc(collection(db, 'forms')); await setDoc(ref, { st: 'open', self: 'book', name: String(A.name).trim().slice(0, 20), grade: A.grade || '중1', school: String(A.school || '').trim().slice(0, 30), pMother: pm, pStudent: ps, src: A.src || '', scope: (A.scope || []).filter(x => SCOPE_ALL.includes(x)).slice(0, 2), wantDate: A.wantDate || '', wantTime: A.wantTime || '', note: String(A.note || '').slice(0, 500), ts: Date.now(), up: Date.now() });
       await notifyT({ tok: ref.id }); location.replace(location.pathname + '?t=' + ref.id + '&w=booked'); }
     catch (er) { S.busy = false; S.err = '신청하지 못했어요. 인터넷 연결을 확인해 주세요.'; render(); }
     return;

@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(설정 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.4.4';
+export const KIOSK_VERSION = '1.5.0';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -12,6 +12,7 @@ import { sendPush } from './push.js';
 import { plannedOn } from './sched.js';
 import { lessonSummary } from './subjects.js';
 import { testsNotice } from './tests.js';
+import { runAlerts } from './alerts.js';
 
 const app = initializeApp(firebaseConfig, 'kiosk');
 const auth = getAuth(app);
@@ -69,7 +70,14 @@ function subscribe() {
   dataUnsub.push(onSnapshot(query(collection(db, 'tests'), where('date', '==', D.day)), s => { D.tests = s.docs.map(d => Object.assign({ id: d.id }, d.data())); }, er));
   dataUnsub.push(onSnapshot(collection(db, 'sched'), s => { D.sched = {}; s.docs.forEach(d => { D.sched[d.id] = d.data(); }); render(); }, er));
   dataUnsub.push(onSnapshot(collection(db, 'exams'), s => { D.exams = s.docs.map(d => d.data()); render(); }, er));
+  // 등원 지연 안심 알림에서 빼야 하는 오늘 미등원 일정·결석 통보
+  D.absSids = null; dataUnsub.push(onSnapshot(query(collection(db, 'abs'), where('date', '==', D.day)), s => { D.absSids = new Set(s.docs.map(d => d.data().sid)); }, er));
 }
+// 등원 지연 안심 알림(학부모)·밤 10시 반 하원 누락 알림(원장님): 1분마다 확인 (PC·원장님 앱과 겹쳐도 한 번만)
+setInterval(() => { if (!paired() || !navigator.onLine || !D.absSids || !D.students.length) return;
+  runAlerts(db, { day: D.day, nowHm: hm(), students: D.students, att: D.att, sched: D.sched, absSids: D.absSids, offDay: offDay(D.day), cfg: D.cfg }, 'kiosk', {
+    late: async (s, u, tx) => { pushOrQueue([s.id + '|parent'], tx, { prune: false }); await msgP(s.id, tx).catch(e => console.warn('msg', e)); },
+    noout: async (l, tx) => { pushOrQueue(['teacher'], tx, { tag: 'noout' }); } }); }, 60000);
 // 새벽 3시가 지나면 다음 날로
 setInterval(() => { const t = $('clk'); if (t) t.textContent = hm(); if (paired() && D.day !== off(0)) subscribe(); }, 5000);
 

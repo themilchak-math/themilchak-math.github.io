@@ -3,6 +3,8 @@
 // - days: 원장님 정산의 등원 요일(이번 달, 없으면 가장 최근 달) → 원장님 기기가 맞춰 둠
 // - extra: 보충 배정 날짜(어제 이후) → 원장님·부원장 기기가 맞춰 둠
 import { doc, setDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { usualTimes } from './alerts.js';
+// - usual: 요일별 평소 등원 시각(최근 8주 가운데 값) → 등원 지연 안심 알림에 써요 (att를 넘겨준 원장님·부원장 기기가 맞춤)
 
 function daysFor(sid, name, fin, ym) {
   const yms = Object.keys(fin || {}).filter(k => k <= ym && ((fin[k] || {}).rows || []).length).sort();
@@ -11,7 +13,7 @@ function daysFor(sid, name, fin, ym) {
   return { ym: use, days: [0, 1, 2, 3, 4, 5].map(i => !!(r && (r.d || [])[i])) };
 }
 let busy = false;
-export async function syncSched(db, { students, fin, extra, sched, owner, today }) {
+export async function syncSched(db, { students, fin, extra, sched, owner, today, att }) {
   if (busy || !students || !sched) return; busy = true;
   try {
     const ym = today.slice(0, 7); const y = new Date(new Date(today + 'T00:00').getTime() - 864e5); const from = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
@@ -21,6 +23,7 @@ export async function syncSched(db, { students, fin, extra, sched, owner, today 
       if (owner && fin) { const d = daysFor(s.id, s.name, fin, ym); if (d && (JSON.stringify(d.days) !== JSON.stringify(cur.days) || d.ym !== cur.ym)) { upd.days = d.days; upd.ym = d.ym; } }
       const ex = Object.keys(extra || {}).filter(d => d >= from && ((extra[d] || {}).sids || []).includes(s.id)).sort();
       if (JSON.stringify(ex) !== JSON.stringify(cur.extra || [])) upd.extra = ex;
+      if (att) { const u = usualTimes(s.id, att, today); if (JSON.stringify(u) !== JSON.stringify(cur.usual || {})) upd.usual = u; }
       if (Object.keys(upd).length) await setDoc(doc(db, 'sched', s.id), upd, { merge: true });
     }
   } catch (e) { console.warn('sched', e); } finally { busy = false; }
