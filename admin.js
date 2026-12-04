@@ -1453,7 +1453,7 @@ app.addEventListener('click', async e => {
       const f = formOf(l), ap = f && f.apply; let a0 = { name: l.name, school: l.school, grade: l.grade, birth: '', pMother: l.pMother, pFather: l.pFather, pStudent: l.pStudent, days: [0, 0, 0, 0, 0, 0], memo: leadSummary(l) + (l.memo ? ' / 상담: ' + l.memo : ''), _lead: l.id, _tok: f ? l.tok : '' };
       if (ap) { const gp = digits(ap.gPhone), d6 = [0, 0, 0, 0, 0, 0]; (ap.days || []).forEach(x => { if (x in DAYS_IDX) d6[DAYS_IDX[x]] = 1; });
         a0 = { ...a0, name: ap.name || l.name, school: ap.school || l.school, grade: ap.grade || l.grade, birth: ap.birth || '', pStudent: digits(ap.pStudent) || l.pStudent || '', pMother: ap.gRel === '모' ? gp : l.pMother || '', pFather: ap.gRel === '부' ? gp : l.pFather || '', days: d6, price: ap.price || 0,
-          memo: a0.memo + ' / 입학신청서: ' + [ap.cls && ap.cls + '반', ap.at && '등원 ' + ap.at, ap.way && '등원 방법 ' + ap.way, ap.start && '희망 ' + ap.start, ap.note].filter(Boolean).join(', '),
+          memo: a0.memo + ' / 입학신청서: ' + [ap.cls && ap.cls + '반', ap.at && '등원 ' + ap.at, ap.start && '희망 ' + ap.start, ap.note].filter(Boolean).join(', '),
           extraInfo: { addr: ap.addr || '', back: ap.back || '', guardian: (ap.gName || '') + (ap.gRel ? '(' + ap.gRel + ')' : ''), cls: ap.cls || '', start: ap.start || '' } };
         if (ap.gRel === '기타' && gp && !a0.pMother && !a0.pFather) a0.pMother = gp; }
       const r = await approveApply(a0);

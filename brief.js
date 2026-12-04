@@ -52,11 +52,11 @@ function applyDoc() {
     '<tr><th>학교 · 학년</th><td>' + v([a.school, a.grade].filter(Boolean).join(' ')) + '</td><th>학생 연락처</th><td>' + v(fmtP(a.pStudent)) + '</td></tr>' +
     '<tr><th>보호자 성명</th><td>' + v(a.gName) + ' &nbsp; ' + ['모', '부', '기타'].map(x => ck(x, a.gRel)).join('') + '</td><th>보호자 연락처</th><td>' + v(fmtP(a.gPhone)) + '</td></tr>' +
     '<tr><th>주소</th><td colspan="3">' + v(a.addr) + '</td></tr>' +
-    '<tr><th>귀가 방법</th><td>' + ['보호자 픽업', '도보', '대중교통'].map(x => ck(x, a.back)).join('') + '</td><th>입학 희망일</th><td>' + v(fmtD(a.start)) + '</td></tr>' +
+    '<tr><th>등원 방법</th><td>' + ['보호자 차량', '도보', '대중교통'].map(x => ck(x, a.back === '보호자 픽업' ? '보호자 차량' : a.back)).join('') + '</td><th>입학 희망일</th><td>' + v(fmtD(a.start)) + '</td></tr>' +
     '<tr><th>등록 경로</th><td colspan="3">' + ['지인', '온라인', '간판', '기타'].map(x => ck(x, a.src)).join('') + '</td></tr></tbody></table></div>' +
     '<div class="sec"><h2><span class="no">2</span>수강 과정</h2><table><tbody><tr><th>과정</th><td>' + CLASSES.map(c => ck(c.label, cls && cls.label)).join('') + '</td></tr>' +
     '<tr><th>교습비 (4주)</th><td>' + (a.price ? won(a.price) + '원' : '상담 후 안내') + ' <span class="mut">· 4주 단위 선납 · 교재비 별도 · 보충 추가 비용 없음</span></td></tr>' +
-    '<tr><th>희망 요일</th><td>' + ['월', '화', '수', '목', '금'].map(d => '<span class="ck' + ((a.days || []).includes(d) ? ' on' : '') + '">' + d + '</span>').join('') + ' &nbsp; 등원 가능 시각 ' + v(a.at) + '</td></tr><tr><th>등원 방법</th><td>' + v(a.way) + '</td></tr></tbody></table></div>' +
+    '<tr><th>희망 요일</th><td>' + ['월', '화', '수', '목', '금'].map(d => '<span class="ck' + ((a.days || []).includes(d) ? ' on' : '') + '">' + d + '</span>').join('') + ' &nbsp; 등원 가능 시각 ' + v(a.at) + '</td></tr></tbody></table></div>' +
     '<div class="sec"><h2><span class="no">3</span>상담 기초 조사</h2><table><tbody><tr><th>최근 성적</th><td>' + v(a.score) + '</td></tr><tr><th>현재 진도·교재</th><td>' + v(a.cur) + '</td></tr><tr><th>전달 사항</th><td>' + v(a.note) + '</td></tr></tbody></table></div>' +
     '<div class="sec rules"><h2><span class="no">4</span>운영 원칙 및 개인정보 동의</h2>' + RULES.map((r, i) => '<p><b>' + (i + 1) + '. ' + r[0] + '</b> — ' + esc(r[1]) + '</p>').join('') + '<p class="mut" style="font-size:12px">' + esc(CONSENT) + '</p><p>' + ck('동의합니다', a.agree) + ck('동의하지 않습니다', a.agree) + '</p></div>' +
     '<div class="sec"><p style="margin:0 0 6px">위 운영 원칙을 확인하고 입학을 신청합니다. &nbsp; ' + fmtD(a.date) + '</p><table><tbody><tr><th>보호자 서명</th><td>' + (a.signP ? '<img class="sig" src="' + esc(a.signP) + '">' : '') + '</td><th>학생 서명</th><td>' + (a.signS ? '<img class="sig" src="' + esc(a.signS) + '">' : '') + '</td></tr></tbody></table></div>' +
