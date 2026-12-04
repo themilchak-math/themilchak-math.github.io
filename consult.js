@@ -91,8 +91,9 @@ function applyForm() {
     '<div class="row2"><div class="q"><span class="ql">등원 방법</span>' + radio('back', ['보호자 차량', '도보', '대중교통']) + '</div><div class="q"><span class="ql">등록 경로</span>' + radio('src', ['지인', '온라인', '간판', '기타']) + '</div></div></div>' +
     '<div class="card"><h2>02 수강 과정 <span class="sub" style="font-weight:400;color:var(--mut);font-size:14px">4주 기준 교습비 · ' + (isHigh(g) ? '고등부' : '중등부') + '</span></h2><div class="cls">' +
     CLASSES.map(c => '<button type="button" class="opt' + (a.cls === c.k ? ' on' : '') + '" data-k="cls" data-v="' + c.k + '" data-t="r"><b>' + c.label + '</b>' + (c.hours ? '<small>' + c.hours + '시간 (일 4시간)</small><span class="p">' + won(priceOf(c.k, g)) + '원</span>' : '<small>원비는 상담 후 안내</small>') + '</button>').join('') + '</div>' +
-    '<div class="q" style="margin-top:16px"><span class="ql">희망 요일</span><div class="opts" style="grid-template-columns:repeat(5,1fr)">' + DAYS5.map(d => '<button type="button" class="opt m' + ((a.days || []).includes(d) ? ' on' : '') + '" data-k="days" data-v="' + d + '" data-t="m">' + d + '</button>').join('') + '</div></div>' +
-    '<div class="q"><span class="ql">등원 가능 시각</span>' + inp('at', '', 'time') + '</div>' +
+    '<div class="q" style="margin-top:16px"><span class="ql">희망 요일</span><div class="opts days6">' + DAYS5.concat('토').map(d => '<button type="button" class="opt m' + ((a.days || []).includes(d) ? ' on' : '') + '" data-k="days" data-v="' + d + '" data-t="m">' + d + '</button>').join('') + '</div></div>' +
+    '<div class="q"><span class="ql">평일 등원 시각</span><div class="opts sm">' + [['16:00', '오후 4시'], ['17:00', '오후 5시']].map(([v, l]) => '<button type="button" class="opt' + (a.at === v ? ' on' : '') + '" data-k="at" data-v="' + v + '" data-t="r">' + l + '</button>').join('') + '</div>' +
+    '<p class="mut" style="margin:8px 0 0">※ 토요일은 <b>오후 2시</b> 등원으로 고정이에요.</p></div>' +
     '<p class="mut" style="margin:0">※ 4주 단위 선납 · 교재비 별도 · 보충 추가 비용 없음 · 교습 시간: 하교 직후 ~ 밤 10시</p></div>' +
     '<div class="card"><h2>03 상담 기초 조사</h2><div class="q"><span class="ql">최근 성적 <span class="sub">(선택)</span></span>' + inp('score', '예: 내신 80점(3등급) / 모의고사 3등급') + '</div><div class="q"><span class="ql">현재 진도 · 교재 <span class="sub">(선택)</span></span>' + inp('cur') + '</div><div class="q"><span class="ql">전달 사항 <span class="sub">(선택)</span></span><textarea data-in="note" placeholder="학습 성향, 다른 학원 시간표 등">' + esc(a.note || '') + '</textarea></div></div>' +
     '<div class="card"><h2>04 운영 원칙 안내 및 개인정보 동의</h2>' + RULES.map((r, i) => '<p class="rule"><b>' + (i + 1) + '. ' + r[0] + '</b><span>' + r[1] + '</span></p>').join('') +
@@ -209,6 +210,7 @@ app.addEventListener('click', async e => {
     if (need) { S.err = need[1] + '을(를) 적어 주세요'; return render(); }
     if (!/^01\d{8,9}$/.test(digits(A.gPhone)) || (A.pStudent && !/^01\d{8,9}$/.test(digits(A.pStudent)))) { S.err = '휴대폰 번호를 확인해 주세요'; return render(); }
     if (A.cls !== 'E' && !(A.days || []).length) { S.err = '희망 요일을 골라 주세요'; return render(); }
+    if ((A.days || []).some(d => d !== '토') && A.at !== '16:00' && A.at !== '17:00') { S.err = '평일 등원 시각(오후 4시 또는 5시)을 골라 주세요'; return render(); }
     if (A.agree !== '동의합니다') { S.err = '개인정보 수집·이용에 동의해 주셔야 신청할 수 있어요'; return render(); }
     const sp = sigData('sigP'); if (!sp) { S.err = '보호자 서명을 해 주세요'; return render(); }
     S.busy = true; render();
