@@ -154,8 +154,12 @@ function bookedDone() {
 
 /* ---------- 완료 ---------- */
 function done(w) {
+  const A = (S.a && S.a.cls ? S.a : (S.f && S.f.apply)) || {}; const cl = CLASSES.find(c => c.k === A.cls); const pr = A.cls ? priceOf(A.cls, A.grade) : 0;
+  const pay = w === 'apply' ? '<div class="paybox"><b>💳 교습비 납부 안내</b><ol><li>원장님이 신청서를 확인하고 등록을 확정하면 <b>결제선생 청구서</b> 문자가 보호자 휴대폰' + (A.gPhone ? '(<b>' + esc(fmtP(A.gPhone)) + '</b>)' : '') + '으로 가요.</li><li>문자 속 청구서를 눌러 <b>카드 또는 계좌이체</b>로 결제하시면 끝이에요.</li></ol>' +
+    (cl && pr ? '<div class="payamt"><span>첫 4주 교습비 · ' + esc(cl.label) + '</span><b>' + won(pr) + '원</b></div>' : '') +
+    '<p class="mut" style="margin:6px 0 0;font-size:13px">형제 할인 등은 원장님이 청구서에 반영해요. 교재비와 저녁 식대는 쓴 만큼 다음 달 교습비와 함께 청구돼요.</p></div>' : '';
   const qrBox = w === 'apply' ? '<p style="margin:22px 0 4px"><b>지금 휴대폰으로 교습소 앱을 설치해 주세요</b></p><p class="mut" style="margin:0">출결·수업 기록·알림을 받는 재원생·학부모 전용 앱이에요. 휴대폰 카메라로 찍으세요.</p><div class="qr" id="qrBox"></div>' : '';
-  return top() + '<main><div class="card done"><div class="ic">' + (w === 'apply' ? '🎉' : '✅') + '</div><h1>' + (w === 'apply' ? '입학 신청이 완료됐어요' : '감사합니다!') + '</h1><p class="lead">' + (w === 'apply' ? '원장님이 확인 후 첫 등원 일정과 앱 가입 안내를 보내 드려요.' : TITLE[w] + '를 원장님께 전달했어요.' + (w === 'parent' ? ' 테스트가 끝나면 1:1 결과 브리핑에서 함께 보실 거예요.' : '')) + '</p>' + qrBox + (REMOTE ? '' : '<div style="margin-top:14px"><button class="btn" data-act="hub">처음 화면으로</button></div>') + '</div></main>';
+  return top() + '<main><div class="card done"><div class="ic">' + (w === 'apply' ? '🎉' : '✅') + '</div><h1>' + (w === 'apply' ? '입학 신청이 완료됐어요' : '감사합니다!') + '</h1><p class="lead">' + (w === 'apply' ? '원장님이 확인 후 첫 등원 일정과 앱 가입 안내를 보내 드려요.' : TITLE[w] + '를 원장님께 전달했어요.' + (w === 'parent' ? ' 테스트가 끝나면 1:1 결과 브리핑에서 함께 보실 거예요.' : '')) + '</p>' + pay + qrBox + (REMOTE ? '' : '<div style="margin-top:14px"><button class="btn" data-act="hub">처음 화면으로</button></div>') + '</div></main>';
 }
 
 function render() {

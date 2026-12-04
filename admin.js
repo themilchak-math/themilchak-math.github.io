@@ -8,6 +8,7 @@ import { pushState, enablePush, sendPush, pushErrorText, announceUpdate, syncTea
 import { syncSched } from './sched.js';
 import { createTyping, TYPING_CSS, typingHtml } from './typing.js';
 import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from './meal.js';
+import { CLASSES } from './forms.js';
 import { LEAD_SRC, LEAD_ST, LEAD_REACT, stLabel, leadPhone, leadTodo, leadSummary } from './leads.js';
 import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
@@ -22,7 +23,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.42.0';
+const ADMIN_VERSION = '2.43.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -764,6 +765,8 @@ function leadDash() {
     t.late.map(l => row(l, fmtD(l.date) + ' 진단 · <b style="color:var(--warn)">결과를 아직 안 적었어요</b>')).join('') +
     (t.fresh || []).map(l => row(l, '<b style="color:var(--pri)">📅 학부모님이 진단을 신청했어요</b>' + (l.date ? ' · 희망 ' + fmtD(l.date) + ' ' + (l.time || '') : '') + ' · 날짜 확정 후 [기록]에서 저장')).join('') +
     t.remote.map(l => row(l, '<b style="color:var(--pri)">📝 비대면 입학신청서가 들어왔어요</b> · [진단·상담]에서 확인 후 등록 처리')).join('') +
+    (t.bill || []).map(l => '<div class="row" style="flex-wrap:wrap;gap:6px"><div class="grow"><b>' + esc(l.name) + '</b> <span class="sub">새로 등록</span><div class="sub"><b style="color:#00a37a">💳 첫 달 교습비 결제선생 청구서를 보내 주세요</b> · ' + esc([l.bill.cls, l.bill.amt ? won(l.bill.amt) + '원' : '금액은 정산에서 확인', l.bill.phone && '보호자 ' + fmtP(l.bill.phone)].filter(Boolean).join(' · ')) + '</div></div>' +
+      (l.bill.amt ? '<button class="btn xs ghost" data-a="billCopy" data-id="' + l.id + '">금액 복사</button>' : '') + '<a class="btn xs" style="background:#00c896" href="' + PAYSSAM_URL + '" target="_blank" rel="noopener">💳 결제선생 열기</a><button class="btn xs ghost" data-a="billSent" data-id="' + l.id + '">보냈어요 ✓</button></div>').join('') +
     t.call.map(l => row(l, '<b style="color:var(--acc)">연락할 날 ' + fmtD(l.next) + '</b> · ' + (l.react ? esc(l.react) + ' · ' : '') + esc((l.memo || l.rec || '').slice(0, 40)))).join('') + '</section>';
 }
 function pLeads() {
@@ -1445,6 +1448,8 @@ app.addEventListener('click', async e => {
       const at = (document.getElementById('ch_' + id) || {}).value || hh(c.from); await updateDoc(doc(db, 'calls', id), { st: 'ok', at }); const tx = '[상담 확정] ' + fmtD(c.date) + ' ' + at + '에 원장님이 전화드릴게요.'; push([th], tx, { tag: 'call' }); await msg(th, c.sid, 's', tx).catch(() => { });
       const ok = await scheduleRemind(db, auth, { ...c, at }, c.who); return toast(c.who + ' ' + at + ' 상담 확정' + (ok ? ' · 10분 전에 알려 드릴게요' : ' · 알림 예약은 못 했어요'));
     }
+    if (a === 'billCopy') { const l = D.leads.find(x => x.id === id); if (!l || !l.bill) return; const t = String(l.bill.amt || ''); try { await navigator.clipboard.writeText(t); toast(won(l.bill.amt) + '원 복사했어요 · 결제선생 청구 금액에 붙여넣으세요'); } catch (e) { prompt('청구 금액', t); } return; }
+    if (a === 'billSent') { { const l = D.leads.find(x => x.id === id); if (!l || !l.bill) return; await updateDoc(doc(db, 'leads', id), { bill: { ...l.bill, sent: true } }); } return toast('청구서 보냄으로 표시했어요 · 결제가 들어오면 정산에서 납부 체크해 주세요'); }
     if (a === 'leadT') { V.leadT = v; return render(); }
     if (a === 'leadLost' || a === 'leadReopen') { const l = D.leads.find(x => x.id === id); if (!l) return; await updateDoc(doc(db, 'leads', id), { st: a === 'leadLost' ? 'lost' : 'done', up: TODAY }); if (a === 'leadLost' && l.tok && D.forms[l.tok] && D.forms[l.tok].st === 'open') await updateDoc(doc(db, 'forms', l.tok), { st: 'closed', up: Date.now() }).catch(() => { }); return toast(l.name + (a === 'leadLost' ? ' · 등록 안 함으로 정리했어요' : ' · 다시 진행 중으로 옮겼어요')); }
     if (a === 'leadDel') { if (!isOwnerMe()) return toast('삭제는 원장님만 할 수 있어요'); if (V.confirmLeadDel !== id) { V.confirmLeadDel = id; render(); setTimeout(() => { if (V.confirmLeadDel === id) { V.confirmLeadDel = null; render(); } }, 4000); return; } V.confirmLeadDel = null; { const l = D.leads.find(x => x.id === id); if (l && l.tok && l.st !== 'enrolled') await deleteDoc(doc(db, 'forms', l.tok)).catch(() => { }); if (l && l.share) await deleteDoc(doc(db, 'shares', l.share)).catch(() => { }); } await deleteDoc(doc(db, 'leads', id)); V.modal = null; V.editId = null; render(); return toast('진단 기록을 삭제했어요'); }
@@ -1484,6 +1489,8 @@ app.addEventListener('click', async e => {
           extraInfo: { addr: ap.addr || '', back: ap.back || '', guardian: (ap.gName || '') + (ap.gRel ? '(' + ap.gRel + ')' : ''), cls: ap.cls || '', start: ap.start || '' } };
         if (ap.gRel === '기타' && gp && !a0.pMother && !a0.pFather) a0.pMother = gp; }
       const r = await approveApply(a0);
+      // 첫 달 교습비 청구 할 일: 대시보드에 [금액 복사][결제선생 열기][보냄] 줄이 생겨요
+      try { const cl = ap && CLASSES.find(c => c.k === ap.cls); await updateDoc(doc(db, 'leads', id), { bill: { amt: (ap && ap.price) || 0, cls: cl ? cl.label : '', phone: (ap && digits(ap.gPhone)) || l.pMother || l.pFather || '', name: a0.name, sent: false, at: TODAY } }); } catch (e) { console.warn(e); }
       V.page = 'students'; V.modal = 'invite'; V.inviteSids = [r.sid]; V.invQR = null; render(); return toast(l.name + ' 등록 완료' + (r.auto ? ' · 형제 부모님 계정에 자동 연결' : '') + ' · 설치 안내 문자를 보내 주세요');
     }
     if (a === 'goPurge') { V.page = 'students'; V.stuV = 'list'; V.openLeft = true; return render(); }
