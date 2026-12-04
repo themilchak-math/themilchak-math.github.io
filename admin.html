@@ -82,7 +82,22 @@ table.log select,table.log input:not([type=checkbox]){width:100%}table.log tr.ca
 .mf{display:flex;gap:8px;margin-top:6px}
 .login{display:grid;place-items:center;height:100%;grid-column:1/-1;padding:20px}.login .card{width:min(400px,100%);display:flex;flex-direction:column;gap:10px}.login label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:13px}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:12px;z-index:30;max-width:80%}
+.mtop,.mbot,.mmenu{display:none}
 @media(max-width:800px){.ng{display:none}.todo{padding:12px 14px 4px}
+aside{display:none!important}
+.mtop{display:flex;position:sticky;top:0;z-index:15;align-items:center;justify-content:space-between;gap:8px;background:var(--pri);color:#fff;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top));box-shadow:0 2px 10px rgba(0,0,0,.12)}.mtop b{font-size:17px}
+.mmb{border:0;background:rgba(255,255,255,.18);color:#fff;font:700 14px inherit;padding:8px 12px;border-radius:10px;cursor:pointer}
+.mbot{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:16;background:#fff;border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+.mbot button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:1px;font:600 11.5px inherit;color:var(--mut);padding:5px 0;position:relative;cursor:pointer;min-height:50px}.mbot button span{font-size:19px;line-height:1.2}.mbot button.on{color:var(--pri)}.mbot .badge{position:absolute;top:1px;left:calc(50% + 6px);margin:0}
+.mmenu{display:block;position:fixed;inset:0;z-index:25;background:rgba(8,10,30,.45)}.mm{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:20px 20px 0 0;padding:14px 14px calc(16px + env(safe-area-inset-bottom));max-height:85vh;overflow:auto}
+.mmh{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}.mmh b{font-size:17px}.mmh button{border:0;background:var(--soft);border-radius:10px;padding:7px 12px;font:600 13px inherit;cursor:pointer}
+.mmg{font-size:12.5px;font-weight:700;color:var(--mut);margin:12px 2px 6px}
+.mmgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.mmgrid button{border:1px solid var(--line);background:#fff;border-radius:14px;padding:12px 4px;display:flex;flex-direction:column;align-items:center;gap:4px;font:600 13.5px inherit;color:var(--ink);cursor:pointer;position:relative;min-height:74px}.mmgrid button span{font-size:22px}.mmgrid button.on{border-color:var(--pri);color:var(--pri);background:#f1f3ff}.mmgrid .badge{position:absolute;top:6px;right:8px;margin:0}
+.mmf{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}.mmf button,.mmf a{border:0;background:var(--soft);border-radius:10px;padding:9px 12px;font:600 13px inherit;color:var(--ink);text-decoration:none;cursor:pointer}.mmf span{margin-left:auto;font-size:12px;color:var(--mut)}
+main{padding-bottom:90px!important}
+.row{flex-wrap:wrap}.row .grow{min-width:min(100%,220px)}
+.btn.xs{padding:7px 11px;font-size:13px}.btn.sm{padding:9px 13px}
+
 /* 폰: 위쪽 한 줄 메뉴(옆으로 밀기) + 화면 전체 스크롤 + 넓은 표는 카드 안에서 옆으로 밀기 */
 #app{display:block;height:auto}
 aside{position:sticky;top:0;z-index:15;flex-direction:row;align-items:center;flex-wrap:nowrap;gap:6px;padding:8px 8px calc(8px) 10px;box-shadow:0 2px 10px rgba(0,0,0,.12)}

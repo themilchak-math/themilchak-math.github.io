@@ -9,6 +9,7 @@ import { syncSched } from './sched.js';
 import { createTyping, TYPING_CSS, typingHtml } from './typing.js';
 import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from './meal.js';
 import { CLASSES } from './forms.js';
+import { enrollLead as enrollFromLead, adoptForms } from './enroll.js';
 import { LEAD_SRC, LEAD_ST, LEAD_REACT, stLabel, leadPhone, leadTodo, leadSummary } from './leads.js';
 import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
@@ -23,7 +24,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.44.0';
+const ADMIN_VERSION = '2.45.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -169,6 +170,18 @@ const tip = t => ' <span class="tip" title="' + esc(t) + '">i</span>';
 const bkDue = () => { const lb = (D.cfg && D.cfg.lastBackup) || ''; return !(lb && lb >= off(-30)); };
 const STAFF_PAGES = ['dash', 'att', 'log', 'hw', 'lead', 'notice', 'msg']; // 부원장이 쓸 수 있는 메뉴
 const navList = () => NAV0.filter(([k]) => isOwnerMe() || STAFF_PAGES.includes(k));
+// 폰으로 열었을 때: 위에는 지금 화면 이름 + [☰ 전체 메뉴], 아래에는 자주 쓰는 4개 탭 (PC 화면에선 안 보여요)
+const ICO = { dash: '🏠', att: '✅', log: '📝', hw: '📚', msg: '💬', students: '👥', lead: '🔎', fin: '💳', exam: '📅', notice: '📢', staff: '🧑‍🏫', set: '⚙️' };
+function mobileBars() {
+  const L = navList(); const nm = (L.find(([k]) => k === V.page) || ['', '대시보드'])[1];
+  const bot = (isOwnerMe() ? ['dash', 'att', 'lead', 'fin'] : ['dash', 'att', 'lead', 'msg']).filter(k => L.some(([x]) => x === k));
+  const lab = k => ({ dash: '홈', att: '출결', lead: '진단', fin: '정산', msg: '메시지' }[k]);
+  const menu = V.mMenu ? '<div class="mmenu" data-a="mMenu"><div class="mm" data-a="noop"><div class="mmh"><b>전체 메뉴</b><button data-a="mMenu">닫기 ✕</button></div>' +
+    [['매일', L.filter(([k]) => NAV_DAILY.includes(k))], ['관리', L.filter(([k]) => !NAV_DAILY.includes(k))]].map(([g, arr]) => '<div class="mmg">' + g + '</div><div class="mmgrid">' + arr.map(([k, l]) => '<button data-a="go" data-v="' + k + '" class="' + (V.page === k ? 'on' : '') + '"><span>' + (ICO[k] || '•') + '</span>' + l + navBadge(k) + '</button>').join('') + '</div>').join('') +
+    '<div class="mmf"><button data-a="appUpd">⟳ ' + (V.newVer ? '새 버전 v' + esc(V.newVer) : '업데이트') + '</button><a href="./" target="_blank">📱 폰 앱</a><button data-a="logout">로그아웃</button><span>관리자 v' + ADMIN_VERSION + '</span></div></div></div>' : '';
+  return '<div class="mtop"><b>' + esc(nm) + '</b><button data-a="mMenu" class="mmb">☰ 전체 메뉴' + (V.newVer ? ' <i class="nb">N</i>' : '') + '</button></div>' +
+    '<nav class="mbot">' + bot.map(k => '<button data-a="go" data-v="' + k + '" class="' + (V.page === k ? 'on' : '') + '"><span>' + ICO[k] + '</span>' + lab(k) + navBadge(k) + '</button>').join('') + '<button data-a="mMenu" class="' + (V.mMenu ? 'on' : '') + '"><span>☰</span>전체</button></nav>' + menu;
+}
 function navBadge(k) {
   const n = k === 'dash' ? mPending().length + pending().length + D.apply.length : k === 'students' ? mPending().length + D.apply.length : k === 'msg' ? unreadAll() : k === 'hw' ? D.hw.filter(h => h.st === 'done').length : k === 'staff' ? D.staff.filter(x => x.st === 'pending').length : k === 'lead' ? leadTodo(D.leads, TODAY, off(1)).n : k === 'school' ? active().filter(s => !s.school).length : k === 'set' ? (isOwnerMe() && bkDue() ? 1 : 0) : 0;
   return n ? '<span class="badge">' + n + '</span>' : '';
@@ -728,30 +741,7 @@ function formBox(l) {
     (V.formQR === l.id ? '<div style="text-align:center;margin-top:10px"><div id="formQRBox" style="display:inline-block;padding:12px;background:#fff;border-radius:14px"></div><p class="sub">학부모님 폰 카메라로 찍으면 설문이 바로 열려요</p></div>' : '') + '</div>';
 }
 // 비대면 입학신청서(join.html → consult.html?remote=1)가 들어오면 진단·상담 목록에 한 줄로 만들어요 (id가 고정이라 여러 기기에서 열려 있어도 한 번만)
-const adopting = new Set();
-async function adoptRemote() {
-  for (const [fid, f] of Object.entries(D.forms)) {
-    if (f.self === 'book' && !f.lead && !adopting.has(fid)) { adopting.add(fid);
-      try {
-        // 같은 어머님 번호·같은 학생 이름으로 진행 중인 기록이 있으면 새 줄 대신 그 줄에 합쳐요
-        const same = D.leads.find(l => l.st !== 'enrolled' && l.st !== 'lost' && digits(l.pMother) === digits(f.pMother) && (l.name || '').trim() === (f.name || '').trim());
-        // 새로 받은 링크(어머님이 지금 쓰는 중)를 살리고, 예전 링크에 적어 둔 설문·신청서는 새 링크로 옮긴 뒤 예전 링크는 닫아요
-        if (same) { const of = (same.tok && D.forms[same.tok]) || {}; const carry = {}; ['parent', 'student', 'apply'].forEach(k => { if (of[k] && !f[k]) carry[k] = of[k]; }); const b = writeBatch(db);
-          b.update(doc(db, 'leads', same.id), { fresh: true, up: TODAY, tok: fid, ...(same.date ? {} : { date: f.wantDate || '', time: f.wantTime || '' }), ...(f.pStudent && !same.pStudent ? { pStudent: f.pStudent } : {}), memo: [same.memo, (f.scope || []).length ? '진단 범위: ' + f.scope.join(', ') : '', f.note ? '신청 메모: ' + f.note : '', '(예약 신청 한 번 더 들어옴)'].filter(Boolean).join(' / ') });
-          b.update(doc(db, 'forms', fid), { lead: same.id, up: Date.now(), ...carry });
-          if (same.tok && same.tok !== fid && D.forms[same.tok]) b.update(doc(db, 'forms', same.tok), { st: 'closed', up: Date.now() });
-          await b.commit(); continue; }
-        const id = 'b_' + fid; const b = writeBatch(db);
-        b.set(doc(db, 'leads', id), { name: f.name || '', grade: f.grade || '', school: f.school || '', src: f.src || '학부모 직접 신청', pMother: f.pMother || '', pFather: '', pStudent: f.pStudent || '', date: f.wantDate || '', time: f.wantTime || '', st: 'booked', selfBook: true, fresh: true, tok: fid, memo: [(f.scope || []).length ? '진단 범위: ' + f.scope.join(', ') : '', f.note ? '신청 메모: ' + f.note : ''].filter(Boolean).join(' / '), ts: now(), up: TODAY }, { merge: true });
-        b.update(doc(db, 'forms', fid), { lead: id, up: Date.now() }); await b.commit();
-      } catch (e) { console.warn('예약 신청 가져오기 실패', e); } continue; }
-    if (f.st !== 'remote' || f.lead || adopting.has(fid)) continue; adopting.add(fid);
-    try { const id = 'r_' + fid; const a = f.apply || {}; const b = writeBatch(db);
-      b.set(doc(db, 'leads', id), { name: f.name || a.name || '', grade: f.grade || a.grade || '', school: f.school || a.school || '', src: '온라인 신청', pMother: a.gRel === '모' ? digits(a.gPhone) : '', pFather: a.gRel === '부' ? digits(a.gPhone) : '', pStudent: digits(a.pStudent), date: '', time: '', st: 'booked', remote: true, tok: fid, memo: '', ts: now(), up: TODAY }, { merge: true });
-      b.update(doc(db, 'forms', fid), { lead: id, up: Date.now() }); await b.commit();
-    } catch (e) { console.warn('비대면 신청 가져오기 실패', e); }
-  }
-}
+const adoptRemote = () => adoptForms(db, { forms: D.forms, leads: D.leads, today: TODAY });
 // 등록하지 않은 진단 기록의 마지막 활동일(수정일·진단일·만든 날 중 가장 늦은 날)이 1년 지났으면 파기 대상 — 예약만 하고 안 온 기록·비대면 신청서도 포함
 const leadLastDay = l => [l.up, l.date, l.ts ? ds(new Date(l.ts)) : ''].filter(x => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x)).sort().pop() || '';
 const leadExpired = l => l.st !== 'enrolled' && leadLastDay(l) && leadLastDay(l) < off(-365);
@@ -782,15 +772,9 @@ function leadDash() {
 }
 // 진단 기록 → 학생 등록 (입학신청서 내용으로 학생·앱 연결 번호·학생명부·이번 달 정산 줄). paid면 정산 원비 납부 체크까지
 async function enrollLead(l, paid) {
-      const f = formOf(l), ap = f && f.apply; let a0 = { name: l.name, school: l.school, grade: l.grade, birth: '', pMother: l.pMother, pFather: l.pFather, pStudent: l.pStudent, days: [0, 0, 0, 0, 0, 0], memo: leadSummary(l) + (l.memo ? ' / 상담: ' + l.memo : ''), _lead: l.id, _tok: f ? l.tok : '' };
-      if (ap) { const gp = digits(ap.gPhone), d6 = [0, 0, 0, 0, 0, 0]; (ap.days || []).forEach(x => { if (x in DAYS_IDX) d6[DAYS_IDX[x]] = 1; });
-        a0 = { ...a0, name: ap.name || l.name, school: ap.school || l.school, grade: ap.grade || l.grade, birth: ap.birth || '', pStudent: digits(ap.pStudent) || l.pStudent || '', pMother: ap.gRel === '모' ? gp : l.pMother || '', pFather: ap.gRel === '부' ? gp : l.pFather || '', days: d6, price: ap.price || 0,
-          memo: a0.memo + ' / 입학신청서: ' + [ap.cls && ap.cls + '반', ap.at && '등원 ' + ap.at, ap.start && '희망 ' + ap.start, ap.note].filter(Boolean).join(', '),
-          extraInfo: { addr: ap.addr || '', back: ap.back || '', guardian: (ap.gName || '') + (ap.gRel ? '(' + ap.gRel + ')' : ''), cls: ap.cls || '', start: ap.start || '' } };
-        if (ap.gRel === '기타' && gp && !a0.pMother && !a0.pFather) a0.pMother = gp; }
-      if (paid) a0.paidFee = TODAY;
-      const r = await approveApply(a0); if (paid) await updateDoc(doc(db, 'leads', l.id), { 'paidAt': TODAY }).catch(() => { });
-      return r;
+  const r = await enrollFromLead(db, l, formOf(l), { members: D.members, today: TODAY, paid });
+  if (V.finEdit && V.finEdit.ym === TODAY.slice(0, 7) && !V.finDirty) { V.finEdit = null; V.ym = null; } // 정산을 다시 열 때 새 줄이 보이게
+  return r;
 }
 function pLeads() {
   const all = D.leads; const t = V.leadT || 'open';
@@ -1236,7 +1220,7 @@ function render() {
     if (!isOwnerMe() && !STAFF_PAGES.includes(V.page)) V.page = 'dash';
     try { page = ({ dash: pDash, qr: pAtt, students: pPeople, att: pAtt, log: pLog, hw: pHw, exam: pExam, school: pPeople, fin: pFin, lead: pLeads, roster: pPeople, notice: pNotice, msg: pMsg, staff: pStaff, set: pSet }[V.page] || pDash)(); }
     catch (e) { console.error(e); page = '<section class="card"><p class="err">화면 오류: ' + esc(e.message) + '</p></section>'; }
-    html = '<aside><div class="brand">더밀착수학<span style="font:500 12px \'Noto Sans KR\',sans-serif;opacity:.7;margin-left:6px;vertical-align:2px">v' + ADMIN_VERSION + '</span><small style="display:flex;align-items:center;gap:8px">관리자 <button data-a="appUpd" title="최신 버전으로 다시 불러오기" style="font:600 11px \'Noto Sans KR\',sans-serif;color:#fff;background:' + (V.newVer ? '#ff5a5f' : 'rgba(255,255,255,.18)') + ';border:0;border-radius:999px;padding:2px 8px;line-height:1.5;cursor:pointer">' + (V.updBusy ? '불러오는 중…' : V.newVer ? '⟳ 새 버전 v' + esc(V.newVer) : '⟳ 업데이트') + '</button></small></div><nav>' + navList().map(([k, l], i, arr) => (i === 0 ? '<div class="ng">매일</div>' : NAV_DAILY.includes(arr[i - 1][0]) && !NAV_DAILY.includes(k) ? '<div class="ng">관리</div>' : '') + '<button data-a="go" data-v="' + k + '" class="' + (V.page === k ? 'on' : '') + '">' + l + navBadge(k) + '</button>').join('') + '</nav><div class="foot"><a href="./" target="_blank">폰 앱 열기</a><a href="./install.html" target="_blank">설치 안내 페이지</a><a href="./privacy.html" target="_blank">개인정보 처리방침</a><button data-a="logout">로그아웃</button></div></aside><main>' + page + '</main>' + modalHtml();
+    html = '<aside><div class="brand">더밀착수학<span style="font:500 12px \'Noto Sans KR\',sans-serif;opacity:.7;margin-left:6px;vertical-align:2px">v' + ADMIN_VERSION + '</span><small style="display:flex;align-items:center;gap:8px">관리자 <button data-a="appUpd" title="최신 버전으로 다시 불러오기" style="font:600 11px \'Noto Sans KR\',sans-serif;color:#fff;background:' + (V.newVer ? '#ff5a5f' : 'rgba(255,255,255,.18)') + ';border:0;border-radius:999px;padding:2px 8px;line-height:1.5;cursor:pointer">' + (V.updBusy ? '불러오는 중…' : V.newVer ? '⟳ 새 버전 v' + esc(V.newVer) : '⟳ 업데이트') + '</button></small></div><nav>' + navList().map(([k, l], i, arr) => (i === 0 ? '<div class="ng">매일</div>' : NAV_DAILY.includes(arr[i - 1][0]) && !NAV_DAILY.includes(k) ? '<div class="ng">관리</div>' : '') + '<button data-a="go" data-v="' + k + '" class="' + (V.page === k ? 'on' : '') + '">' + l + navBadge(k) + '</button>').join('') + '</nav><div class="foot"><a href="./" target="_blank">폰 앱 열기</a><a href="./install.html" target="_blank">설치 안내 페이지</a><a href="./privacy.html" target="_blank">개인정보 처리방침</a><button data-a="logout">로그아웃</button></div></aside>' + mobileBars() + '<main>' + page + '</main>' + modalHtml();
   }
   if (V.toast) html += '<div class="toast">' + esc(V.toast) + '</div>';
   const same = app.dataset.p === V.page + V.screen;
@@ -1406,7 +1390,8 @@ app.addEventListener('click', async e => {
   if (el.dataset.a === 'close' && e.target !== el) return;
   const a = el.dataset.a, id = el.dataset.id, v = el.dataset.v;
   try {
-    if (a === 'go') { if (window.innerWidth <= 800) window.scrollTo(0, 0); V.page = v; if (v === 'msg' && V.chat) markRead(V.chat); return render(); }
+    if (a === 'mMenu') { V.mMenu = !V.mMenu; return render(); }
+    if (a === 'go') { V.mMenu = false; if (window.innerWidth <= 800) window.scrollTo(0, 0); V.page = v; if (v === 'msg' && V.chat) markRead(V.chat); return render(); }
     if (a === 'pushOn') { try { await enablePush(db, auth.currentUser.uid, ['teacher']); syncTeacherSubs(db, auth); if (isOwnerMe()) syncOwnerSub(auth); toast('이 PC에서 알림이 켜졌어요'); } catch (e) { toast(pushErrorText(e)); } return render(); }
     if (a === 'pushHide') { V.pushHide = true; try { localStorage.setItem('tmm-adm-pushhide', String(Date.now() + 14 * 864e5)); } catch (e) { } return render(); }
     if (a === 'logout') { await signOut(auth); return; }

@@ -14,6 +14,8 @@ import { openScanner } from './scan.js';
 import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
 import { runAlerts } from './alerts.js';
+import { enrollLead, adoptForms, billOf } from './enroll.js';
+import { leadTodo, leadPhone, stLabel, LEAD_REACT } from './leads.js';
 import { TEST_KINDS, testData, testsHtml, testText, testsNotice, reData, retriesOf } from './tests.js';
 const TSUBJS=SUBJS.filter(x=>x!==ACT);
 // 평가·문제 결과 입력 상태: 학생·과목을 고르면 수업 기록처럼 진도 과정·단원 목록이 따라와요 (단원 여러 개, 안 고르면 전 범위)
@@ -27,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.21.1';
+const APP_VERSION = '2.22.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -73,6 +75,8 @@ const IC={
   hw:'<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h5"/>',
   log:'<path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/>',
   comm:'<path d="M4 5h16v11H9l-5 4z"/>',
+  lead:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8.5 11h5M11 8.5v5"/>',
+  pay:'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
   note:'<path d="M5 4h14v16H5zM9 9h6M9 13h6"/>',
   exam:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/>',
   users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.5 3.5 0 010 7M18 14c2.2.6 3.5 2.6 3.5 6"/>'
@@ -88,10 +92,10 @@ const unreadNotice=()=>U.role==='teacher'?0:seenPosts().filter(n=>!(n.reads||[])
 
 function tabsFor(){
   const c=U.role==='teacher'?unreadTeacher():unreadMine()+unreadNotice();
-  const t={teacher:[['home','홈'],['att','출결'],['hw','숙제'],['log','학습기록'],['comm','소통']],
+  const t={teacher:[['home','홈'],['att','출결'],['lead','진단'],...(isOwnerMe()?[['pay','납부']]:[]),['comm','소통']],
     student:[['home','홈'],['hw','숙제'],['log','내 진도'],['comm','소통']],
     parent:[['home','홈'],['att','출결'],['hw','숙제'],['log','학습기록'],['comm','소통']]}[U.role];
-  return t.map(([k,l])=>'<button data-tab="'+k+'" class="'+(U.tab===k?'on':'')+'">'+ic(k)+l+(k==='comm'&&c?'<span class="dot">'+c+'</span>':'')+(k==='att'&&U.role==='teacher'&&pending().length?'<span class="dot">'+pending().length+'</span>':'')+'</button>').join('');
+  return t.map(([k,l])=>'<button data-tab="'+k+'" class="'+(U.tab===k?'on':'')+'">'+ic(k)+l+(k==='comm'&&c?'<span class="dot">'+c+'</span>':'')+(k==='lead'&&U.role==='teacher'&&leadN()?'<span class="dot">'+leadN()+'</span>':'')+(k==='pay'&&U.role==='teacher'&&payN()?'<span class="dot">'+payN()+'</span>':'')+(k==='att'&&U.role==='teacher'&&pending().length?'<span class="dot">'+pending().length+'</span>':'')+'</button>').join('');
 }
 
 
@@ -291,17 +295,88 @@ function tHome(){
   const todo=[((D.calls||[]).filter(callOpen).length?'<div class="card hl"><h3>📞 전화 상담 요청 '+D.calls.filter(callOpen).length+'</h3>'+callsHtml(D.calls.filter(callOpen),{attr:'data-act',sm:'sm',esc,fmtD,fmtP})+'</div>':''),(isOwnerMe()&&stPending().length?'<div class="card" style="border-color:var(--warn)"><h3>부원장 가입 승인 <small>'+stPending().length+'건</small></h3>'+staffRows().replace(/<div class="row"/g,'<div class="row"')+'</div>':''),(mPending().length?'<div class="card" style="border-color:var(--warn)"><h3>가입 승인 대기 <small>'+mPending().length+'건</small></h3>'+mReqRows()+'</div>':''),
     pending().length?'<div class="card"><h3>등원 승인 대기 <small>'+pending().length+'건</small></h3>'+reqRows()+'</div>':'',
     notYetH,(isOwnerMe()&&(D.apply||[]).length?'<div class="card" style="border-color:var(--acc)"><h3>신규 등록 신청 <small>'+D.apply.length+'건</small></h3>'+D.apply.map(a=>'<div class="row"><div class="grow"><div class="nm">'+esc(a.name)+' <small class="sub">'+esc(a.school)+' '+esc(a.grade)+'</small></div><div class="sub">'+esc(a.memo||'')+'</div></div></div>').join('')+'<p class="sub" style="margin:8px 0 0">PC 관리자 › 학생 관리에서 [승인]을 누르면 등록이 한 번에 끝나요.</p></div>':''),absTeacherCard(),mealCardApp(),
-    toCheck.length?'<div class="card"><h3>확인할 숙제 <small>'+toCheck.length+'건</small></h3>'+hwList(toCheck,'teacher')+'</div>':''].filter(Boolean);
+    leadHomeCard()].filter(Boolean);
   const chips=P.order.filter(s=>!P.plan||P.rk(s)>0||a[s.id]).map(s=>'<span class="sb1"><b>'+esc(s.name)+'</b>'+(a[s.id]?attChip(a[s.id]):P.plan?P.tag(s):attChip(a[s.id]))+(loggedOn(s.id,day)?'<i class="lgok">기록✓</i>':'')+'</span>').join('');
   const rest=P.plan?P.order.filter(s=>P.rk(s)===0&&!a[s.id]).length:0;
   return header(TNAME(),fmtD(day)+(day!==off(0)&&!U.dayPick?' · 모두 하원해서 다음 날 기준':''))+'<div class="body">'+pushLine+
   (todo.length?'<div class="todo"><h3>할 일 <span class="cnt">'+todo.length+'</span><span class="tsum">'+esc(todoSum(todo))+'</span></h3>'+todo.join('')+'</div>':(D.attLoaded?'<p class="todo0">✅ 지금 처리할 일이 없어요</p>':''))+
-  '<div class="stats">'+kpiApp()+'<div data-act="go" data-tab="hw" style="cursor:pointer"><b>'+toCheck.length+'<small style="font-size:13px;font-weight:600;color:var(--sub);margin-left:6px">미완료 '+hwOpen.length+'</small></b><span>확인할 숙제'+(hwLate?' · <b style="display:inline;font:inherit;color:var(--bad)">기한 지남 '+hwLate+'</b>':'')+'</span></div><div><b>'+unreadTeacher()+'</b><span>새 메시지</span></div></div>'+
+  '<div class="stats">'+kpiApp()+'<div data-act="go" data-tab="lead" style="cursor:pointer"><b>'+leadN()+'</b><span>진단·상담 할 일</span></div>'+(isOwnerMe()?'<div data-act="go" data-tab="pay" style="cursor:pointer"><b'+(payN()?' style="color:var(--bad)"':'')+'>'+payN()+'</b><span>미납 학생</span></div>':'')+'<div data-act="go" data-tab="comm" style="cursor:pointer"><b>'+unreadTeacher()+'</b><span>새 메시지</span></div></div>'+
   (P.ev.length?'<div class="card"'+(P.ev.some(e=>evKind(e)==='off')?' style="border-color:var(--acc)"':'')+'><h3>일정</h3>'+P.ev.map(e=>examRow(e,false)).join('')+'</div>':'')+
   '<div class="card"><h3>출결 <button class="btn sm ghost" data-act="go" data-tab="att">자세히 ›</button></h3>'+dayNav(day)+
   (cand.length?'<div style="display:flex;gap:6px;margin-bottom:10px"><select id="exSel" style="flex:1;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--soft);color:var(--ink);min-height:40px"><option value="">보충 올 학생 선택</option>'+cand.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')+'</select><button class="btn sm" data-act="exAdd">+ 보충</button></div>':'')+
   '<div class="sboard">'+(chips||'<span class="sub">'+(P.plan?'예정된 학생이 없어요':'학생이 없어요')+'</span>')+'</div>'+(rest?'<p class="sub" style="margin:8px 0 0">그 외 '+rest+'명은 오늘 예정이 아니에요</p>':'')+'</div>'+
-  (isOwnerMe()?'<div class="quick">'+'<button data-act="sheet" data-s="notice">'+ic('note')+'공지 쓰기</button><button data-act="page" data-v="mng">'+ic('users')+'학생 관리</button><button data-act="page" data-v="exam">'+ic('exam')+'일정 등록</button></div>':'')+'</div>';
+  '<div class="quick">'+'<button data-act="sheet" data-s="notice">'+ic('note')+'공지 쓰기</button><button data-act="sheet" data-s="nv">'+ic('att')+'미등원 등록</button>'+(isOwnerMe()?'<button data-act="page" data-v="mng">'+ic('users')+'학생·앱 안내</button>':'')+'</div>'+
+  '<p class="sub pcnote">💻 수업 기록·숙제·평가 입력, 정산, 일정, 학생명부는 PC 관리자에서 해요</p></div>';
+}
+
+function leadHomeCard(){const t=leadTodoA(),pay=payLeadsA();const n=leadN();if(!n)return '';
+  const line=(ic0,arr,txt)=>arr.length?'<div class="row" data-act="go" data-tab="lead" style="cursor:pointer"><div class="grow"><b>'+ic0+' '+txt+'</b> <span class="sub">'+arr.map(l=>esc(l.name)).join(', ')+'</span></div><span class="chip c-pri">'+arr.length+'</span></div>':'';
+  return '<div class="card"><h3>🔎 진단·상담 <button class="btn sm ghost" data-act="go" data-tab="lead">열기 ›</button></h3>'+line('📅',t.fresh,'새 예약 신청')+line('💳',pay,'결제 받을 차례')+line('⏰',t.soon.filter(l=>!pay.includes(l)),'오늘·내일 진단')+line('📞',t.call.filter(l=>!pay.includes(l)),'연락할 날')+line('📝',t.late,'결과 적을 진단')+'</div>'}
+/* ---------- 진단·상담 (폰: 밖에서 빨리 — 새 예약 확인·전화·예약 링크·상담 메모·결제→등록) ---------- */
+const BOOK_URL='https://themilchak-math.github.io/book.html';
+const PAYSSAM_URL='https://manager.payssam.kr/dashboard';
+const wonA=n=>(+n||0).toLocaleString('ko-KR');
+const bookText=()=>'[더밀착수학교습소] 무료 정밀진단 예약 안내\n\n안녕하세요, 더밀착수학교습소입니다.\n아래 링크에서 학생 정보와 희망 일정을 적어 주시면 확인 후 진단 날짜를 확정해 연락드릴게요. (1분)\n▶ '+BOOK_URL+'\n\n진단 테스트(약 1시간) 후 1:1 결과 브리핑으로 아이의 실력과 공부 습관을 정확히 짚어 드려요.';
+const formOfA=l=>(l&&l.tok&&D.forms&&D.forms[l.tok])||null;
+const liveL=l=>l.st==='booked'||l.st==='done';
+const payLeadsA=()=>(D.leads||[]).filter(l=>liveL(l)&&billOf(l,formOfA(l)));
+const leadTodoA=()=>leadTodo(D.leads||[],TODAY,off(1));
+const leadIds=()=>{const t=leadTodoA();return new Set([...t.fresh,...payLeadsA(),...t.soon,...t.call,...t.late,...t.remote].map(l=>l.id))};
+const leadN=()=>leadIds().size;
+let adoptT=null;const adoptSoon=()=>{clearTimeout(adoptT);adoptT=setTimeout(()=>{if(U.role==='teacher'&&D.leadsLoaded)adoptForms(db,{forms:D.forms,leads:D.leads,today:TODAY}).catch(()=>{})},1500)};
+const dDay=s=>s?fmtD(s):'';
+function leadCardA(l){
+  const f=formOfA(l),b=billOf(l,f),ph=leadPhone(l),own=isOwnerMe();
+  const st=l.fresh?'<span class="chip c-warn">새 예약 신청</span>':l.remote&&l.st==='booked'?'<span class="chip c-pri">입학신청서 접수</span>':'<span class="chip '+({booked:'c-pri',done:'c-warn',enrolled:'c-ok',lost:''}[l.st]||'')+'">'+esc(stLabel(l.st))+'</span>';
+  const when=l.date?'📅 '+dDay(l.date)+(l.time?' '+esc(l.time):''):l.remote?'비대면 신청':'날짜 미정';
+  const res=[l.level&&'수준 '+l.level,l.weak&&'약점 '+l.weak,l.rec&&'추천 '+l.rec].filter(Boolean).join(' · ');
+  let pay='';
+  if(b&&liveL(l)){
+    const info=[b.cls,b.amt?wonA(b.amt)+'원':''].filter(Boolean).join(' · ');
+    pay='<div class="payA"><div class="sub"><b style="color:'+(l.billSent?'var(--warn)':'#00a37a')+'">'+(l.billSent?'⏳ 청구서 보냄 '+esc(l.billSent.slice(5).replace('-','/'))+' · 납부 기다리는 중':'💳 입학신청서 접수 · 청구서를 보내 주세요')+'</b>'+(info?'<br>'+esc(info):'')+'</div>'+
+      (own?'<div class="btnrow">'+(!l.billSent?(b.amt?'<button class="btn sm ghost" data-act="billCopyA" data-id="'+l.id+'">금액 복사</button>':'')+'<a class="btn sm" style="background:#00c896" href="'+PAYSSAM_URL+'" target="_blank" rel="noopener">결제선생</a><button class="btn sm ghost" data-act="billSentA" data-id="'+l.id+'">보냈어요</button>':'')+
+      '<button class="btn sm" style="'+(l.billSent?'background:var(--ok)':'')+'" data-act="leadPaidA" data-id="'+l.id+'">✓ 납부 완료 → 등록</button></div>':'<p class="sub" style="margin:6px 0 0">납부 확인·등록은 원장님이 해요</p>')+'</div>';
+  }
+  const btns=[ph?'<a class="btn sm ghost" href="tel:'+esc(ph)+'">📞 전화</a>':'',ph?'<a class="btn sm ghost" href="sms:'+esc(ph)+'">💬 문자</a>':'',
+    l.fresh?'<button class="btn sm" data-act="leadOkA" data-id="'+l.id+'">✓ 예약 확인</button>':'',
+    '<button class="btn sm ghost" data-act="sheet" data-s="leadMemo" data-id="'+l.id+'">✏️ 메모</button>',
+    f&&f.st!=='remote'&&(f.student||f.parent)?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'" target="_blank">📊 브리핑</a>':'',
+    f&&f.apply?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'&doc=apply" target="_blank">📝 신청서</a>':''].filter(Boolean).join('');
+  return '<div class="card lcA'+(l.fresh?' hl':'')+'"><div class="lhA"><div><div class="nm">'+esc(l.name)+' <small class="sub">'+esc([l.grade,l.school].filter(Boolean).join(' · '))+'</small></div><div class="sub">'+when+(l.src?' · '+esc(l.src):'')+'</div></div>'+st+'</div>'+
+    (l.st==='done'&&l.next?'<div class="sub" style="margin-top:6px'+(l.next<=TODAY?';color:var(--acc);font-weight:700':'')+'">연락할 날 '+dDay(l.next)+'</div>':'')+
+    (res||l.memo?'<div class="memoA">'+(res?'<div>'+esc(res)+'</div>':'')+(l.memo?'<div class="sub">'+esc(l.memo)+'</div>':'')+'</div>':'')+
+    pay+'<div class="btnrow">'+btns+'</div></div>';
+}
+function tLead(){
+  const t=leadTodoA(),pay=payLeadsA();
+  const todoIds=new Set([...t.fresh,...pay,...t.soon,...t.call,...t.late,...t.remote].map(l=>l.id));
+  const seg=U.leadSeg||'todo';
+  const open=(D.leads||[]).filter(liveL).sort((a,b)=>((b.fresh?1:0)-(a.fresh?1:0))||((a.date||'9')+(a.time||'')).localeCompare((b.date||'9')+(b.time||'')));
+  const done=(D.leads||[]).filter(l=>!liveL(l)).sort((a,b)=>(b.up||'').localeCompare(a.up||'')).slice(0,30);
+  const list=seg==='todo'?open.filter(l=>todoIds.has(l.id)):seg==='open'?open:done;
+  const sec=(title,arr)=>arr.length?'<h4 class="secA">'+title+' <small>'+arr.length+'</small></h4>'+arr.map(leadCardA).join(''):'';
+  const body=seg==='todo'?(sec('📅 새 예약 신청',t.fresh)+sec('💳 결제 받을 차례',pay)+sec('⏰ 오늘·내일 진단',t.soon.filter(l=>!pay.includes(l)))+sec('📞 연락할 날',t.call.filter(l=>!pay.includes(l)))+sec('📝 결과 적을 진단',t.late)+sec('📨 입학신청서',t.remote.filter(l=>!pay.includes(l)))||'<p class="todo0">✅ 지금 처리할 진단·상담이 없어요</p>'):(list.map(leadCardA).join('')||'<div class="empty">없어요</div>');
+  return header('진단·상담','밖에서 빨리 · 결과 입력·서류 작업은 PC에서')+'<div class="body">'+
+    '<div class="card slim"><span>예약 신청 링크</span><a class="btn sm" href="sms:'+(pushIOS()?'&':'?')+'body='+encodeURIComponent(bookText())+'">💬 문자로</a><button class="btn sm ghost" data-act="bookCopyA">🔗 복사</button></div>'+
+    '<div class="pills">'+[['todo','할 일 '+todoIds.size],['open','진행 중 '+open.length],['past','지난 기록']].map(([k,n])=>'<button data-act="leadSeg" data-v="'+k+'" class="'+(seg===k?'on':'')+'">'+n+'</button>').join('')+'</div>'+
+    (D.leadsLoaded?body:'<div class="empty">불러오는 중…</div>')+'</div>';
+}
+
+/* ---------- 납부 확인 (원장님 폰: 이번 청구 달 미납 보고 바로 체크) ---------- */
+const PAYK_A={fee:'paidFee',meal:'paidMeal',book:'paidBook'};
+function payList(){const ym=billYm();if(!D.finAll||!D.fin)return null;return {ym,has:!!D.fin[ym],list:computeBills({fin:D.finAll,settings:D.finSetAll,students:D.students,ym}).map(x=>({...x.data,st:stu(x.data.sid)})).filter(x=>x.st&&x.items.length)}}
+const payN=()=>{const p=payList();return p&&p.has?p.list.filter(x=>x.items.some(i=>!i.paid)).length:0};
+function tPay(){
+  const p=payList();if(!p)return header('납부 확인','')+'<div class="body"><div class="empty">불러오는 중…</div></div>';
+  const m=+p.ym.slice(5);const all=U.payAll;
+  const un=p.list.filter(x=>x.items.some(i=>!i.paid));const sum=un.reduce((a,x)=>a+x.items.filter(i=>!i.paid).reduce((b,i)=>b+i.amt,0),0);
+  const rows=(all?p.list:un).sort((a,b)=>a.st.name.localeCompare(b.st.name,'ko'));
+  return header('납부 확인',m+'월 청구 · 결제선생에서 들어온 것 체크')+'<div class="body">'+
+    (!p.has?'<div class="card" style="border-color:var(--warn)"><h3>'+m+'월 정산이 아직 없어요</h3><p class="sub" style="margin:0">PC 관리자 › 정산에서 '+m+'월을 만들면 여기서 납부 체크를 할 수 있어요. 아래는 지난달 기준 예상 금액이에요.</p></div>':'')+
+    '<div class="stats"><div><b>'+un.length+'<small style="font-size:13px;color:var(--sub);margin-left:4px">/ '+p.list.length+'명</small></b><span>미납</span></div><div><b style="font-size:18px">'+wonA(sum)+'</b><span>미납 합계(원)</span></div></div>'+
+    '<div class="pills"><button data-act="payAll" data-v="0" class="'+(all?'':'on')+'">미납만</button><button data-act="payAll" data-v="1" class="'+(all?'on':'')+'">전체</button></div>'+
+    (rows.length?rows.map(x=>'<div class="card"><h3 style="margin-bottom:6px">'+esc(x.st.name)+' <small>'+wonA(x.total)+'원</small></h3><div class="btnrow">'+x.items.map(i=>'<button class="paytg'+(i.paid?' on':'')+'" data-act="payTg" data-id="'+x.sid+'" data-v="'+i.k+'"'+(p.has?'':' disabled')+'><b>'+(i.paid?'✓ ':'')+i.l+'</b><span>'+esc(i.sub)+' · '+wonA(i.amt)+'원</span>'+(i.paid?'<small>'+esc(String(i.paid).slice(5).replace('-','/'))+' 납부</small>':'<small>미납</small>')+'</button>').join('')+'</div></div>').join(''):'<p class="todo0">✅ '+m+'월 미납이 없어요</p>')+
+    '<p class="sub" style="text-align:center">할인·금액 수정과 식대·교재비 입력은 PC 정산에서 해요</p></div>';
 }
 
 function calCard(sid,teacher){
@@ -333,7 +408,7 @@ function setView(){
   (isOwnerMe()?'<div class="card"><h3>등원 지연 안심 알림</h3><label style="display:flex;align-items:center;gap:8px;font-weight:600"><input type="checkbox" id="lateN" '+(D.cfg&&D.cfg.lateAlert===false?'':'checked')+'> 평소보다 30분 넘게 안 오면 학부모님께 알림</label><p class="sub" style="margin:6px 0 0">평소 등원 시각은 최근 8주 같은 요일 기록으로 정해요. 미등원 일정·결석 통보가 있는 날, 휴무일, 밤 9시 이후에는 안 보내요. 밤 10시 반에 하원을 안 누른 학생이 있으면 원장님께도 알려요.</p></div>':'')+
   (isOwnerMe()?'<div class="card"><h3>학부모 알림</h3><label style="display:flex;align-items:center;justify-content:flex-start;gap:8px;font-weight:600"><input type="checkbox" id="hwLateN"'+(D.cfg&&D.cfg.hwLate===false?'':' checked')+'> 기한 지나면 학부모님께 알림</label><p class="sub" style="margin:6px 0 0">기한 전날 저녁 8시 반에 학생에게 "내일까지 숙제" 알림이 가요. 켜 두면 기한이 지나도 안 낸 숙제를 다음 날 저녁 학부모님께도 한 번 알려요.</p></div>':'')+
   wifiCard()+
-  '<div class="card"><h3>PC 관리자 페이지</h3><p class="sub" style="margin:0 0 10px">정산·학생명부·백업·출결 태블릿 같은 큰 작업은 PC에서 해요.</p><a class="btn ghost" style="display:flex;justify-content:center;text-decoration:none" href="./admin.html">관리자 페이지 열기 ›</a></div>'+
+  '<div class="card"><h3>PC 관리자 페이지</h3><p class="sub" style="margin:0 0 10px">폰 앱은 밖에서 빨리 하는 일(출결·진단·납부 확인·메시지)만 해요. 수업 기록·숙제·평가 입력, 정산, 일정, 학생명부, 백업은 PC에서 해요. 폰으로 열어도 아래 탭과 [☰ 전체 메뉴]로 편하게 쓸 수 있어요.</p><a class="btn ghost" style="display:flex;justify-content:center;text-decoration:none" href="./admin.html">관리자 페이지 열기 ›</a></div>'+
   '<p class="sub" style="text-align:center;margin:12px 0">앱 v'+APP_VERSION+'</p></div>';
 }
 
@@ -546,6 +621,10 @@ function sheetHtml(){
     '<div style="display:flex;gap:10px"><label class="f" style="flex:1"><span>전체 문제 수</span><input id="tN" type="number" inputmode="numeric" min="1" max="500" placeholder="20"></label><label class="f" style="flex:1"><span>틀린 문제 수</span><input id="tW" type="number" inputmode="numeric" min="0" max="500" placeholder="3"></label></div>'+
     '<label class="f"><span>메모 (선택 · 학부모님도 봐요)</span><input id="tM" maxlength="200" placeholder="예: 서술형 2문제 감점, 계산 실수 주의"></label>'+
     '<p class="sub" style="margin:0 0 10px">저장하면 학부모님께 알림이 가고, 학부모·학생 앱 학습기록에 정답률과 함께 보여요.</p>'}
+  if(t==='leadMemo'){const l=(D.leads||[]).find(x=>x.id===U.leadId)||{};h='<h3>'+esc(l.name||'')+' 상담 메모</h3><label class="f"><span>메모 (통화·상담 내용)</span><textarea id="lmT" rows="4" maxlength="1000" placeholder="예: 어머님 통화, 다음 주 화요일 다시 연락">'+esc(l.memo||'')+'</textarea></label>'+
+    (l.st==='booked'&&!l.remote?'<label class="f"><span>진단 날짜·시간 (바꿀 때만)</span><div style="display:flex;gap:6px"><input type="date" id="lmD" value="'+esc(l.date||'')+'" style="flex:1"><input type="time" id="lmTm" value="'+esc(l.time||'')+'" step="600" style="width:120px"></div></label>':'')+
+    '<label class="f"><span>반응</span><select id="lmR"><option value="">-</option>'+LEAD_REACT.map(r=>'<option'+(l.react===r?' selected':'')+'>'+esc(r)+'</option>').join('')+'</select></label>'+
+    '<label class="f"><span>다음에 연락할 날</span><input type="date" id="lmN" value="'+esc(l.next||'')+'"></label><p class="sub" style="margin:0">진단 결과(수준·약점·처방) 입력은 PC 진단·상담에서 해요</p>'}
   if(t==='nv'){h='<h3>미등원 일정 등록</h3><label class="f"><span>학생</span><select id="nvS"><option value="">학생 선택</option>'+D.students.filter(x=>!x.left).map(x=>'<option value="'+x.id+'">'+esc(x.name)+' ('+esc(x.grade||'')+')</option>').join('')+'</select></label><label class="f"><span>시작</span><input type="date" id="nvA" value="'+TODAY+'"></label><label class="f"><span>끝 (하루면 같은 날)</span><input type="date" id="nvB" value="'+TODAY+'"></label><label class="f"><span>사유</span><input id="nvR" maxlength="60" placeholder="예: 가족 여행, 입원, 시험 공부"></label><p class="sub" style="margin:0 0 10px">그 기간엔 등원 예정 인원과 저녁 식사 명단에서 빠져요. 이미 결석 통보가 있는 날은 그대로 둬요.</p>'}
   if(t==='abs'){const s=stu(U.me)||{};h='<h3>'+esc(s.name||'')+' 결석 알리기</h3><label class="f"><span>결석하는 날</span><input type="date" id="abD" min="'+TODAY+'" value="'+TODAY+'"></label><label class="f"><span>사유</span><textarea id="abR" placeholder="예: 가족 행사, 병원 진료, 학교 행사"></textarea></label><p class="sub" style="margin:0 0 10px">저장하면 원장님·부원장님께 바로 알림이 가요. 날짜가 지나기 전에는 취소할 수 있어요.</p>'}
   if(t==='notice'){const own=isOwnerMe();const cats=own?CATS:CATS.filter(c=>c[0]!=='notice');const gs=['초4','초5','초6','중1','중2','중3','고1','고2','고3'].filter(g=>D.students.some(x=>x.grade===g));const q=U.bf||[];
@@ -685,7 +764,7 @@ function appView(){
   if(U.page==='mng')return mngView();
   if(U.page==='exam')return examView();
   if(U.page==='set'&&U.role==='teacher')return setView();
-  const map={teacher:{home:tHome,att:tAtt,hw:tHw,log:tLog,comm:tComm},student:{home:sHome,hw:sHw,log:myLog,comm:oComm},parent:{home:pHome,att:pAtt,hw:pHw,log:myLog,comm:oComm}}[U.role];
+  const map={teacher:{home:tHome,att:tAtt,hw:tHw,log:tLog,comm:tComm,lead:tLead,pay:tPay},student:{home:sHome,hw:sHw,log:myLog,comm:oComm},parent:{home:pHome,att:pAtt,hw:pHw,log:myLog,comm:oComm}}[U.role];
   return (map[U.tab]||map.home)()+'<nav class="tabs">'+tabsFor()+'</nav>';
 }
 
@@ -788,6 +867,9 @@ function subTeacher(){
   L(collection(db,'staff'),s=>{D.staff=docs(s);sr()});
   L(query(collection(db,'abs'),where('date','>=',off(-60))),s=>{D.abs=docs(s);sr()});
   L(query(collection(db,'calls'),where('st','in',['new','ok'])),s=>{D.calls=docs(s);sr()});
+  // 진단·상담: 진단 기록과 상담 서류(온라인 예약 신청·비대면 입학신청서는 여기서도 목록에 올려요)
+  D.leads=[];D.forms={};L(collection(db,'leads'),s=>{D.leads=docs(s);D.leadsLoaded=true;sr();adoptSoon()});
+  L(collection(db,'forms'),s=>{D.forms={};s.docs.forEach(d=>{D.forms[d.id]=d.data()});sr();adoptSoon()});
   L(doc(db,'config','hid'),d=>{D.hid=d.exists()?d.data():{};sr()});
   // 4초 뒤(설정 불러온 다음): 알림 서버에 기기 목록 맡기기 + 원장님이면 저녁 식대 확인용 이번 달 정산 문서 지켜보기
   setTimeout(()=>{syncTeacherSubs(db,auth);if(isOwnerMe()){syncOwnerSub(auth);const ym=off(0).slice(0,7);L(doc(db,'fin','m_'+ym),d=>{D.finCur=d.exists()?d.data():null;D.finYm=ym;sr()});
@@ -1053,6 +1135,20 @@ app.addEventListener('click',async e=>{
   if(a==='reclaim'){await claim(U.wait);return toast('다시 요청했어요')}
   if(a==='smsSend')return smsSend();
   if(a==='who'){if(id===U.me)return;U.me=id;famRole();U.chat=null;U.wifiState=null;setTimeout(autoCheckin,300);return render()}
+  if(a==='leadSeg'){U.leadSeg=el.dataset.v;return render()}
+  if(a==='payAll'){U.payAll=el.dataset.v==='1';return render()}
+  if(a==='bookCopyA'){try{await navigator.clipboard.writeText(bookText());toast('예약 안내 문구와 링크를 복사했어요')}catch(e){prompt('복사해서 보내세요',bookText())}return}
+  if(a==='leadOkA'){await updateDoc(doc(db,'leads',el.dataset.id),{fresh:false,up:TODAY});return toast('예약 확인 · 날짜가 바뀌면 [✏️ 메모]에서 고쳐요')}
+  if(a==='billCopyA'){const l=(D.leads||[]).find(x=>x.id===el.dataset.id);const b=l&&billOf(l,formOfA(l));if(!b)return;try{await navigator.clipboard.writeText(String(b.amt));toast(wonA(b.amt)+'원 복사 · 결제선생 청구 금액에 붙여넣으세요')}catch(e){prompt('청구 금액',String(b.amt))}return}
+  if(a==='billSentA'){await updateDoc(doc(db,'leads',el.dataset.id),{billSent:TODAY,up:TODAY});return toast('청구서 보냄 · 결제가 들어오면 [✓ 납부 완료 → 등록]을 눌러요')}
+  if(a==='leadPaidA'){if(!isOwnerMe())return toast('원장님만 할 수 있어요');const l=(D.leads||[]).find(x=>x.id===el.dataset.id);if(!l)return;
+    if(D.students.some(x=>x.name===l.name&&!x.left)&&!confirm('이미 '+l.name+' 학생이 있어요. 그래도 새로 등록할까요?'))return;
+    if(!confirm(l.name+' 학생 첫 달 교습비 납부를 확인했나요?\n\n확인을 누르면 입학신청서 내용으로 학생 등록 · 앱 연결 번호 · 학생명부 · 이번 달 정산(원비 납부 ✓)이 한 번에 처리돼요.'))return;
+    if(U.busy)return;U.busy=true;try{const r=await enrollLead(db,l,formOfA(l),{members:D.members,today:TODAY,paid:true});toast(r.name+' 등록 완료'+(r.auto?' · 형제 부모님 계정에 자동 연결':'')+' · 학생 관리에서 설치 안내 문자를 보내 주세요')}catch(e){console.warn(e);toast('등록에 실패했어요. 다시 눌러 주세요')}U.busy=false;return render()}
+  if(a==='payTg'){if(!isOwnerMe())return;const ym=billYm();const m=D.fin&&D.fin[ym];if(!m)return toast('이번 달 정산을 PC에서 먼저 만들어 주세요');
+    const rows=JSON.parse(JSON.stringify(m.rows||[]));const r=rows.find(x=>x.sid===el.dataset.id);if(!r)return;const k=PAYK_A[el.dataset.v];
+    if(r.paid){Object.values(PAYK_A).forEach(pk=>{if(!r[pk])r[pk]=r.paid});delete r.paid}const on=!r[k];r[k]=on?TODAY:'';
+    await updateDoc(doc(db,'fin','m_'+ym),{rows});return toast((stu(r.sid)||{name:r.name}).name+' '+({fee:'원비',meal:'식대',book:'교재비'}[el.dataset.v])+(on?' 납부 ✓':' 납부 취소'))}
   if(a==='go'){U.tab=el.dataset.tab;if(el.dataset.comm)U.comm=el.dataset.comm;U.chat=null;U.page=null;return render()}
   if(a==='back'){U.chat=null;U.page=null;return render()}
   if(a==='page'){if((v==='mng'||v==='exam')&&!isOwnerMe())return toast('원장님만 쓸 수 있는 메뉴예요');U.page=v;return render()}
@@ -1065,7 +1161,7 @@ app.addEventListener('click',async e=>{
   if(a==='open'){const [sd,rr]=el.dataset.k.split('|');U.chat=rr!=='student'&&U.role==='teacher'?famSids(sd)[0]+'|'+rr:el.dataset.k;markRead(U.chat);return render()}
   if(a==='sheet'){
     if(el.dataset.s==='log'||el.dataset.s==='hw'){if(!D.students.length)return toast('학생을 먼저 등록해 주세요');}
-    U.sheet=el.dataset.s;if(U.sheet==='notice'){U.bEdit=null;U.bKeep=[];U.bl=[];U.bf=[]}if(U.sheet==='log'){const c=D.students.filter(x=>isIn((D.att[curDay()]||{})[x.id]));initLf((c.find(x=>x.id===U.logS)||c[0]||stu(U.logS)||D.students[0]).id)}return render()}
+    U.sheet=el.dataset.s;if(U.sheet==='leadMemo')U.leadId=el.dataset.id;if(U.sheet==='notice'){U.bEdit=null;U.bKeep=[];U.bl=[];U.bf=[]}if(U.sheet==='log'){const c=D.students.filter(x=>isIn((D.att[curDay()]||{})[x.id]));initLf((c.find(x=>x.id===U.logS)||c[0]||stu(U.logS)||D.students[0]).id)}return render()}
   if(a==='close'){if(U.bBusy||(U.sheet==='hwSub'&&U.busy))return;if(U.sheet==='hwPop')hwPopSeen();U.hwChk=null;if(U.hwSub){(U.hwSub.urls||[]).forEach(u=>{try{URL.revokeObjectURL(u)}catch(x){}});U.hwSub=null}U.hwRedo=null;U.bf=[];U.bEdit=null;U.bKeep=[];U.bl=[];U.sheet=null;U.ret=null;U.lf=null;return render()}
   if(a==='comm'){U.comm=v;return render()}
   if(a==='hwF'){U.hwF=v;return render()}
@@ -1306,6 +1402,10 @@ app.addEventListener('submit',async e=>{
     const f=U.tf||{};let t;try{t=testData({sid:f.sid,date:g('tD'),kind:g('tK'),subj:f.subj,course:f.course,units:f.units,title:g('tT'),total:g('tN'),wrong:g('tW'),memo:g('tM'),by:TNAME()})}catch(e){return toast(e.message)}
     const {nm,later}=await saveTest(t);
     U.sheet=null;U.tf=null;U.logS=t.sid;return toast(nm+' '+t.kind+' 저장 · '+(later?'하원할 때 학부모님께 함께 알려요':'학부모님께 알렸어요'));
+  }
+  if(U.sheet==='leadMemo'){const l=(D.leads||[]).find(x=>x.id===U.leadId);if(!l){U.sheet=null;return render()}
+    const up={memo:g('lmT').trim(),react:g('lmR'),next:g('lmN'),up:TODAY,fresh:false};if(document.getElementById('lmD')){up.date=g('lmD');up.time=g('lmTm')}
+    await updateDoc(doc(db,'leads',l.id),up);U.sheet=null;return toast('저장했어요');
   }
   if(U.sheet==='nv'){
     const sid=g('nvS'),A=g('nvA'),B=g('nvB')||A,R=g('nvR').trim();
