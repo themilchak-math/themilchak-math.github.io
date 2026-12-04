@@ -22,7 +22,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.39.1';
+const ADMIN_VERSION = '2.39.2';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -1453,7 +1453,7 @@ app.addEventListener('click', async e => {
       const f = formOf(l), ap = f && f.apply; let a0 = { name: l.name, school: l.school, grade: l.grade, birth: '', pMother: l.pMother, pFather: l.pFather, pStudent: l.pStudent, days: [0, 0, 0, 0, 0, 0], memo: leadSummary(l) + (l.memo ? ' / 상담: ' + l.memo : ''), _lead: l.id, _tok: f ? l.tok : '' };
       if (ap) { const gp = digits(ap.gPhone), d6 = [0, 0, 0, 0, 0, 0]; (ap.days || []).forEach(x => { if (x in DAYS_IDX) d6[DAYS_IDX[x]] = 1; });
         a0 = { ...a0, name: ap.name || l.name, school: ap.school || l.school, grade: ap.grade || l.grade, birth: ap.birth || '', pStudent: digits(ap.pStudent) || l.pStudent || '', pMother: ap.gRel === '모' ? gp : l.pMother || '', pFather: ap.gRel === '부' ? gp : l.pFather || '', days: d6, price: ap.price || 0,
-          memo: a0.memo + ' / 입학신청서: ' + [ap.cls && ap.cls + '반', ap.at && '등원 ' + ap.at, ap.start && '희망 ' + ap.start, ap.note].filter(Boolean).join(', '),
+          memo: a0.memo + ' / 입학신청서: ' + [ap.cls && ap.cls + '반', ap.at && '등원 ' + ap.at, ap.way && '등원 방법 ' + ap.way, ap.start && '희망 ' + ap.start, ap.note].filter(Boolean).join(', '),
           extraInfo: { addr: ap.addr || '', back: ap.back || '', guardian: (ap.gName || '') + (ap.gRel ? '(' + ap.gRel + ')' : ''), cls: ap.cls || '', start: ap.start || '' } };
         if (ap.gRel === '기타' && gp && !a0.pMother && !a0.pFather) a0.pMother = gp; }
       const r = await approveApply(a0);
