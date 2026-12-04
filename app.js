@@ -27,7 +27,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.21.0';
+const APP_VERSION = '2.21.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -172,7 +172,7 @@ const lastOf=(sid,course,unit)=>sortLogs(D.logs.filter(l=>l.sid===sid&&l.course=
 const unitsOf=(sid,course)=>{const base=CUR[course]||[];const extra=[...new Set(D.logs.filter(l=>l.sid===sid&&l.course===course&&!base.includes(l.unit)).map(l=>l.unit).filter(Boolean))];return base.concat(extra)};
 const latest=sid=>sortLogs(D.logs.filter(l=>l.sid===sid&&!isAct(l))).pop();
 const latestIn=(sid,sj)=>sortLogs(D.logs.filter(l=>l.sid===sid&&subjOf(l)===sj)).pop();
-const curCourse=(s,sj)=>{const l=latestIn(s.id,sj);return l?l.course:(sj==='수학'?s.course:defCourse(s.grade,sj))};
+const curCourse=(s,sj)=>{const l=latestIn(s.id,sj);return l?l.course:((sj==='수학'?s.course:'')||defCourse(s.grade,sj)||'')};
 const subjsOf=s=>{const has=new Set(D.logs.filter(l=>l.sid===s.id&&!isAct(l)).map(subjOf));return SUBJS.filter(x=>has.has(x)).length?SUBJS.filter(x=>has.has(x)):['수학']};
 const nowCourse=s=>{const l=latest(s.id);return l?l.course:s.course};
 const nowLabel=s=>{const l=latest(s.id);return l?courseLabel(l.course,subjOf(l)):s.course};
@@ -191,7 +191,7 @@ function progressCard(s){
   const us=unitsOf(s.id,cur);const lastC=sortLogs(D.logs.filter(l=>l.sid===s.id&&l.course===cur)).pop();
   const ml=D.logs.filter(l=>l.sid===s.id&&subjOf(l)===sj&&l.date.slice(0,7)===TODAY.slice(0,7)&&(U.role==='teacher'||l.sh));const mr=ml.length?Math.round(ml.reduce((a,l)=>a+ratioOf(l),0)/ml.length):null;
   return '<div class="card"><h3>'+esc(s.name)+' 학습 단원 <small>'+esc(s.grade)+'</small></h3>'+(sjs.length>1?'<div class="pills">'+sjs.map(x=>'<button data-act="psj" data-id="'+s.id+'" data-v="'+x+'" class="'+(x===sj?'on':'')+'">'+x+'</button>').join('')+'</div>':'')+(courses.length>1?'<div class="pills">'+courses.map(c=>'<button data-act="pc" data-id="'+s.id+'" data-v="'+esc(c)+'" class="'+(c===cur?'on':'')+'">'+esc(c)+'</button>').join('')+'</div>':'')+
-  '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><span style="font-weight:700;font-size:17px">'+(lastC?'지금 '+esc(lastC.unit):'아직 수업 기록이 없어요')+'</span><span class="sub">'+esc(courseLabel(cur,sj))+'</span></div>'+
+  '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><span style="font-weight:700;font-size:17px">'+(lastC?'지금 '+esc(lastC.unit):'아직 수업 기록이 없어요')+'</span><span class="sub">'+esc(cur?courseLabel(cur,sj):sj)+'</span></div>'+
   (mr!=null?'<div style="margin-top:10px"><div class="sub" style="margin-bottom:4px">이번 달 '+sj+' 수업 '+ml.length+'회 · 평균 비중</div>'+splitBar(mr)+'</div>':'')+
   '<div class="units" style="margin-top:10px">'+us.map((u,i)=>{const st=unitStat(s.id,cur,u);const now=lastC&&lastC.unit===u;return '<div class="'+(now?'n':st.n?'d':'')+'" style="flex-wrap:wrap"><b>'+(i+1)+'</b><span style="flex:1">'+esc(u)+(now?' <span class="chip c-pri" style="font-size:11px">지금</span>':'')+'</span>'+(st.n?'<span class="sub" style="font-size:12px">'+st.n+'회 · 최근 '+fmtD(st.last.date)+'</span>':'')+'</div>'}).join('')+'</div></div>';
 }
