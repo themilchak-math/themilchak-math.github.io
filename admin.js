@@ -23,7 +23,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.43.0';
+const ADMIN_VERSION = '2.44.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -297,7 +297,7 @@ async function approveApply(a) {
   await b.commit();
   // 이번 달 정산에 희망 요일로 줄 추가
   const ym = TODAY.slice(0, 7); const m = D.fin[ym];
-  if (m && !(m.rows || []).some(r => r.sid === sid)) { const rows = [...(m.rows || []), { ...blankRow({ id: sid, name: a.name }), d: (a.days || [0, 0, 0, 0, 0, 0]).map(x => x ? 1 : 0), price: a.price ? String(a.price) : '' }]; await updateDoc(doc(db, 'fin', 'm_' + ym), { rows }); if (V.finEdit && V.finEdit.ym === ym) V.finEdit.rows = rows; }
+  if (m && !(m.rows || []).some(r => r.sid === sid)) { const rows = [...(m.rows || []), { ...blankRow({ id: sid, name: a.name }), d: (a.days || [0, 0, 0, 0, 0, 0]).map(x => x ? 1 : 0), price: a.price ? String(a.price) : '', ...(a.paidFee ? { paidFee: a.paidFee } : {}) }]; await updateDoc(doc(db, 'fin', 'm_' + ym), { rows }); if (V.finEdit && V.finEdit.ym === ym) V.finEdit.rows = rows; }
   return { sid, auto };
 }
 function pPeople() {
@@ -757,17 +757,40 @@ const leadLastDay = l => [l.up, l.date, l.ts ? ds(new Date(l.ts)) : ''].filter(x
 const leadExpired = l => l.st !== 'enrolled' && leadLastDay(l) && leadLastDay(l) < off(-365);
 const leadDays = l => l.date ? fmtD(l.date) + (l.time ? ' ' + l.time : '') : '<span class="sub">' + (l.remote ? '비대면 신청' : '날짜 미정') + '</span>';
 const leadTel = l => leadPhone(l) ? '<a class="btn xs ghost" href="tel:' + esc(leadPhone(l)) + '">📞 ' + esc(fmtP(leadPhone(l))) + '</a>' : '';
+// 입학신청서가 들어온 진행 중 기록 = 결제 받을 차례: 청구서 보내기 → 납부 완료 누르면 자동 등록
+const billOf = l => { const ap = formOf(l) && formOf(l).apply; if (!ap) return null; const cl = CLASSES.find(c => c.k === ap.cls); return { amt: +ap.price || 0, cls: cl ? cl.label : '', phone: digits(ap.gPhone) || l.pMother || l.pFather || '' }; };
+const payLeads = () => D.leads.filter(l => (l.st === 'booked' || l.st === 'done') && billOf(l));
+function payRow(l, dash) {
+  const b = billOf(l); const own = isOwnerMe();
+  const info = esc([b.cls, b.amt ? won(b.amt) + '원' : '', b.phone && '보호자 ' + fmtP(b.phone)].filter(Boolean).join(' · '));
+  const msg = !l.billSent ? '<b style="color:#00a37a">💳 입학신청서 접수 · 결제선생 청구서를 보내 주세요</b>' : '<b style="color:var(--warn)">⏳ 청구서 보냄(' + esc(l.billSent.slice(5).replace('-', '/')) + ') · 납부 기다리는 중</b>';
+  const btns = !own ? '' : (!l.billSent ? (b.amt ? '<button class="btn xs ghost" data-a="billCopy" data-id="' + l.id + '">금액 복사</button>' : '') + '<a class="btn xs" style="background:#00c896" href="' + PAYSSAM_URL + '" target="_blank" rel="noopener">💳 결제선생 열기</a><button class="btn xs ghost" data-a="billSent" data-id="' + l.id + '">청구서 보냈어요</button>' : '') +
+    '<button class="btn ' + (l.billSent ? 'sm' : 'xs ghost') + '" style="' + (l.billSent ? 'background:var(--ok)' : '') + '" data-a="leadPaid" data-id="' + l.id + '">✓ 납부 완료 → 학생 등록</button>';
+  if (dash) return '<div class="row" style="flex-wrap:wrap;gap:6px"><div class="grow"><b>' + esc(l.name) + '</b> <span class="sub">' + esc(l.grade || '') + '</span><div class="sub">' + msg + ' · ' + info + '</div></div>' + btns + '</div>';
+  return '<div class="payx"><div class="sub">' + msg + ' · ' + info + '</div><div class="bar" style="margin:6px 0 0">' + btns + '</div></div>';
+}
 function leadDash() {
-  const t = leadTodo(D.leads, TODAY, off(1)); if (!t.n) return '';
+  const t = leadTodo(D.leads, TODAY, off(1)); const pay = payLeads(); t.remote = t.remote.filter(l => !pay.includes(l)); if (!t.n && !pay.length) return '';
   const row = (l, sub) => '<div class="row" style="flex-wrap:wrap;gap:6px"><div class="grow"><b>' + esc(l.name) + '</b> <span class="sub">' + esc(l.grade || '') + ' ' + esc(l.school || '') + '</span><div class="sub">' + sub + '</div></div>' + leadTel(l) + '<button class="btn xs" data-a="modal" data-v="lead" data-id="' + l.id + '">기록</button></div>';
   return '<section class="card hl"><h2>🔎 진단·상담</h2>' +
     t.soon.map(l => row(l, (l.date === TODAY ? '<b>오늘</b> ' : '내일 ') + (l.time || '') + ' 정밀진단 예약 · ' + esc(l.src || ''))).join('') +
     t.late.map(l => row(l, fmtD(l.date) + ' 진단 · <b style="color:var(--warn)">결과를 아직 안 적었어요</b>')).join('') +
     (t.fresh || []).map(l => row(l, '<b style="color:var(--pri)">📅 학부모님이 진단을 신청했어요</b>' + (l.date ? ' · 희망 ' + fmtD(l.date) + ' ' + (l.time || '') : '') + ' · 날짜 확정 후 [기록]에서 저장')).join('') +
     t.remote.map(l => row(l, '<b style="color:var(--pri)">📝 비대면 입학신청서가 들어왔어요</b> · [진단·상담]에서 확인 후 등록 처리')).join('') +
-    (t.bill || []).map(l => '<div class="row" style="flex-wrap:wrap;gap:6px"><div class="grow"><b>' + esc(l.name) + '</b> <span class="sub">새로 등록</span><div class="sub"><b style="color:#00a37a">💳 첫 달 교습비 결제선생 청구서를 보내 주세요</b> · ' + esc([l.bill.cls, l.bill.amt ? won(l.bill.amt) + '원' : '금액은 정산에서 확인', l.bill.phone && '보호자 ' + fmtP(l.bill.phone)].filter(Boolean).join(' · ')) + '</div></div>' +
-      (l.bill.amt ? '<button class="btn xs ghost" data-a="billCopy" data-id="' + l.id + '">금액 복사</button>' : '') + '<a class="btn xs" style="background:#00c896" href="' + PAYSSAM_URL + '" target="_blank" rel="noopener">💳 결제선생 열기</a><button class="btn xs ghost" data-a="billSent" data-id="' + l.id + '">보냈어요 ✓</button></div>').join('') +
+    pay.map(l => payRow(l, true)).join('') +
     t.call.map(l => row(l, '<b style="color:var(--acc)">연락할 날 ' + fmtD(l.next) + '</b> · ' + (l.react ? esc(l.react) + ' · ' : '') + esc((l.memo || l.rec || '').slice(0, 40)))).join('') + '</section>';
+}
+// 진단 기록 → 학생 등록 (입학신청서 내용으로 학생·앱 연결 번호·학생명부·이번 달 정산 줄). paid면 정산 원비 납부 체크까지
+async function enrollLead(l, paid) {
+      const f = formOf(l), ap = f && f.apply; let a0 = { name: l.name, school: l.school, grade: l.grade, birth: '', pMother: l.pMother, pFather: l.pFather, pStudent: l.pStudent, days: [0, 0, 0, 0, 0, 0], memo: leadSummary(l) + (l.memo ? ' / 상담: ' + l.memo : ''), _lead: l.id, _tok: f ? l.tok : '' };
+      if (ap) { const gp = digits(ap.gPhone), d6 = [0, 0, 0, 0, 0, 0]; (ap.days || []).forEach(x => { if (x in DAYS_IDX) d6[DAYS_IDX[x]] = 1; });
+        a0 = { ...a0, name: ap.name || l.name, school: ap.school || l.school, grade: ap.grade || l.grade, birth: ap.birth || '', pStudent: digits(ap.pStudent) || l.pStudent || '', pMother: ap.gRel === '모' ? gp : l.pMother || '', pFather: ap.gRel === '부' ? gp : l.pFather || '', days: d6, price: ap.price || 0,
+          memo: a0.memo + ' / 입학신청서: ' + [ap.cls && ap.cls + '반', ap.at && '등원 ' + ap.at, ap.start && '희망 ' + ap.start, ap.note].filter(Boolean).join(', '),
+          extraInfo: { addr: ap.addr || '', back: ap.back || '', guardian: (ap.gName || '') + (ap.gRel ? '(' + ap.gRel + ')' : ''), cls: ap.cls || '', start: ap.start || '' } };
+        if (ap.gRel === '기타' && gp && !a0.pMother && !a0.pFather) a0.pMother = gp; }
+      if (paid) a0.paidFee = TODAY;
+      const r = await approveApply(a0); if (paid) await updateDoc(doc(db, 'leads', l.id), { 'paidAt': TODAY }).catch(() => { });
+      return r;
 }
 function pLeads() {
   const all = D.leads; const t = V.leadT || 'open';
@@ -797,7 +820,8 @@ function pLeads() {
     if (live && f && f.st !== 'remote') sub.push(smsBtns(l, 'xs'));
     if (!main.includes('상담 기록')) sub.push('<button class="btn xs ghost" data-a="modal" data-v="lead" data-id="' + l.id + '">✏️ 기록</button>');
     const end = [];
-    if (live && isOwnerMe()) end.push(l.st === 'done' || l.remote ? '<button class="btn sm" style="background:var(--ok)" data-a="leadEnroll" data-id="' + l.id + '">✓ 등록 처리</button>' : '<button class="btn xs ghost" data-a="leadEnroll" data-id="' + l.id + '">등록 처리</button>');
+    const pb = live && billOf(l);
+    if (live && isOwnerMe()) end.push(pb ? '<button class="btn xs ghost" data-a="leadEnroll" data-id="' + l.id + '" title="현금 등 결제선생 밖에서 받은 경우">결제 없이 등록</button>' : l.st === 'done' ? '<button class="btn sm" style="background:var(--ok)" data-a="leadEnroll" data-id="' + l.id + '">✓ 등록 처리</button>' : '<button class="btn xs ghost" data-a="leadEnroll" data-id="' + l.id + '">등록 처리</button>');
     if (live) end.push('<button class="btn xs ghost" data-a="leadLost" data-id="' + l.id + '">등록 안 함</button>');
     if (l.st === 'lost') end.push('<button class="btn xs ghost" data-a="leadReopen" data-id="' + l.id + '">다시 진행</button>');
     if (isOwnerMe()) end.push('<button class="btn xs ghost danger" data-a="leadDel" data-id="' + l.id + '"' + (V.confirmLeadDel === l.id ? ' style="background:var(--acc);color:#fff"' : '') + '>' + (V.confirmLeadDel === l.id ? '한 번 더 누르면 삭제' : '삭제') + '</button>');
@@ -805,7 +829,7 @@ function pLeads() {
       '<div class="lm">📅 ' + leadDays(l) + (l.src ? ' <span class="sub">· ' + esc(l.src) + '</span>' : '') + '</div><div class="ls">' + st + '</div><div class="lt">' + leadTel(l) + '</div></div>' +
       ((f && f.st !== 'remote') || l.react || (l.st === 'done' && l.next) ? '<div class="lf">' + (f && f.st !== 'remote' ? '<span class="sub">서류</span> ' + formChips(f) : '') + (l.react ? ' <span class="sub">· 반응</span> ' + esc(l.react) : '') + (l.st === 'done' && l.next ? ' <span' + (l.next <= TODAY ? ' style="color:var(--acc);font-weight:700"' : ' class="sub"') + '>· 연락할 날 ' + fmtD(l.next) + '</span>' : '') + '</div>' : '') +
       (res || l.memo ? '<div class="lr">' + (res ? '<div>' + esc(res) + '</div>' : '') + (l.memo ? '<div class="sub">' + esc(l.memo) + '</div>' : '') + '</div>' : '') +
-      '<div class="la">' + main + sub.join(' ') + '<span style="flex:1"></span>' + end.join(' ') + '</div></div>';
+      (pb ? payRow(l) : '') + '<div class="la">' + main + sub.join(' ') + '<span style="flex:1"></span>' + end.join(' ') + '</div></div>';
   };
   return '<h1>진단·상담' + tip('무료 정밀진단 예약 → 진단 결과·상담 기록 → 등록하면 학생으로 바로 넘어가요') + '</h1>' +
     '<div class="bar"><button class="btn" data-a="modal" data-v="lead">+ 진단 직접 입력</button><span class="grp"><span class="sub">예약 신청 링크</span><a class="btn sm ghost" href="' + esc(bookSms()) + '" title="어머님께 진단 예약 신청 링크를 문자로 보내요">💬 문자로 보내기</a><button class="btn sm ghost" data-a="bookCopy" title="카톡·블로그 등에 붙여넣기">🔗 복사</button></span><button class="btn sm ghost" data-a="guidePrint">🖨 교습소 안내문 인쇄</button></div>' +
@@ -1448,8 +1472,8 @@ app.addEventListener('click', async e => {
       const at = (document.getElementById('ch_' + id) || {}).value || hh(c.from); await updateDoc(doc(db, 'calls', id), { st: 'ok', at }); const tx = '[상담 확정] ' + fmtD(c.date) + ' ' + at + '에 원장님이 전화드릴게요.'; push([th], tx, { tag: 'call' }); await msg(th, c.sid, 's', tx).catch(() => { });
       const ok = await scheduleRemind(db, auth, { ...c, at }, c.who); return toast(c.who + ' ' + at + ' 상담 확정' + (ok ? ' · 10분 전에 알려 드릴게요' : ' · 알림 예약은 못 했어요'));
     }
-    if (a === 'billCopy') { const l = D.leads.find(x => x.id === id); if (!l || !l.bill) return; const t = String(l.bill.amt || ''); try { await navigator.clipboard.writeText(t); toast(won(l.bill.amt) + '원 복사했어요 · 결제선생 청구 금액에 붙여넣으세요'); } catch (e) { prompt('청구 금액', t); } return; }
-    if (a === 'billSent') { { const l = D.leads.find(x => x.id === id); if (!l || !l.bill) return; await updateDoc(doc(db, 'leads', id), { bill: { ...l.bill, sent: true } }); } return toast('청구서 보냄으로 표시했어요 · 결제가 들어오면 정산에서 납부 체크해 주세요'); }
+    if (a === 'billCopy') { const l = D.leads.find(x => x.id === id); const b = l && billOf(l); if (!b || !b.amt) return; const t = String(b.amt); try { await navigator.clipboard.writeText(t); toast(won(b.amt) + '원 복사했어요 · 결제선생 청구 금액에 붙여넣으세요'); } catch (e) { prompt('청구 금액', t); } return; }
+    if (a === 'billSent') { await updateDoc(doc(db, 'leads', id), { billSent: TODAY, up: TODAY }); return toast('청구서 보냄 · 결제가 들어오면 [✓ 납부 완료]를 누르세요. 학생 등록이 자동으로 돼요'); }
     if (a === 'leadT') { V.leadT = v; return render(); }
     if (a === 'leadLost' || a === 'leadReopen') { const l = D.leads.find(x => x.id === id); if (!l) return; await updateDoc(doc(db, 'leads', id), { st: a === 'leadLost' ? 'lost' : 'done', up: TODAY }); if (a === 'leadLost' && l.tok && D.forms[l.tok] && D.forms[l.tok].st === 'open') await updateDoc(doc(db, 'forms', l.tok), { st: 'closed', up: Date.now() }).catch(() => { }); return toast(l.name + (a === 'leadLost' ? ' · 등록 안 함으로 정리했어요' : ' · 다시 진행 중으로 옮겼어요')); }
     if (a === 'leadDel') { if (!isOwnerMe()) return toast('삭제는 원장님만 할 수 있어요'); if (V.confirmLeadDel !== id) { V.confirmLeadDel = id; render(); setTimeout(() => { if (V.confirmLeadDel === id) { V.confirmLeadDel = null; render(); } }, 4000); return; } V.confirmLeadDel = null; { const l = D.leads.find(x => x.id === id); if (l && l.tok && l.st !== 'enrolled') await deleteDoc(doc(db, 'forms', l.tok)).catch(() => { }); if (l && l.share) await deleteDoc(doc(db, 'shares', l.share)).catch(() => { }); } await deleteDoc(doc(db, 'leads', id)); V.modal = null; V.editId = null; render(); return toast('진단 기록을 삭제했어요'); }
@@ -1478,20 +1502,13 @@ app.addEventListener('click', async e => {
     if (a === 'formQR') { V.formQR = V.formQR === id ? null : id; return render(); }
     if (a === 'formCopy') { const l = D.leads.find(x => x.id === id); if (!l || !l.tok) return; const t = '[더밀착수학교습소] ' + l.name + ' 학생 상담 서류\n아래 링크에서 학부모 사전 진단 설문을 작성해 주세요 (약 10분)\n▶ ' + formUrl(l.tok, 'parent'); try { await navigator.clipboard.writeText(t); toast('복사했어요 · 카톡·문자에 붙여넣으세요'); } catch (e) { prompt('복사해서 보내세요', t); } return; }
     if (a === 'formClose' || a === 'formOpen') { const l = D.leads.find(x => x.id === id); if (!l || !l.tok) return; await updateDoc(doc(db, 'forms', l.tok), { st: a === 'formClose' ? 'closed' : 'open', up: Date.now() }); return toast(a === 'formClose' ? '링크를 닫았어요 · 이제 이 링크로는 열리지 않아요' : '링크를 다시 열었어요'); }
-    if (a === 'leadEnroll') { if (!isOwnerMe()) return toast('원장님만 할 수 있어요');
-      const l = D.leads.find(x => x.id === id); if (!l) return; if (!l.pMother && !l.pFather && !l.pStudent && !(formOf(l) && formOf(l).apply && formOf(l).apply.gPhone) && !confirm('연락처가 없어요. 번호 없이 학생만 등록할까요?')) return;
+    if (a === 'leadEnroll' || a === 'leadPaid') { if (!isOwnerMe()) return toast('원장님만 할 수 있어요');
+      const l = D.leads.find(x => x.id === id); if (!l) return; const paid = a === 'leadPaid';
+      if (!l.pMother && !l.pFather && !l.pStudent && !(formOf(l) && formOf(l).apply && formOf(l).apply.gPhone) && !confirm('연락처가 없어요. 번호 없이 학생만 등록할까요?')) return;
       if (D.students.some(s => s.name === l.name && !s.left) && !confirm('이미 ' + l.name + ' 학생이 있어요. 그래도 새로 등록할까요?')) return;
-      if (!confirm(l.name + ' 학생을 등록할까요? 학생·앱 연결 번호·학생명부(진단 결과 메모 포함)·이번 달 정산 줄이 만들어져요.')) return;
-      const f = formOf(l), ap = f && f.apply; let a0 = { name: l.name, school: l.school, grade: l.grade, birth: '', pMother: l.pMother, pFather: l.pFather, pStudent: l.pStudent, days: [0, 0, 0, 0, 0, 0], memo: leadSummary(l) + (l.memo ? ' / 상담: ' + l.memo : ''), _lead: l.id, _tok: f ? l.tok : '' };
-      if (ap) { const gp = digits(ap.gPhone), d6 = [0, 0, 0, 0, 0, 0]; (ap.days || []).forEach(x => { if (x in DAYS_IDX) d6[DAYS_IDX[x]] = 1; });
-        a0 = { ...a0, name: ap.name || l.name, school: ap.school || l.school, grade: ap.grade || l.grade, birth: ap.birth || '', pStudent: digits(ap.pStudent) || l.pStudent || '', pMother: ap.gRel === '모' ? gp : l.pMother || '', pFather: ap.gRel === '부' ? gp : l.pFather || '', days: d6, price: ap.price || 0,
-          memo: a0.memo + ' / 입학신청서: ' + [ap.cls && ap.cls + '반', ap.at && '등원 ' + ap.at, ap.start && '희망 ' + ap.start, ap.note].filter(Boolean).join(', '),
-          extraInfo: { addr: ap.addr || '', back: ap.back || '', guardian: (ap.gName || '') + (ap.gRel ? '(' + ap.gRel + ')' : ''), cls: ap.cls || '', start: ap.start || '' } };
-        if (ap.gRel === '기타' && gp && !a0.pMother && !a0.pFather) a0.pMother = gp; }
-      const r = await approveApply(a0);
-      // 첫 달 교습비 청구 할 일: 대시보드에 [금액 복사][결제선생 열기][보냄] 줄이 생겨요
-      try { const cl = ap && CLASSES.find(c => c.k === ap.cls); await updateDoc(doc(db, 'leads', id), { bill: { amt: (ap && ap.price) || 0, cls: cl ? cl.label : '', phone: (ap && digits(ap.gPhone)) || l.pMother || l.pFather || '', name: a0.name, sent: false, at: TODAY } }); } catch (e) { console.warn(e); }
-      V.page = 'students'; V.modal = 'invite'; V.inviteSids = [r.sid]; V.invQR = null; render(); return toast(l.name + ' 등록 완료' + (r.auto ? ' · 형제 부모님 계정에 자동 연결' : '') + ' · 설치 안내 문자를 보내 주세요');
+      if (!confirm(paid ? l.name + ' 학생 첫 달 교습비 납부를 확인했나요?\n\n확인을 누르면 입학신청서 내용으로 학생 등록 · 앱 연결 번호 · 학생명부 · 이번 달 정산(원비 납부 ✓)이 한 번에 처리돼요.' : l.name + ' 학생을 ' + (formOf(l) && formOf(l).apply ? '결제 확인 없이 ' : '') + '등록할까요? 학생·앱 연결 번호·학생명부(진단 결과 메모 포함)·이번 달 정산 줄이 만들어져요.')) return;
+      const r = await enrollLead(l, paid);
+      V.page = 'students'; V.modal = 'invite'; V.inviteSids = [r.sid]; V.invQR = null; render(); return toast(l.name + (paid ? ' 납부 확인 · 등록 완료' : ' 등록 완료') + (r.auto ? ' · 형제 부모님 계정에 자동 연결' : '') + ' · 설치 안내 문자를 보내 주세요');
     }
     if (a === 'goPurge') { V.page = 'students'; V.stuV = 'list'; V.openLeft = true; return render(); }
     if (a === 'urTg') { V.urOpen = V.urOpen === false; return render(); }

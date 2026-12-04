@@ -13,8 +13,7 @@ export function leadTodo(leads, today, tomorrow) {
   const call = leads.filter(l => l.st === 'done' && l.next && l.next <= today).sort((a, b) => a.next.localeCompare(b.next));
   const late = leads.filter(l => l.st === 'booked' && !l.remote && !l.fresh && l.date && l.date < today); // 진단일 지났는데 결과 기록 안 함
   const remote = leads.filter(l => l.remote && (l.st === 'booked' || l.st === 'done')); // 비대면 입학신청서 접수 → 등록 처리 대기
-  const bill = leads.filter(l => l.st === 'enrolled' && l.bill && !l.bill.sent); // 등록 처리 후 첫 달 결제선생 청구서 보내기 전
-  return { soon, call, late, remote, fresh, bill, n: soon.length + call.length + late.length + remote.length + fresh.length + bill.length };
+  return { soon, call, late, remote, fresh, n: soon.length + call.length + late.length + remote.length + fresh.length };
 }
 // 진단 결과를 학생명부 메모로 넘길 한 줄 요약
 export const leadSummary = l => ['정밀진단 ' + (l.date || ''), l.level && '수준: ' + l.level, l.strong && '강점: ' + l.strong, l.weak && '약점: ' + l.weak, l.rec && '추천: ' + l.rec].filter(Boolean).join(' / ');
