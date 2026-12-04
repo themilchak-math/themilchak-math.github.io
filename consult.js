@@ -123,7 +123,7 @@ const BOOK_SRC = ['네이버 예약', '지인 소개', '블로그·검색', '전
 const SCOPE_G = [['초등', ['초6-1', '초6-2']], ['중학교', ['중1-1', '중1-2', '중2-1', '중2-2', '중3-1', '중3-2']], ['고등학교', ['공통수학1 (고1-1)', '공통수학2 (고1-2)', '대수 (고2)', '미적분Ⅰ (고2)', '확률과 통계 (고2·3)', '미적분Ⅱ (고3)', '기하 (고3)']]];
 const SCOPE_ALL = SCOPE_G.flatMap(g => g[1]);
 const scopeHtml = a => { const on = a.scope || []; return '<div class="q"><span class="ql">진단 테스트 보고 싶은 범위 <span class="sub">(최대 두 학기 · 선택)</span></span>' +
-  SCOPE_G.map(([g, l]) => '<div class="sub" style="font-size:13px;margin:8px 0 4px">' + g + '</div><div class="opts sm">' + l.map(o => '<button type="button" class="opt m' + (on.includes(o) ? ' on' : '') + '" data-scope="' + esc(o) + '">' + esc(o) + '</button>').join('') + '</div>').join('') +
+  SCOPE_G.map(([g, l]) => '<div class="scope-g">' + g + '</div><div class="opts sm ' + (g === '고등학교' ? 'sc2' : 'sc3') + '">' + l.map(o => { const m = /^(.+?) \((.+)\)$/.exec(o); return '<button type="button" class="opt m' + (on.includes(o) ? ' on' : '') + '" data-scope="' + esc(o) + '">' + (m ? esc(m[1]) + '<small>' + esc(m[2]) + '</small>' : esc(o)) + '</button>'; }).join('') + '</div>').join('') +
   '<p class="mut" style="margin:8px 0 0">' + (on.length ? '선택: ' + on.map(esc).join(', ') : '잘 모르시면 비워 두세요. 학년에 맞춰 원장님이 정해 드려요.') + '</p></div>'; };
 function bookForm() {
   const a = S.a; const inp = (k, ph, type) => '<input type="' + (type || 'text') + '" data-in="' + k + '" value="' + esc(a[k] || '') + '" placeholder="' + esc(ph || '') + '"' + (type === 'tel' ? ' inputmode="numeric"' : '') + '>';

@@ -49,7 +49,13 @@ input:focus,textarea:focus,select:focus{border-color:var(--pri)}textarea{min-hei
 .mut{color:var(--mut);font-size:14px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
 @media (max-width:640px){.row2,.row3{grid-template-columns:1fr}.opts{grid-template-columns:1fr}h1{font-size:21px}}
-.opts.sm{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+.opts.sm{display:flex;flex-wrap:wrap;gap:8px}
+.opts.sm .opt{width:auto;min-height:44px;padding:9px 16px 9px 12px;white-space:nowrap;flex-direction:row;align-items:center;gap:8px;border-radius:12px}
+.opts.sm .opt::before{display:block;width:18px;height:18px}
+.opts.sm .opt small{font-size:12px;color:var(--mut);font-weight:400;margin-left:2px}
+.opts.sm .opt.on small{color:var(--pri)}
+.scope-g{font-size:13px;font-weight:700;color:var(--mut);margin:12px 0 6px}
+@media (max-width:640px){.opts.sm.sc3{display:grid;grid-template-columns:repeat(3,1fr)}.opts.sm.sc2{display:grid;grid-template-columns:repeat(2,1fr)}.opts.sm.sc3 .opt,.opts.sm.sc2 .opt{padding:9px 10px}}
 .cls{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
 .cls .opt{flex-direction:column;align-items:flex-start;gap:2px}.cls .opt::before{display:none}.cls .opt small{color:var(--mut);font-weight:400}.cls .opt .p{font:700 17px "IBM Plex Sans KR";color:var(--pri)}
 .rule{display:flex;gap:10px;margin:0 0 10px}.rule b{flex:none;background:var(--soft);color:var(--pri);border-radius:8px;padding:2px 8px;font-size:13.5px;height:fit-content}
