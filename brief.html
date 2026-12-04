@@ -46,6 +46,12 @@ tr.diff td{background:#fff8ec}tr.diff td.t::after{content:" ●";color:var(--war
 .sig{height:64px;max-width:200px;object-fit:contain}
 .rules p{margin:0 0 4px;font-size:13px}
 .ans h3{font-size:14px;margin:12px 0 4px;color:var(--pri)}.ans table td:first-child{width:42%;color:var(--mut)}
+.send{max-width:210mm;margin:14px auto 0;background:#fff;border:2px solid var(--pri);border-radius:14px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.send>div{flex:1 1 100%}.send small{display:block;color:var(--mut);font-size:12.5px}
+.send button{border:0;border-radius:10px;padding:9px 14px;font:700 14px inherit;cursor:pointer;background:var(--soft);color:var(--pri)}.send button:first-of-type{background:var(--pri);color:#fff}.send button small{display:inline;color:inherit;opacity:.8;font-weight:500}.send button:disabled{opacity:.5}.send .sent{color:var(--ok);font-weight:700;font-size:13px;margin-left:auto}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:12px;z-index:30;max-width:90%}
+.tool.view b{font-size:14px}
+@media screen and (max-width:820px){.send{margin:10px}.hd{flex-wrap:wrap}.hd .r{margin-left:0;text-align:left;width:100%;display:flex;gap:10px;align-items:baseline}h1{font-size:21px}}
+@media print{.send{display:none}}
 .msg{max-width:520px;margin:20vh auto;background:#fff;border-radius:16px;padding:26px;text-align:center}
 @media screen and (max-width:820px){.page{width:auto;min-height:0;margin:10px;padding:18px}.score,.grid2,.rx,.kv{grid-template-columns:1fr}}
 @media print{

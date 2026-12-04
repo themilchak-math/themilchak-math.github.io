@@ -2,12 +2,12 @@
 // 모니터에 그대로 띄우고, [인쇄]를 누르면 A4 한 장으로 나와요.
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, doc, onSnapshot, getDoc, setDoc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
 import { PARENT, STUDENT, COMPARE, CLASSES, RULES, CONSENT, ans } from './forms.js';
 
 const fb = initializeApp(firebaseConfig); const auth = getAuth(fb); const db = getFirestore(fb);
-const P = new URLSearchParams(location.search); const ID = P.get('id') || ''; let VIEW = P.get('doc') || 'brief';
+const P = new URLSearchParams(location.search); const ID = P.get('id') || ''; const SID = P.get('s') || ''; let VIEW = P.get('doc') || 'brief';
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtP = d => { d = String(d || '').replace(/\D/g, ''); return d.length === 11 ? d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7) : d; };
@@ -74,11 +74,43 @@ function render() {
   if (!L) return;
   const t = [['brief', '결과 브리핑'], ['all', '설문 전체 답변'], ['apply', '입학신청서']];
   app.innerHTML = '<div class="tool"><b>' + esc(L.name) + ' · 상담 자료</b>' + t.map(([k, n]) => '<button data-v="' + k + '" class="' + (VIEW === k ? 'on' : '') + '">' + n + '</button>').join('') + '<button class="pr" data-v="print">🖨 인쇄 · PDF</button></div>' +
+    (VIEW === 'brief' ? '<div class="send"><div><b>📨 학부모님께 결과 브리핑 보내기</b><small>아래 화면 그대로 어머님 폰에서 열려요 (로그인 없이 · 90일 동안). 내용을 고친 뒤에는 다시 보내기를 누르면 최신 내용으로 바뀌어요.</small></div>' +
+      '<button data-s="sms">💬 문자로 보내기' + (sendTo() ? ' <small>' + esc(fmtP(sendTo())) + '</small>' : '') + '</button><button data-s="copy">📋 문구+링크 복사</button><button data-s="url">🔗 주소만 복사</button>' +
+      (L.share ? '<span class="sent">✓ 보낸 링크 있음' + (L.shareAt ? ' · ' + esc(L.shareAt) : '') + '</span>' : '') + '</div>' : '') +
     (VIEW === 'apply' ? applyDoc() : VIEW === 'all' ? allAns() : brief());
 }
+// ---------- 학부모님께 보내기: 지금 보이는 브리핑을 그대로 저장(shares/<추측 불가 주소>)해 로그인 없이 열리게 ----------
+const BASE = 'https://themilchak-math.github.io/brief.html';
+const sendTo = () => String(L.pMother || L.pFather || '').replace(/\D/g, '');
+const shareUrl = tok => BASE + '?s=' + tok;
+const sendText = tok => '[더밀착수학교습소] ' + L.name + ' 학생 정밀진단 결과 안내\n\n안녕하세요, 더밀착수학교습소입니다.\n' + L.name + ' 학생 정밀진단 결과 브리핑을 보내드려요.\n진단 점수, 풀이 습관, 어머님과 아이가 본 모습, 맞춤 학습 처방을 한 장에 정리했어요.\n\n▶ ' + shareUrl(tok) + '\n\n천천히 읽어 보시고 궁금하신 점은 편하게 연락 주세요.\n☎ 010-4318-0075\n※ 링크는 90일 동안 열려요.';
+const newTok = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 26);
+const today = () => { const d = new Date(); return (d.getMonth() + 1) + '/' + d.getDate(); };
+async function publish() {
+  const tok = L.share || newTok();
+  await setDoc(doc(db, 'shares', tok), { k: 'brief', lead: ID, name: L.name || '', html: brief(), ts: Date.now(), exp: Date.now() + 90 * 864e5 });
+  await updateDoc(doc(db, 'leads', ID), { share: tok, shareAt: today() });
+  return tok;
+}
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const flash = t => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); };
+app.addEventListener('click', async e => { const sb = e.target.closest('.send button'); if (!sb) return; const w = sb.dataset.s; sb.disabled = true;
+  try { const tok = await publish();
+    if (w === 'sms') { location.href = 'sms:' + sendTo() + (isIOS ? '&' : '?') + 'body=' + encodeURIComponent(sendText(tok)); flash('문자 앱을 열었어요'); }
+    else { const t = w === 'url' ? shareUrl(tok) : sendText(tok); try { await navigator.clipboard.writeText(t); flash(w === 'url' ? '주소를 복사했어요' : '문구와 링크를 복사했어요 · 카톡·문자에 붙여넣으세요'); } catch (er) { prompt('복사해서 보내세요', t); } }
+  } catch (er) { console.warn(er); flash('보내기 준비에 실패했어요. 잠시 후 다시 눌러 주세요'); }
+  sb.disabled = false; });
 app.addEventListener('click', e => { const b = e.target.closest('.tool button'); if (!b) return; if (b.dataset.v === 'print') return print(); VIEW = b.dataset.v; const u = new URL(location.href); u.searchParams.set('doc', VIEW); history.replaceState(null, '', u); render(); scrollTo(0, 0); });
 
 const msg = t => { app.innerHTML = '<div class="msg">' + t + '</div>'; };
+// 학부모님이 받은 링크로 열 때(brief.html?s=…): 로그인 없이 저장된 브리핑만 보여 줘요
+if (SID) {
+  getDoc(doc(db, 'shares', SID)).then(d => { const x = d.exists() ? d.data() : null;
+    if (!x || !x.html) return msg('브리핑을 찾을 수 없어요. 링크를 다시 확인해 주세요.');
+    document.title = (x.name || '') + ' · 정밀진단 결과 브리핑 · 더밀착수학';
+    app.innerHTML = '<div class="tool view"><b>더밀착수학 · 정밀진단 결과 브리핑</b><button class="pr" onclick="print()">🖨 저장·인쇄</button></div>' + x.html;
+  }).catch(() => msg('링크 기간(90일)이 지났거나 열 수 없는 주소예요.<br>교습소(010-4318-0075)로 연락 주시면 다시 보내드릴게요.'));
+} else
 onAuthStateChanged(auth, u => {
   if (!u) return msg('관리자 페이지에서 원장님·부원장 계정으로 로그인한 뒤 열어 주세요.<br><br><a href="./admin.html">관리자 페이지로</a>');
   if (!ID) return msg('진단 기록을 찾을 수 없어요.');

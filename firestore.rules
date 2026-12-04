@@ -231,6 +231,13 @@ service cloud.firestore {
       allow create: if false;
       allow read, update, delete: if isOwner();
     }
+    match /shares/{tok} {
+      // 결과 브리핑 공유: 원장님·부원장이 만든 추측 불가능한 주소로만, 90일(exp) 동안 로그인 없이 읽기. 목록 조회는 원장님·부원장만
+      allow get: if isTeacher() || (resource.data.exp is int && request.time.toMillis() < resource.data.exp);
+      allow list, delete: if isTeacher();
+      allow create, update: if isTeacher() && request.resource.data.keys().hasOnly(['k', 'lead', 'name', 'html', 'ts', 'exp'])
+        && request.resource.data.html is string && request.resource.data.html.size() < 200000 && request.resource.data.exp is int;
+    }
     match /leads/{id} {
       // 무료 정밀진단·상담 기록(등록 전 학생·학부모 정보): 원장님·부원장이 보고 적어요. 삭제는 원장님만
       allow read, create, update: if isTeacher();
