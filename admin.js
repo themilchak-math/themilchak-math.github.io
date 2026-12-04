@@ -22,7 +22,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.39.2';
+const ADMIN_VERSION = '2.40.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -166,7 +166,7 @@ const NAV0 = [['dash', '대시보드'], ['att', '출결'], ['log', '수업 기�
 const NAV_DAILY = ['dash', 'att', 'log', 'hw', 'msg']; // 매일 쓰는 메뉴 · 나머지는 '관리'
 const tip = t => ' <span class="tip" title="' + esc(t) + '">i</span>';
 const bkDue = () => { const lb = (D.cfg && D.cfg.lastBackup) || ''; return !(lb && lb >= off(-30)); };
-const STAFF_PAGES = ['dash', 'att', 'log', 'hw', 'notice', 'msg']; // 부원장이 쓸 수 있는 메뉴
+const STAFF_PAGES = ['dash', 'att', 'log', 'hw', 'lead', 'notice', 'msg']; // 부원장이 쓸 수 있는 메뉴
 const navList = () => NAV0.filter(([k]) => isOwnerMe() || STAFF_PAGES.includes(k));
 function navBadge(k) {
   const n = k === 'dash' ? mPending().length + pending().length + D.apply.length : k === 'students' ? mPending().length + D.apply.length : k === 'msg' ? unreadAll() : k === 'hw' ? D.hw.filter(h => h.st === 'done').length : k === 'staff' ? D.staff.filter(x => x.st === 'pending').length : k === 'lead' ? leadTodo(D.leads, TODAY, off(1)).n : k === 'school' ? active().filter(s => !s.school).length : k === 'set' ? (isOwnerMe() && bkDue() ? 1 : 0) : 0;
@@ -757,7 +757,7 @@ const leadExpired = l => l.st !== 'enrolled' && leadLastDay(l) && leadLastDay(l)
 const leadDays = l => l.date ? fmtD(l.date) + (l.time ? ' ' + l.time : '') : '<span class="sub">' + (l.remote ? '비대면 신청' : '날짜 미정') + '</span>';
 const leadTel = l => leadPhone(l) ? '<a class="btn xs ghost" href="tel:' + esc(leadPhone(l)) + '">📞 ' + esc(fmtP(leadPhone(l))) + '</a>' : '';
 function leadDash() {
-  if (!isOwnerMe()) return ''; const t = leadTodo(D.leads, TODAY, off(1)); if (!t.n) return '';
+  const t = leadTodo(D.leads, TODAY, off(1)); if (!t.n) return '';
   const row = (l, sub) => '<div class="row" style="flex-wrap:wrap;gap:6px"><div class="grow"><b>' + esc(l.name) + '</b> <span class="sub">' + esc(l.grade || '') + ' ' + esc(l.school || '') + '</span><div class="sub">' + sub + '</div></div>' + leadTel(l) + '<button class="btn xs" data-a="modal" data-v="lead" data-id="' + l.id + '">기록</button></div>';
   return '<section class="card hl"><h2>🔎 진단·상담</h2>' +
     t.soon.map(l => row(l, (l.date === TODAY ? '<b>오늘</b> ' : '내일 ') + (l.time || '') + ' 정밀진단 예약 · ' + esc(l.src || ''))).join('') +
@@ -780,8 +780,8 @@ function pLeads() {
     '<span style="flex:1"></span><span class="sub">이번 달 진단 ' + mon.length + '건 · 등록 ' + monE + '건' + (tot.length ? ' · 누적 등록률 ' + Math.round(totE / tot.length * 100) + '%' : '') + '</span></div>' +
     '<section class="card scroll"><table><thead><tr><th>학생</th><th>진단</th><th>경로</th><th>상태</th><th>진단 결과·상담</th><th></th></tr></thead><tbody>' +
     (list.length ? list.map(l => '<tr><td style="white-space:nowrap"><b>' + esc(l.name) + '</b><div class="sub">' + esc(l.grade || '') + ' ' + esc(l.school || '') + '</div></td><td style="white-space:nowrap">' + leadDays(l) + '</td><td class="sub" style="white-space:nowrap">' + esc(l.src || '') + '</td><td style="white-space:nowrap">' + chip(l.remote && l.st === 'booked' ? '신청서 접수' : l.selfBook && l.st === 'booked' ? (l.date ? '희망 ' : '') + '예약 신청' : stLabel(l.st), stc[l.st]) + (l.fresh ? ' ' + chip('새 신청', 'warn') : '') + (l.st === 'done' && l.next ? '<div class="sub"' + (l.next <= TODAY ? ' style="color:var(--acc);font-weight:700"' : '') + '>연락 ' + fmtD(l.next) + '</div>' : '') + (l.react ? '<div class="sub">반응: ' + esc(l.react) + '</div>' : '') + (formOf(l) ? '<div style="margin-top:4px">' + formChips(formOf(l)) + '</div>' : '') + '</td><td class="sub" style="max-width:360px">' + esc([l.level && '수준 ' + l.level, l.weak && '약점 ' + l.weak, l.rec && '추천 ' + l.rec, l.memo].filter(Boolean).join(' · ').slice(0, 140)) + '</td><td class="r" style="white-space:nowrap">' + leadTel(l) + (l.st === 'enrolled' || l.st === 'lost' ? '' : formOf(l) && formOf(l).st === 'remote' ? ' <a class="btn xs" target="_blank" href="./brief.html?id=' + l.id + '&doc=apply">🖨 신청서</a>' : formOf(l) ? ' <a class="btn xs" target="_blank" href="' + esc(formUrl(l.tok)) + '">📋 태블릿</a> <a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + '">📊 브리핑</a>' : ' <button class="btn xs" data-a="formNew" data-id="' + l.id + '">📋 상담 시작</button>') + (formOf(l) && formOf(l).st === 'remote' ? '' : ' ' + smsBtns(l, 'xs')) + ' <button class="btn xs ghost" data-a="modal" data-v="lead" data-id="' + l.id + '">기록</button>' +
-      (l.st === 'done' || l.st === 'booked' ? ' <button class="btn xs" data-a="leadEnroll" data-id="' + l.id + '">등록 처리</button> <button class="btn xs ghost" data-a="leadLost" data-id="' + l.id + '">등록 안 함</button>' : '') + (l.st === 'lost' ? ' <button class="btn xs ghost" data-a="leadReopen" data-id="' + l.id + '">다시 진행</button>' : '') + ' <button class="btn xs ghost danger" data-a="leadDel" data-id="' + l.id + '"' + (V.confirmLeadDel === l.id ? ' style="background:var(--acc);color:#fff"' : '') + '>' + (V.confirmLeadDel === l.id ? '한 번 더 누르면 삭제' : '삭제') + '</button></td></tr>').join('') : '<tr><td colspan="6" class="empty">' + (t === 'open' ? '진행 중인 진단이 없어요. [💬 문자로 발송]으로 어머님께 예약 신청 링크를 보내거나, [직접 입력]을 쓰세요' : '없어요') + '</td></tr>') + '</tbody></table></section>' +
-    (old.length ? '<p class="sub">등록하지 않고 1년이 지난 진단 기록 ' + old.length + '건이 있어요 (개인정보 처리방침: 1년 후 파기) <button class="btn xs ghost danger" data-a="leadClean">정리하기</button></p>' : '');
+      (l.st === 'done' || l.st === 'booked' ? (isOwnerMe() ? ' <button class="btn xs" data-a="leadEnroll" data-id="' + l.id + '">등록 처리</button>' : '') + ' <button class="btn xs ghost" data-a="leadLost" data-id="' + l.id + '">등록 안 함</button>' : '') + (l.st === 'lost' ? ' <button class="btn xs ghost" data-a="leadReopen" data-id="' + l.id + '">다시 진행</button>' : '') + (isOwnerMe() ? ' <button class="btn xs ghost danger" data-a="leadDel" data-id="' + l.id + '"' + (V.confirmLeadDel === l.id ? ' style="background:var(--acc);color:#fff"' : '') + '>' + (V.confirmLeadDel === l.id ? '한 번 더 누르면 삭제' : '삭제') + '</button>' : '') + '</td></tr>').join('') : '<tr><td colspan="6" class="empty">' + (t === 'open' ? '진행 중인 진단이 없어요. [💬 문자로 발송]으로 어머님께 예약 신청 링크를 보내거나, [직접 입력]을 쓰세요' : '없어요') + '</td></tr>') + '</tbody></table></section>' +
+    (old.length && isOwnerMe() ? '<p class="sub">등록하지 않고 1년이 지난 진단 기록 ' + old.length + '건이 있어요 (개인정보 처리방침: 1년 후 파기) <button class="btn xs ghost danger" data-a="leadClean">정리하기</button></p>' : '');
 }
 // 미납: 학부모 총 납부액이 있는데 납부 체크가 안 된 줄
 const unpaidOf = (m, set) => { const bm = billMeals(m), bb = billBooks(m); const l = ((m && m.rows) || []).filter(r => r.name).map(r => ({ r, u: unpaidParts(r, calcRow(r, bm, set, bb)) })).filter(x => x.u.length); return { n: l.length, amt: l.reduce((a, x) => a + x.u.reduce((b, y) => b + y.amt, 0), 0), names: l.map(x => x.r.name + '(' + x.u.map(y => y.l).join('·') + ')') }; };
@@ -1026,7 +1026,7 @@ const staffInvite = x => '[더밀착수학] ' + (x.name || '') + ' 선생님, �
 function pStaff() {
   if (!isOwnerMe()) return '<h1>부원장</h1><section class="card"><p class="empty">원장님만 볼 수 있어요</p></section>';
   const l = D.staff;
-  return '<h1>부원장 관리' + tip('승인된 부원장은 학생 관리·출결·숙제·기록·시험기간·공지·메시지를 원장님과 똑같이 써요 (부원장 등록·앱 설정은 원장님만)') + '</h1><div class="grid2"><section class="card"><h2>부원장 등록</h2><form id="staffF" class="form"><label>이름<input id="sfN" placeholder="예: 홍길동" autocomplete="off"></label><label>휴대폰 (로그인 아이디)<input id="sfP" inputmode="numeric" placeholder="010-0000-0000"></label><button class="btn" type="submit">등록</button></form><p class="sub">등록 → [문자 앱 열기]로 안내 → 부원장님이 이 번호로 가입 → 여기서 [승인]</p></section>' +
+  return '<h1>부원장 관리' + tip('승인된 부원장은 출결·숙제·수업 기록·진단·상담·소식·메시지를 써요 (진단 학생 등록 처리·삭제, 부원장 등록·앱 설정은 원장님만)') + '</h1><div class="grid2"><section class="card"><h2>부원장 등록</h2><form id="staffF" class="form"><label>이름<input id="sfN" placeholder="예: 홍길동" autocomplete="off"></label><label>휴대폰 (로그인 아이디)<input id="sfP" inputmode="numeric" placeholder="010-0000-0000"></label><button class="btn" type="submit">등록</button></form><p class="sub">등록 → [문자 앱 열기]로 안내 → 부원장님이 이 번호로 가입 → 여기서 [승인]</p></section>' +
     '<section class="card"><h2>부원장 목록</h2>' + (l.length ? '<table><tbody>' + l.map(x => '<tr><td><b>' + esc(x.name || '') + '</b><div class="sub">' + esc(fmtP(x.phone)) + '</div></td><td>' + (x.st === 'ok' ? chip('사용 중', 'ok') : x.st === 'pending' ? chip('승인 대기', 'warn') : chip('미가입')) + '</td><td class="r">' + (x.st === 'pending' ? '<button class="btn xs ghost" data-a="stRej" data-id="' + x.id + '">거절</button> <button class="btn xs" data-a="stOk" data-id="' + x.id + '">승인</button> ' : '') + (x.st === 'none' ? '<a class="btn xs" href="' + esc('sms:' + x.phone + (isIOSdev() ? '&' : '?') + 'body=' + encodeURIComponent(staffInvite(x))) + '">문자 앱 열기</a> <button class="btn xs ghost" data-a="stCopy" data-id="' + x.id + '">문구 복사</button> ' : '') + '<button class="btn xs ghost danger" data-a="stDel" data-id="' + x.id + '">삭제</button></td></tr>').join('') + '</tbody></table>' : '<p class="empty">등록된 부원장이 없어요</p>') + '</section></div>';
 }
 function pNotice() {
@@ -1152,7 +1152,7 @@ function modalHtml() {
       '<label>상담 메모<textarea id="ldM" rows="3" placeholder="학부모님 고민, 다니는 학원, 원하는 점, 비용 이야기 등">' + esc(l.memo || '') + '</textarea></label>' +
       '<div class="row2"><label>학부모 반응<select id="ldRe">' + LEAD_REACT.map(x => opt(x, l.react || '', x || '-')).join('') + '</select></label><label>다음 연락할 날<input type="date" id="ldNx" value="' + esc(l.next || '') + '"></label></div>' +
       '<p class="sub" style="margin:6px 0 0">진단을 마치고 결과를 적으면 상태가 자동으로 "진단 완료"가 돼요. 다음 연락할 날이 되면 대시보드에 떠요.</p>' +
-      '<div class="mf">' + (V.editId ? '<button type="button" class="btn ghost danger" data-a="leadDel" data-id="' + l.id + '">' + (V.confirmLeadDel === l.id ? '한 번 더 누르면 삭제' : '삭제') + '</button>' : '') + '<span style="flex:1"></span><button type="button" class="btn ghost" data-a="close">닫기</button><button class="btn" type="submit">저장</button></div></form></div>';
+      '<div class="mf">' + (V.editId && isOwnerMe() ? '<button type="button" class="btn ghost danger" data-a="leadDel" data-id="' + l.id + '">' + (V.confirmLeadDel === l.id ? '한 번 더 누르면 삭제' : '삭제') + '</button>' : '') + '<span style="flex:1"></span><button type="button" class="btn ghost" data-a="close">닫기</button><button class="btn" type="submit">저장</button></div></form></div>';
   }
   if (V.modal === 'bulk') {
     const b = V.bulk;
@@ -1250,9 +1250,9 @@ function subscribe() {
   L(query(collection(db, 'calls'), where('st', 'in', ['new', 'ok'])), s => { D.calls = docs(s); sr(); });
   L(collection(db, 'sched'), s => { D.sched = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); schedSoon(); });
   L(query(collection(db, 'extra'), where('date', '>=', off(-400))), s => { D.extra = {}; s.docs.forEach(d => { D.extra[d.id] = d.data(); }); schedSoon(); sr(); });
-  if (isOwnerMe()) L(collection(db, 'leads'), s => { D.leads = docs(s); sr(); });
+  L(collection(db, 'leads'), s => { D.leads = docs(s); sr(); });
   if (isOwnerMe()) L(collection(db, 'kiosk'), s => { D.kiosk = docs(s).sort((a, b) => (b.ts || 0) - (a.ts || 0)); sr(); });
-  if (isOwnerMe()) L(collection(db, 'forms'), s => { D.forms = {}; s.docs.forEach(d => { D.forms[d.id] = d.data(); }); sr(); adoptRemote(); });
+  L(collection(db, 'forms'), s => { D.forms = {}; s.docs.forEach(d => { D.forms[d.id] = d.data(); }); sr(); adoptRemote(); });
   if (isOwnerMe()) L(collection(db, 'apply'), s => { D.apply = docs(s).filter(x => x.st === 'new').sort((a, b) => ((a.ts && a.ts.seconds) || 0) - ((b.ts && b.ts.seconds) || 0)); sr(); });
   if (isOwnerMe()) L(collection(db, 'sinfo'), s => { D.sinfo = {}; s.docs.forEach(d => { D.sinfo[d.id] = d.data(); }); sr(); });
   if (isOwnerMe()) L(collection(db, 'bills'), s => { D.bills = {}; s.docs.forEach(d => { D.bills[d.id] = d.data(); }); billSoon(); });
@@ -1420,11 +1420,11 @@ app.addEventListener('click', async e => {
     }
     if (a === 'leadT') { V.leadT = v; return render(); }
     if (a === 'leadLost' || a === 'leadReopen') { const l = D.leads.find(x => x.id === id); if (!l) return; await updateDoc(doc(db, 'leads', id), { st: a === 'leadLost' ? 'lost' : 'done', up: TODAY }); if (a === 'leadLost' && l.tok && D.forms[l.tok] && D.forms[l.tok].st === 'open') await updateDoc(doc(db, 'forms', l.tok), { st: 'closed', up: Date.now() }).catch(() => { }); return toast(l.name + (a === 'leadLost' ? ' · 등록 안 함으로 정리했어요' : ' · 다시 진행 중으로 옮겼어요')); }
-    if (a === 'leadDel') { if (V.confirmLeadDel !== id) { V.confirmLeadDel = id; render(); setTimeout(() => { if (V.confirmLeadDel === id) { V.confirmLeadDel = null; render(); } }, 4000); return; } V.confirmLeadDel = null; { const l = D.leads.find(x => x.id === id); if (l && l.tok && l.st !== 'enrolled') await deleteDoc(doc(db, 'forms', l.tok)).catch(() => { }); } await deleteDoc(doc(db, 'leads', id)); V.modal = null; V.editId = null; render(); return toast('진단 기록을 삭제했어요'); }
+    if (a === 'leadDel') { if (!isOwnerMe()) return toast('삭제는 원장님만 할 수 있어요'); if (V.confirmLeadDel !== id) { V.confirmLeadDel = id; render(); setTimeout(() => { if (V.confirmLeadDel === id) { V.confirmLeadDel = null; render(); } }, 4000); return; } V.confirmLeadDel = null; { const l = D.leads.find(x => x.id === id); if (l && l.tok && l.st !== 'enrolled') await deleteDoc(doc(db, 'forms', l.tok)).catch(() => { }); } await deleteDoc(doc(db, 'leads', id)); V.modal = null; V.editId = null; render(); return toast('진단 기록을 삭제했어요'); }
     if (a === 'mealT') { const k = el.dataset.k; if (V.mealNo.has(k)) V.mealNo.delete(k); else V.mealNo.add(k); return render(); }
     if (a === 'mealSave') { const day = curDay(); V.mealBusy = true; render(); try { const n = await saveMeal(db, day, mealPeople(D.students, D.att[day] || {}), V.mealNo); toast(fmtD(day) + ' 저녁 식대 ' + n + '명 저장했어요 · 고칠 땐 정산 › 식대 출석표에서'); } catch (e) { fail(e); } V.mealBusy = false; return render(); }
     if (a === 'outNow') { const d = el.dataset.v; let t = d === off(0) ? hm() : prompt('하원 시각 (예: 22:00)', '22:00'); if (!t) return; t = t.trim(); if (!/^\d{1,2}:\d\d$/.test(t)) return toast('시각을 22:00 처럼 적어 주세요'); t = t.padStart(5, '0'); await updateDoc(doc(db, 'att', d + '_' + id), { out: t }); const tn = D.cfg && D.cfg.autoNotify !== false ? testsNotice(D.tests.filter(x => x.sid === id && x.date === d), (stu(id) || {}).name || '', D.tests) : ''; if (tn) { push([id + '|parent'], tn); sysP(id, tn).catch(() => { }); } return toast((stu(id) || {}).name + ' 하원 처리했어요 (' + t + ')' + (tn ? ' · 평가 결과 알림' : '')); }
-    if (a === 'leadClean') { const old = D.leads.filter(leadExpired); if (!old.length || !confirm('등록하지 않고 1년이 지난 진단 기록 ' + old.length + '건을 영구 삭제할까요?')) return; const b = writeBatch(db); old.forEach(l => { b.delete(doc(db, 'leads', l.id)); if (l.tok) b.delete(doc(db, 'forms', l.tok)); }); await b.commit(); return toast(old.length + '건을 정리했어요'); }
+    if (a === 'leadClean') { if (!isOwnerMe()) return toast('원장님만 할 수 있어요'); const old = D.leads.filter(leadExpired); if (!old.length || !confirm('등록하지 않고 1년이 지난 진단 기록 ' + old.length + '건을 영구 삭제할까요?')) return; const b = writeBatch(db); old.forEach(l => { b.delete(doc(db, 'leads', l.id)); if (l.tok) b.delete(doc(db, 'forms', l.tok)); }); await b.commit(); return toast(old.length + '건을 정리했어요'); }
     if (a === 'formNew') { const l = D.leads.find(x => x.id === id); if (!l) return; const tok = newTok();
       const b = writeBatch(db); b.set(doc(db, 'forms', tok), { st: 'open', lead: id, name: l.name || '', school: l.school || '', grade: l.grade || '', pMother: l.pMother || '', pFather: l.pFather || '', pStudent: l.pStudent || '', src: l.src || '', ts: Date.now(), up: Date.now() }); b.update(doc(db, 'leads', id), { tok, up: TODAY }); await b.commit();
       return toast('상담 서류 링크를 만들었어요 · [📋 태블릿]을 누르면 태블릿 화면이 열려요'); }
@@ -1446,7 +1446,7 @@ app.addEventListener('click', async e => {
     if (a === 'formQR') { V.formQR = V.formQR === id ? null : id; return render(); }
     if (a === 'formCopy') { const l = D.leads.find(x => x.id === id); if (!l || !l.tok) return; const t = '[더밀착수학교습소] ' + l.name + ' 학생 상담 서류\n아래 링크에서 학부모 사전 진단 설문을 작성해 주세요 (약 10분)\n▶ ' + formUrl(l.tok, 'parent'); try { await navigator.clipboard.writeText(t); toast('복사했어요 · 카톡·문자에 붙여넣으세요'); } catch (e) { prompt('복사해서 보내세요', t); } return; }
     if (a === 'formClose' || a === 'formOpen') { const l = D.leads.find(x => x.id === id); if (!l || !l.tok) return; await updateDoc(doc(db, 'forms', l.tok), { st: a === 'formClose' ? 'closed' : 'open', up: Date.now() }); return toast(a === 'formClose' ? '링크를 닫았어요 · 이제 이 링크로는 열리지 않아요' : '링크를 다시 열었어요'); }
-    if (a === 'leadEnroll') {
+    if (a === 'leadEnroll') { if (!isOwnerMe()) return toast('원장님만 할 수 있어요');
       const l = D.leads.find(x => x.id === id); if (!l) return; if (!l.pMother && !l.pFather && !l.pStudent && !(formOf(l) && formOf(l).apply && formOf(l).apply.gPhone) && !confirm('연락처가 없어요. 번호 없이 학생만 등록할까요?')) return;
       if (D.students.some(s => s.name === l.name && !s.left) && !confirm('이미 ' + l.name + ' 학생이 있어요. 그래도 새로 등록할까요?')) return;
       if (!confirm(l.name + ' 학생을 등록할까요? 학생·앱 연결 번호·학생명부(진단 결과 메모 포함)·이번 달 정산 줄이 만들어져요.')) return;

@@ -80,7 +80,7 @@ app.addEventListener('click', e => { const b = e.target.closest('.tool button');
 
 const msg = t => { app.innerHTML = '<div class="msg">' + t + '</div>'; };
 onAuthStateChanged(auth, u => {
-  if (!u) return msg('관리자 페이지에서 원장님 계정으로 로그인한 뒤 열어 주세요.<br><br><a href="./admin.html">관리자 페이지로</a>');
+  if (!u) return msg('관리자 페이지에서 원장님·부원장 계정으로 로그인한 뒤 열어 주세요.<br><br><a href="./admin.html">관리자 페이지로</a>');
   if (!ID) return msg('진단 기록을 찾을 수 없어요.');
   let unF = null;
   onSnapshot(doc(db, 'leads', ID), d => {
@@ -88,5 +88,5 @@ onAuthStateChanged(auth, u => {
     L = d.data();
     if (L.tok && !unF) unF = onSnapshot(doc(db, 'forms', L.tok), f => { F = f.exists() ? f.data() : null; render(); }, () => render());
     render();
-  }, () => msg('원장님 계정만 볼 수 있어요.'));
+  }, () => msg('원장님·부원장 계정만 볼 수 있어요.'));
 });

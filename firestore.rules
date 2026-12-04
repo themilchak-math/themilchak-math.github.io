@@ -232,16 +232,18 @@ service cloud.firestore {
       allow read, update, delete: if isOwner();
     }
     match /leads/{id} {
-      // 무료 정밀진단·상담 기록(등록 전 학생·학부모 정보): 원장님만
-      allow read, write: if isOwner();
+      // 무료 정밀진단·상담 기록(등록 전 학생·학부모 정보): 원장님·부원장이 보고 적어요. 삭제는 원장님만
+      allow read, create, update: if isTeacher();
+      allow delete: if isOwner();
     }
     match /forms/{tok} {
       // 상담 서류(consult.html): 원장님이 만든 추측 불가능한 링크로만, 링크가 열려 있을 때만 읽고 작성
-      // 목록 조회·생성·삭제는 원장님만. 학부모·학생은 설문·신청서 칸만 쓸 수 있고, 제출된 입학신청서는 고칠 수 없어요
-      allow get: if isOwner() || (resource.data.st == 'open');
-      allow list, delete: if isOwner();
+      // 목록 조회·생성은 원장님·부원장, 삭제는 원장님만. 학부모·학생은 설문·신청서 칸만 쓸 수 있고, 제출된 입학신청서는 고칠 수 없어요
+      allow get: if isTeacher() || (resource.data.st == 'open');
+      allow list: if isTeacher();
+      allow delete: if isOwner();
       // 비대면 입학신청서(join.html): 로그인 없이 새 문서만 만들 수 있고, 만든 뒤에는 읽기·수정 불가
-      allow create: if isOwner() || (request.resource.data.st == 'remote'
+      allow create: if isTeacher() || (request.resource.data.st == 'remote'
         && request.resource.data.keys().hasOnly(['st', 'name', 'grade', 'school', 'src', 'apply', 'ts', 'up'])
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 20
         && request.resource.data.apply is map && request.resource.data.up is int)
@@ -254,7 +256,7 @@ service cloud.firestore {
         && request.resource.data.pStudent is string && request.resource.data.pStudent.matches('01[0-9]{8,9}')
         && request.resource.data.note is string && request.resource.data.note.size() <= 500
         && request.resource.data.up is int);
-      allow update: if isOwner() || (resource.data.st == 'open'
+      allow update: if isTeacher() || (resource.data.st == 'open'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['parent', 'student', 'apply', 'up'])
         && (!('apply' in resource.data) || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['apply']))
         && (!('parent' in request.resource.data) || request.resource.data.parent is map)
