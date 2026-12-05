@@ -7,6 +7,7 @@ import { PARENT, STUDENT, CLASSES, RULES, CONSENT, DAYS5, priceOf, isHigh, progr
 
 const db = getFirestore(initializeApp(firebaseConfig));
 const P = new URLSearchParams(location.search); const TOK = P.get('t') || ''; const REMOTE = !TOK && P.get('remote') === '1'; const BOOK = !TOK && P.get('book') === '1';
+const VIA_LINK = !!TOK && P.get('w') === 'apply'; // 문자로 받은 입학신청서 링크(태블릿 상담은 w 없이 열려요) → 제출하면 원장님께 알림
 const S = { w: P.get('w') || 'hub', f: null, a: {}, page: 0, err: '', busy: false };
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -221,7 +222,7 @@ app.addEventListener('click', async e => {
     try { const ex = { signP: sp, signS: sigData('sigS'), price: priceOf(A.cls, A.grade), date: A.date || today() };
       if (REMOTE) { const ref = doc(collection(db, 'forms')); await setDoc(ref, { st: 'remote', name: String(A.name).slice(0, 20), grade: A.grade || '', school: A.school || '', src: '온라인 신청', apply: { ...A, ...ex, savedAt: Date.now() }, ts: Date.now(), up: Date.now() }); }
       else await save('apply', ex);
-      if (REMOTE) await notifyT({ kind: 'remote' }); S.busy = false; S.w = 'done-apply'; render(); scrollTo(0, 0); }
+      if (REMOTE || VIA_LINK) await notifyT({ kind: 'remote' }); S.busy = false; S.w = 'done-apply'; render(); scrollTo(0, 0); }
     catch (er) { S.busy = false; S.err = '저장하지 못했어요. 인터넷 연결을 확인해 주세요.'; render(); }
   }
 });
