@@ -222,7 +222,7 @@ app.addEventListener('click', async e => {
     try { const ex = { signP: sp, signS: sigData('sigS'), price: priceOf(A.cls, A.grade), date: A.date || today() };
       if (REMOTE) { const ref = doc(collection(db, 'forms')); await setDoc(ref, { st: 'remote', name: String(A.name).slice(0, 20), grade: A.grade || '', school: A.school || '', src: '온라인 신청', apply: { ...A, ...ex, savedAt: Date.now() }, ts: Date.now(), up: Date.now() }); }
       else await save('apply', ex);
-      if (REMOTE || VIA_LINK) await notifyT({ kind: 'remote' }); S.busy = false; S.w = 'done-apply'; render(); scrollTo(0, 0); }
+      if (REMOTE) await notifyT({ kind: 'remote' }); else if (VIA_LINK) await notifyT({ kind: 'form', tok: TOK, w: 'apply' }); S.busy = false; S.w = 'done-apply'; render(); scrollTo(0, 0); }
     catch (er) { S.busy = false; S.err = '저장하지 못했어요. 인터넷 연결을 확인해 주세요.'; render(); }
   }
 });
