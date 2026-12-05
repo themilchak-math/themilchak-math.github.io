@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.22.6';
+const APP_VERSION = '2.22.7';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -347,7 +347,8 @@ function leadCardA(l){
     liveL(l)&&!(f&&(f.parent||f.st==='remote'))&&(l.pMother||l.pFather)?'<button class="btn sm ghost" data-act="formSmsA" data-w="parent" data-id="'+l.id+'">💬 학부모 설문 문자</button>':'',
     '<button class="btn sm ghost" data-act="sheet" data-s="leadMemo" data-id="'+l.id+'">✏️ 메모</button>',
     f&&f.st!=='remote'&&(f.student||f.parent)?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'" target="_blank">📊 브리핑</a>':'',
-    f&&f.apply?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'&doc=apply" target="_blank">📝 신청서</a>':''].filter(Boolean).join('');
+    f&&(f.student||f.parent)?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'&doc=all" target="_blank">📝 설문 답변</a>':'',
+    f&&f.apply?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'&doc=apply" target="_blank">🖨 신청서</a>':''].filter(Boolean).join('');
   return '<div class="card lcA'+(l.fresh?' hl':'')+'"><div class="lhA"><div><div class="nm">'+esc(l.name)+' <small class="sub">'+esc([l.grade,l.school].filter(Boolean).join(' · '))+'</small></div><div class="sub">'+when+(l.src?' · '+esc(l.src):'')+'</div></div>'+st+'</div>'+
     (l.st==='done'&&l.next?'<div class="sub" style="margin-top:6px'+(l.next<=TODAY?';color:var(--acc);font-weight:700':'')+'">연락할 날 '+dDay(l.next)+'</div>':'')+
     (res||l.memo?'<div class="memoA">'+(res?'<div>'+esc(res)+'</div>':'')+(l.memo?'<div class="sub">'+esc(l.memo)+'</div>':'')+'</div>':'')+

@@ -24,7 +24,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.50.0';
+const ADMIN_VERSION = '2.51.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -406,13 +406,18 @@ async function purgeStudent(sid) {
   b.delete(doc(db, 'students', sid)); await b.commit();
   return refs.length;
 }
+// 등록한 학생의 상담 서류(학생·학부모 설문, 입학신청서, 결과 브리핑)를 언제든 다시 보기
+const leadOfStu = sid => (D.leads || []).filter(l => l.sid === sid && l.tok).sort((a, b) => (b.up || '').localeCompare(a.up || ''))[0];
+const docLinks = (l, cls) => { const f = formOf(l); if (!f) return ''; const b = (q, t) => '<a class="btn ' + cls + ' ghost" target="_blank" href="./brief.html?id=' + l.id + q + '">' + t + '</a>';
+  return [(f.student || f.parent) && f.st !== 'remote' ? b('', '📊 결과 브리핑') : '', f.student || f.parent ? b('&doc=all', '📝 설문 답변') : '', f.apply ? b('&doc=apply', '🖨 입학신청서') : ''].filter(Boolean).join(' '); };
+const docsBtn = sid => { const l = leadOfStu(sid); return l && formOf(l) ? '<a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + (formOf(l).apply ? '&doc=apply' : '') + '" title="입학 서류·설문·결과 브리핑 다시 보기">📁 서류</a> ' : ''; };
 function pStudents() {
   const left = D.students.filter(s => s.left);
   const offs = D.push ? D.members.filter(m => pushOn(m) === false && active().some(s => s.id === m.sid)) : [];
   return '' +
     (offs.length ? '<p class="sub" style="margin:-4px 0 10px;color:var(--warn)">🔕 가입은 했지만 알림을 안 켠 사람 ' + new Set(offs.map(m => m.phone)).size + '명 · 앱 첫 화면의 [알림 받기]를 한 번 눌러 달라고 안내해 주세요</p>' : '') +
     '<section class="card"><table class="stu"><thead><tr><th>이름</th><th>학년</th><th>학교</th><th>현재 과정</th><th>학생</th><th>아버님</th><th>어머님</th><th></th></tr></thead><tbody>' +
-    (active().length ? active().map(s => '<tr><td><b>' + esc(s.name) + '</b></td><td>' + esc(s.grade) + '</td><td>' + (s.school ? esc(s.school) : '<span class="sub">-</span>') + '</td><td>' + esc(s.course) + '</td><td>' + memCell(s, 'student') + '</td><td>' + memCell(s, 'father') + '</td><td>' + memCell(s, 'mother') + '</td><td class="r">' + (D.members.some(m => m.sid === s.id && needsInvite(m)) ? '<button class="btn xs" data-a="invite" data-id="' + s.id + '">안내 문자</button> ' : '') + '<button class="btn xs ghost" data-a="modal" data-v="stu" data-id="' + s.id + '">수정</button></td></tr>').join('') : '<tr><td colspan="9" class="empty">아직 등록된 학생이 없어요</td></tr>') +
+    (active().length ? active().map(s => '<tr><td><b>' + esc(s.name) + '</b></td><td>' + esc(s.grade) + '</td><td>' + (s.school ? esc(s.school) : '<span class="sub">-</span>') + '</td><td>' + esc(s.course) + '</td><td>' + memCell(s, 'student') + '</td><td>' + memCell(s, 'father') + '</td><td>' + memCell(s, 'mother') + '</td><td class="r">' + (D.members.some(m => m.sid === s.id && needsInvite(m)) ? '<button class="btn xs" data-a="invite" data-id="' + s.id + '">안내 문자</button> ' : '') + docsBtn(s.id) + '<button class="btn xs ghost" data-a="modal" data-v="stu" data-id="' + s.id + '">수정</button></td></tr>').join('') : '<tr><td colspan="9" class="empty">아직 등록된 학생이 없어요</td></tr>') +
     '</tbody></table></section>' +
     (left.length ? '<details class="card"' + (V.openLeft ? ' open' : '') + '><summary>퇴원한 학생 ' + left.length + '명' + (dueList().length ? ' · <b style="color:var(--acc)">정보 파기 대상 ' + dueList().length + '명</b>' : '') + '</summary><p class="sub" style="margin:8px 0">개인정보 처리방침에 따라 <b>퇴원 후 1년</b>이 지나면 정보를 지워요. 정산 기록(교습비)은 세금 신고용으로 남아요.</p><table><tbody>' + left.map(s => { const due = isDue(s); return '<tr><td><b>' + esc(s.name) + '</b></td><td>' + esc(s.grade) + '</td><td>' + (s.leftAt ? '퇴원 ' + ymdDot(s.leftAt) : '<span class="sub">퇴원일 기록 없음</span>') + (due ? ' ' + chip('파기 대상', 'bad') : s.leftAt ? ' <span class="sub">(' + ymdDot(addYear(s.leftAt)) + '부터 파기)</span>' : '') + '</td><td class="r" style="white-space:nowrap"><button class="btn xs ghost" data-a="rejoin" data-id="' + s.id + '">복귀</button> <button class="btn xs ghost danger" data-a="purge" data-id="' + s.id + '">' + (V.confirmPurge === s.id ? '한 번 더 누르면 영구 삭제' : '정보 삭제') + '</button></td></tr>'; }).join('') + '</tbody></table></details>' : '') +
     '';
@@ -811,6 +816,7 @@ function pLeads() {
     const sub = [];
     if (live && f && f.st !== 'remote') { if (l.st !== 'booked') sub.push('<a class="btn xs ghost" target="_blank" href="' + esc(formUrl(l.tok)) + '">📋 태블릿</a>'); sub.push('<a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + '" title="브리핑 화면에서 문자·링크로 학부모님께 보낼 수 있어요">📊 결과 브리핑 · 보내기</a>' + (l.share ? ' ' + chip('브리핑 보냄' + (l.shareAt ? ' ' + l.shareAt : ''), 'ok') : '')); if (f.apply) sub.push('<a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + '&doc=apply">🖨 신청서</a>'); }
     if (live && !(f && f.st === 'remote')) sub.push(smsBtns(l, 'xs'));
+    if (!live && f) sub.push(docLinks(l, 'xs'));
     if (!main.includes('상담 기록')) sub.push('<button class="btn xs ghost" data-a="modal" data-v="lead" data-id="' + l.id + '">✏️ 기록</button>');
     const end = [];
     const pb = live && billOf(l);
