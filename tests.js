@@ -38,12 +38,20 @@ const bar = (s, c) => '<div style="flex:1;height:8px;border-radius:4px;backgroun
 
 // 목록 html · o: { esc, fmtD, del(버튼 속성 이름: 'data-a'|'data-act' · 있으면 원장님 화면), arm(삭제 확인 중인 id), name(sid→이름), all(다시 풀기 기본값 계산용 전체 목록), reOpen(다시 풀기 입력 중인 시험 id), today }
 // 문제 수 고르기: 마우스로 1~50(틀림은 0~50), 그보다 많으면 [51 이상…]에서 직접 입력
-export function numPick(id, min, val) {
-  const v = val === '' || val == null ? '' : String(val);
-  let h = '<select id="' + id + '" style="width:auto;min-width:76px" onchange="if(this.value===\'more\'){const n=parseInt(prompt(\'몇 개인가요? (51~500)\'),10);if(n>50&&n<=500){const op=document.createElement(\'option\');op.value=op.textContent=n;this.insertBefore(op,this.lastChild);this.value=String(n)}else this.value=\'\'}"><option value="">선택</option>';
-  for (let i = min; i <= 50; i++) h += '<option' + (String(i) === v ? ' selected' : '') + '>' + i + '</option>';
-  if (+v > 50) h += '<option selected>' + v + '</option>';
-  return h + '<option value="more">51 이상…</option></select>';
+// 전체(link=틀림 칸 id)를 고르면 틀림 칸은 0 ~ 전체 수까지만 나와요
+if (typeof window !== 'undefined') window.__numPick = (el, link) => {
+  if (el.value === 'more') { const n = parseInt(prompt('몇 개인가요? (51~500)'), 10); if (n > 50 && n <= 500) { const op = document.createElement('option'); op.value = op.textContent = n; el.insertBefore(op, el.lastChild); el.value = String(n); } else el.value = ''; }
+  const w = link && document.getElementById(link); if (!w) return;
+  const max = +el.value || 50; const cur = w.value; const keep = cur !== '' && +cur <= max ? cur : '';
+  let h = '<option value="">선택</option>'; for (let i = 0; i <= max; i++) h += '<option>' + i + '</option>'; if (!el.value) h += '<option value="more">51 이상…</option>';
+  w.innerHTML = h; w.value = keep;
+};
+export function numPick(id, min, val, link, max) {
+  const v = val === '' || val == null ? '' : String(val); const top = Math.min(50, max || 50);
+  let h = '<select id="' + id + '" style="width:auto;min-width:76px" onchange="__numPick(this' + (link ? ',\'' + link + '\'' : '') + ')"><option value="">선택</option>';
+  for (let i = min; i <= top; i++) h += '<option' + (String(i) === v ? ' selected' : '') + '>' + i + '</option>';
+  if (+v > top) h += '<option selected>' + v + '</option>';
+  return h + (top >= 50 ? '<option value="more">51 이상…</option>' : '') + '</select>';
 }
 export function testsHtml(list, o) {
   const all = list || [];
@@ -66,8 +74,8 @@ export function testsHtml(list, o) {
     const s = scoreOf(t), c = col(s.pct); const k = noOf[t.id]; const no = nOf[t.date] > 1 ? '<b style="color:var(--acc,#2b54d6)">' + (NUM[k - 1] || k + '.') + '</b>' : '';
     const rs = retriesOf(all, t.id); const last = rs.length ? rs[rs.length - 1] : t; const left = +last.wrong || 0;
     const reForm = A && o.reOpen === t.id ? '<div style="margin:8px 0 0 14px;padding:10px;border:1.5px dashed var(--acc,#2b54d6);border-radius:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px">' +
-      '<b>' + (rs.length + 1 > 1 ? (rs.length + 1) + '차 ' : '') + '오답 다시 풀기</b><label style="display:flex;align-items:center;gap:4px">다시 푼 문제' + (o.pick ? numPick('rN', 1, nextReTotal(all, t) || '') : '<input id="rN" type="number" inputmode="numeric" min="1" max="500" value="' + (nextReTotal(all, t) || '') + '" style="width:70px">') + '개</label>' +
-      '<label style="display:flex;align-items:center;gap:4px;color:#c62828">그중 아직 틀림' + (o.pick ? numPick('rW', 0, '0') : '<input id="rW" type="number" inputmode="numeric" min="0" max="500" placeholder="0" style="width:70px">') + '개</label>' +
+      '<b>' + (rs.length + 1 > 1 ? (rs.length + 1) + '차 ' : '') + '오답 다시 풀기</b><label style="display:flex;align-items:center;gap:4px">다시 푼 문제' + (o.pick ? numPick('rN', 1, nextReTotal(all, t) || '', 'rW') : '<input id="rN" type="number" inputmode="numeric" min="1" max="500" value="' + (nextReTotal(all, t) || '') + '" style="width:70px">') + '개</label>' +
+      '<label style="display:flex;align-items:center;gap:4px;color:#c62828">그중 아직 틀림' + (o.pick ? numPick('rW', 0, '0', '', nextReTotal(all, t) || 50) : '<input id="rW" type="number" inputmode="numeric" min="0" max="500" placeholder="0" style="width:70px">') + '개</label>' +
       '<input id="rM" maxlength="200" placeholder="메모 (선택)" style="flex:1;min-width:140px"><button class="btn sm" ' + A + '="testReSave" data-id="' + t.id + '">저장</button><button class="btn sm ghost" ' + A + '="testRe" data-id="">취소</button></div>' : '';
     return '<div style="padding:10px 0;border-top:1px solid var(--line,#e6e8ef)"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
       no + '<b style="font-size:14px">' + o.fmtD(t.date) + '</b>' + (t.ts ? '<span class="sub" style="font-size:12px">' + hhmm(t.ts) + '</span>' : '') + '<span class="chip">' + o.esc(t.kind) + '</span>' + (o.name ? '<b>' + o.esc(o.name(t.sid)) + '</b>' : '') + (t.subj ? '<span class="sub" style="font-size:13px">' + o.esc(t.subj + (t.course && t.course !== t.subj ? ' · ' + t.course : '')) + '</span>' : '') + ((t.units || []).length || t.title ? '<span>' + o.esc([(t.units || []).join(', '), t.title].filter(Boolean).join(' · ')) + '</span>' : '') +
