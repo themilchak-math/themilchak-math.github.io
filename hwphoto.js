@@ -4,7 +4,7 @@
 import { PUSH_URL } from './push.js';
 import { freshToken, fileUrl, shrinkImage } from './board.js';
 
-export const HW_MAX = 10;
+export const HW_MAX = 20;
 
 export async function uploadHwPhoto(auth, hid, file) {
   const tok = await freshToken(auth);

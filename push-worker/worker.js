@@ -302,7 +302,7 @@ export default {
         if (hw.st !== 'todo') return json(req, { error: '이미 제출했거나 확인된 숙제예요' }, 409);
         const len = +(req.headers.get('Content-Length') || 0); if (len > 8 * 1024 * 1024) return json(req, { error: '사진이 너무 커요' }, 413);
         const type = (req.headers.get('Content-Type') || ''); if (!/^image\//.test(type)) return json(req, { error: '사진만 올릴 수 있어요' }, 415);
-        const pre = 'h/' + hid + '/'; const l = await env.FILES.list({ prefix: pre, limit: 30 }); if (l.objects.length >= 20) return json(req, { error: '사진이 너무 많아요. 원장님께 말해 주세요' }, 429);
+        const pre = 'h/' + hid + '/'; const l = await env.FILES.list({ prefix: pre, limit: 50 }); if (l.objects.length >= 40) return json(req, { error: '사진이 너무 많아요. 원장님께 말해 주세요' }, 429); // 앱은 20장까지, 다시 시도한 사진 여유분 포함 40
         const k = pre + rid() + '.jpg'; const obj = await env.FILES.put(k, req.body, { httpMetadata: { contentType: type.slice(0, 60) }, customMetadata: { name: '숙제.jpg', sid: String(hw.sid || '') } });
         return json(req, { k, size: obj.size });
       }
