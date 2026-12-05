@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.22.0';
+const APP_VERSION = '2.22.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -317,6 +317,9 @@ const BOOK_URL='https://themilchak-math.github.io/book.html';
 const PAYSSAM_URL='https://manager.payssam.kr/dashboard';
 const wonA=n=>(+n||0).toLocaleString('ko-KR');
 const bookText=()=>'[더밀착수학교습소] 무료 정밀진단 예약 안내\n\n안녕하세요, 더밀착수학교습소입니다.\n아래 링크에서 학생 정보와 희망 일정을 적어 주시면 확인 후 진단 날짜를 확정해 연락드릴게요. (1분)\n▶ '+BOOK_URL+'\n\n진단 테스트(약 1시간) 후 1:1 결과 브리핑으로 아이의 실력과 공부 습관을 정확히 짚어 드려요.';
+const CONSULT_A='https://themilchak-math.github.io/consult.html';
+const formSmsA=(l,w)=>{const u=CONSULT_A+'?t='+l.tok+'&w='+w;return w==='apply'?'[더밀착수학교습소] '+l.name+' 학생 학부모님, 안녕하세요.\n아래 링크에서 입학신청서를 작성해 주세요. (약 5분)\n반·희망 요일·등원 시각을 고르고 서명하시면 접수돼요.\n접수되면 교습비 결제 안내(결제선생 청구서)를 보내 드려요.\n▶ '+u:'[더밀착수학교습소] '+l.name+' 학생 학부모님, 안녕하세요.\n정밀진단 상담 전에 학부모 사전 진단 설문을 작성해 주세요. (약 10분)\n작성해 주신 내용은 1:1 결과 브리핑과 맞춤 처방에 그대로 반영해요.\n▶ '+u};
+const newTokA=()=>Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>b.toString(36).padStart(2,'0')).join('').slice(0,28);
 const formOfA=l=>(l&&l.tok&&D.forms&&D.forms[l.tok])||null;
 const liveL=l=>l.st==='booked'||l.st==='done';
 const payLeadsA=()=>(D.leads||[]).filter(l=>liveL(l)&&billOf(l,formOfA(l)));
@@ -339,6 +342,8 @@ function leadCardA(l){
   }
   const btns=[ph?'<a class="btn sm ghost" href="tel:'+esc(ph)+'">📞 전화</a>':'',ph?'<a class="btn sm ghost" href="sms:'+esc(ph)+'">💬 문자</a>':'',
     l.fresh?'<button class="btn sm" data-act="leadOkA" data-id="'+l.id+'">✓ 예약 확인</button>':'',
+    liveL(l)&&!(f&&(f.apply||f.st==='remote'))&&(l.pMother||l.pFather)?'<button class="btn sm ghost" data-act="formSmsA" data-w="apply" data-id="'+l.id+'">📝 입학신청서 문자</button>':'',
+    liveL(l)&&!(f&&(f.parent||f.st==='remote'))&&(l.pMother||l.pFather)?'<button class="btn sm ghost" data-act="formSmsA" data-w="parent" data-id="'+l.id+'">💬 학부모 설문 문자</button>':'',
     '<button class="btn sm ghost" data-act="sheet" data-s="leadMemo" data-id="'+l.id+'">✏️ 메모</button>',
     f&&f.st!=='remote'&&(f.student||f.parent)?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'" target="_blank">📊 브리핑</a>':'',
     f&&f.apply?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'&doc=apply" target="_blank">📝 신청서</a>':''].filter(Boolean).join('');
@@ -1135,6 +1140,10 @@ app.addEventListener('click',async e=>{
   if(a==='reclaim'){await claim(U.wait);return toast('다시 요청했어요')}
   if(a==='smsSend')return smsSend();
   if(a==='who'){if(id===U.me)return;U.me=id;famRole();U.chat=null;U.wifiState=null;setTimeout(autoCheckin,300);return render()}
+  if(a==='formSmsA'){let l=(D.leads||[]).find(x=>x.id===el.dataset.id);if(!l)return;const w=el.dataset.w;
+    try{if(!l.tok){const tok=newTokA();const b=writeBatch(db);b.set(doc(db,'forms',tok),{st:'open',lead:l.id,name:l.name||'',school:l.school||'',grade:l.grade||'',pMother:l.pMother||'',pFather:l.pFather||'',pStudent:l.pStudent||'',src:l.src||'',ts:Date.now(),up:Date.now()});b.update(doc(db,'leads',l.id),{tok,up:TODAY});await b.commit();l={...l,tok}}
+      else if(D.forms[l.tok]&&D.forms[l.tok].st!=='open')await updateDoc(doc(db,'forms',l.tok),{st:'open',up:Date.now()})}catch(e){console.warn(e);return toast('링크를 만들지 못했어요. 다시 눌러 주세요')}
+    location.href='sms:'+(l.pMother||l.pFather)+(pushIOS()?'&':'?')+'body='+encodeURIComponent(formSmsA(l,w));return}
   if(a==='leadSeg'){U.leadSeg=el.dataset.v;return render()}
   if(a==='payAll'){U.payAll=el.dataset.v==='1';return render()}
   if(a==='bookCopyA'){try{await navigator.clipboard.writeText(bookText());toast('예약 안내 문구와 링크를 복사했어요')}catch(e){prompt('복사해서 보내세요',bookText())}return}

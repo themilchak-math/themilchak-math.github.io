@@ -24,7 +24,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.45.0';
+const ADMIN_VERSION = '2.46.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -725,8 +725,9 @@ window.__leadV = f => { const ph = x => /^01\d{8,9}$/.test(String(x && x.value |
 const BOOK_URL = CONSULT + '?book=1';
 const bookText = () => '[더밀착수학교습소] 무료 정밀진단 예약 안내\n\n안녕하세요, 더밀착수학교습소입니다.\n아래 링크에서 학생 정보와 희망 일정을 적어 주시면 확인 후 진단 날짜를 확정해 연락드릴게요. (1분)\n▶ ' + BOOK_URL + '\n\n진단 테스트(약 1시간) 후 1:1 결과 브리핑으로 아이의 실력과 공부 습관을 정확히 짚어 드려요.';
 const bookSms = () => 'sms:' + (isIOSdev() ? '&' : '?') + 'body=' + encodeURIComponent(bookText());
-const formSmsText = (l, w) => w === 'student' ? '[더밀착수학교습소] ' + l.name + ' 학생, 반가워요!\n진단 테스트 전에 학생 설문을 작성해 주세요. (5분, 시험 아니에요)\n▶ ' + formUrl(l.tok, 'student') : '[더밀착수학교습소] ' + l.name + ' 학생 학부모님, 안녕하세요.\n정밀진단 상담 전에 학부모 사전 진단 설문을 작성해 주세요. (약 10분)\n작성해 주신 내용은 1:1 결과 브리핑과 맞춤 처방에 그대로 반영해요.\n▶ ' + formUrl(l.tok, 'parent');
-const smsBtns = (l, cls) => (l.pMother || l.pFather ? '<button type="button" class="btn ' + cls + ' ghost" data-a="formSms" data-w="parent" data-id="' + l.id + '">💬 학부모 설문 문자</button>' : '') + (l.pStudent ? ' <button type="button" class="btn ' + cls + ' ghost" data-a="formSms" data-w="student" data-id="' + l.id + '">💬 학생 설문 문자</button>' : '');
+const formSmsText = (l, w) => w === 'apply' ? '[더밀착수학교습소] ' + l.name + ' 학생 학부모님, 안녕하세요.\n아래 링크에서 입학신청서를 작성해 주세요. (약 5분)\n반·희망 요일·등원 시각을 고르고 서명하시면 접수돼요.\n접수되면 교습비 결제 안내(결제선생 청구서)를 보내 드려요.\n▶ ' + formUrl(l.tok, 'apply') : w === 'student' ? '[더밀착수학교습소] ' + l.name + ' 학생, 반가워요!\n진단 테스트 전에 학생 설문을 작성해 주세요. (5분, 시험 아니에요)\n▶ ' + formUrl(l.tok, 'student') : '[더밀착수학교습소] ' + l.name + ' 학생 학부모님, 안녕하세요.\n정밀진단 상담 전에 학부모 사전 진단 설문을 작성해 주세요. (약 10분)\n작성해 주신 내용은 1:1 결과 브리핑과 맞춤 처방에 그대로 반영해요.\n▶ ' + formUrl(l.tok, 'parent');
+const smsBtns = (l, cls) => (l.pMother || l.pFather) && !(formOf(l) && formOf(l).apply) && l.st !== 'enrolled' ? '<button type="button" class="btn ' + cls + ' ghost" data-a="formSms" data-w="apply" data-id="' + l.id + '">📝 입학신청서 문자</button> ' + smsBtns0(l, cls) : smsBtns0(l, cls);
+const smsBtns0 = (l, cls) => (l.pMother || l.pFather ? '<button type="button" class="btn ' + cls + ' ghost" data-a="formSms" data-w="parent" data-id="' + l.id + '">💬 학부모 설문 문자</button>' : '') + (l.pStudent ? ' <button type="button" class="btn ' + cls + ' ghost" data-a="formSms" data-w="student" data-id="' + l.id + '">💬 학생 설문 문자</button>' : '');
 const LOGIC = ['체계적', '식 생략 많음', '개념 적용 흔들림', '속도 느림'], STUCK = ['', '끝까지 시도', '조건 해석 부족', '포기·찍기'];
 const newTok = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 28);
 const DAYS_IDX = { 월: 0, 화: 1, 수: 2, 목: 3, 금: 4, 토: 5 };
@@ -801,7 +802,7 @@ function pLeads() {
     }
     const sub = [];
     if (live && f && f.st !== 'remote') { if (l.st !== 'booked') sub.push('<a class="btn xs ghost" target="_blank" href="' + esc(formUrl(l.tok)) + '">📋 태블릿</a>'); sub.push('<a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + '" title="브리핑 화면에서 문자·링크로 학부모님께 보낼 수 있어요">📊 결과 브리핑 · 보내기</a>' + (l.share ? ' ' + chip('브리핑 보냄' + (l.shareAt ? ' ' + l.shareAt : ''), 'ok') : '')); if (f.apply) sub.push('<a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + '&doc=apply">🖨 신청서</a>'); }
-    if (live && f && f.st !== 'remote') sub.push(smsBtns(l, 'xs'));
+    if (live && !(f && f.st === 'remote')) sub.push(smsBtns(l, 'xs'));
     if (!main.includes('상담 기록')) sub.push('<button class="btn xs ghost" data-a="modal" data-v="lead" data-id="' + l.id + '">✏️ 기록</button>');
     const end = [];
     const pb = live && billOf(l);
@@ -1161,7 +1162,7 @@ function modalHtml() {
       (list.length ? '<table><tbody>' + list.map(m => '<tr><td><b>' + esc(mLabel(m)) + '</b><div class="sub">' + esc(fmtP(m.phone)) + '</div></td><td>' + memChip(m) + '<div class="sub" style="margin-top:3px">' + (m.st === 'ok' ? '→ 알림 켜기 안내' : '→ 가입 안내') + '</div></td><td class="r" style="white-space:nowrap"><button class="btn xs" data-a="invKakao" data-id="' + m.id + '" style="background:#FEE500;color:#191919;border-color:#FEE500">카톡으로 보내기</button> <a class="btn xs ghost" href="' + esc(smsHref(m)) + '">문자 앱 열기</a> <button class="btn xs ghost" data-a="invQR" data-id="' + m.id + '">' + (V.invQR === m.id ? 'QR 닫기' : 'QR') + '</button> <button class="btn xs ghost" data-a="invCopy" data-id="' + m.id + '">문구 복사</button></td></tr>' + (V.invQR === m.id ? '<tr><td colspan="3" style="text-align:center"><div id="invQRBox" style="display:inline-block;padding:14px;background:#fff;border:1px solid var(--line);border-radius:14px"></div><p class="sub">폰 기본 카메라로 찍으세요 → 뜨는 알림을 누르면 문자 화면이 열려요</p></td></tr>' : '')).join('') + '</tbody></table>' : '<p class="empty">보낼 번호가 없어요</p>') +
       pv.map(m => '<details style="margin-top:8px"><summary class="sub">' + (m.st === 'ok' ? '알림 켜기 안내' : '가입 안내') + ' 문구 미리보기</summary><pre style="white-space:pre-wrap;font:inherit;background:var(--soft);padding:10px;border-radius:10px">' + esc(inviteText(m)) + '</pre></details>').join('') + '<div class="mf"><span style="flex:1"></span><button type="button" class="btn" data-a="close">닫기</button></div></div></div>';
   }
-  if (V.modal === 'smsqr' && V.smsQR) return '<div class="mbg" data-a="close"><div class="modal"><h2>💬 ' + esc(V.smsQR.who) + '께 문자 보내기</h2><p class="sub">PC에서는 문자를 바로 보낼 수 없어요. <b>폰 기본 카메라로 아래 QR을 찍으면</b> 번호(' + esc(fmtP(V.smsQR.ph)) + ')와 링크가 채워진 문자 화면이 열려요 → [보내기]. 관리자 페이지를 폰에서 열면 버튼 한 번에 문자 화면으로 바로 가요.</p><div style="text-align:center"><div id="smsQRBox" style="display:inline-block;padding:12px;background:#fff;border:1px solid var(--line);border-radius:14px"></div></div><details style="margin-top:8px"><summary class="sub">보내는 문구</summary><pre style="white-space:pre-wrap;font:inherit;background:var(--soft);padding:10px;border-radius:10px">' + esc(V.smsQR.txt) + '</pre></details><div class="mf"><span style="flex:1"></span><button type="button" class="btn ghost" data-a="smsCopy">문구 복사</button><button type="button" class="btn" data-a="close">닫기</button></div></div></div>';
+  if (V.modal === 'smsqr' && V.smsQR) return '<div class="mbg" data-a="close"><div class="modal"><h2>💬 ' + esc(V.smsQR.who) + '께 ' + esc(V.smsQR.what || '') + '문자 보내기</h2><p class="sub">PC에서는 문자를 바로 보낼 수 없어요. <b>폰 기본 카메라로 아래 QR을 찍으면</b> 번호(' + esc(fmtP(V.smsQR.ph)) + ')와 링크가 채워진 문자 화면이 열려요 → [보내기]. 관리자 페이지를 폰에서 열면 버튼 한 번에 문자 화면으로 바로 가요.</p><div style="text-align:center"><div id="smsQRBox" style="display:inline-block;padding:12px;background:#fff;border:1px solid var(--line);border-radius:14px"></div></div><details style="margin-top:8px"><summary class="sub">보내는 문구</summary><pre style="white-space:pre-wrap;font:inherit;background:var(--soft);padding:10px;border-radius:10px">' + esc(V.smsQR.txt) + '</pre></details><div class="mf"><span style="flex:1"></span><button type="button" class="btn ghost" data-a="smsCopy">문구 복사</button><button type="button" class="btn" data-a="close">닫기</button></div></div></div>';
   if (V.modal === 'lead') {
     const l = D.leads.find(x => x.id === V.editId) || { st: 'booked', date: '', src: LEAD_SRC[0], grade: '중1' };
     const inp = (id, v, ph, ex) => '<input id="' + id + '" value="' + esc(v || '') + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + (ex || '') + '>';
@@ -1475,7 +1476,7 @@ app.addEventListener('click', async e => {
       const ph = w === 'student' ? l.pStudent : (l.pMother || l.pFather); const txt = formSmsText(l, w);
       const touch = isIOSdev() || /Android|Mobi/i.test(navigator.userAgent);
       if (touch) { location.href = 'sms:' + ph + (isIOSdev() ? '&' : '?') + 'body=' + encodeURIComponent(txt); return; }
-      V.smsQR = { ph, txt, who: (w === 'student' ? l.name + ' 학생' : l.name + ' 학부모님') }; V.modal = 'smsqr'; return render(); }
+      V.smsQR = { ph, txt, who: (w === 'student' ? l.name + ' 학생' : l.name + ' 학부모님') + '', what: w === 'apply' ? '입학신청서 ' : w === 'parent' ? '설문 ' : '' }; V.modal = 'smsqr'; return render(); }
     if (a === 'smsCopy') { try { await navigator.clipboard.writeText(V.smsQR.txt); toast('복사했어요'); } catch (e) { prompt('복사해서 보내세요', V.smsQR.txt); } return; }
     if (a === 'guidePrint') { // 학부모 상담 안내서(A4 2쪽) 바로 인쇄 — 파일: guide.pdf
       const old = document.getElementById('guideFrame'); if (old) old.remove();
