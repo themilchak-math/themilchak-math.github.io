@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.22.2';
+const APP_VERSION = '2.22.3';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -631,7 +631,7 @@ function sheetHtml(){
     '<label class="f"><span>반응</span><select id="lmR"><option value="">-</option>'+LEAD_REACT.map(r=>'<option'+(l.react===r?' selected':'')+'>'+esc(r)+'</option>').join('')+'</select></label>'+
     '<label class="f"><span>다음에 연락할 날</span><input type="date" id="lmN" value="'+esc(l.next||'')+'"></label><p class="sub" style="margin:0">진단 결과(수준·약점·처방) 입력은 PC 진단·상담에서 해요</p>'}
   if(t==='nv'&&U.nvEdit){const g0=nvGroups(D.abs,TODAY).find(x=>x.key===U.nvEdit);if(g0){const st=stu(g0.sid)||{name:'?'};const past=g0.from<TODAY;
-    h='<h3>미등원 일정 수정 · '+esc(st.name)+'</h3>'+(past?'<p class="sub" style="margin:0 0 8px">'+fmtD(g0.from)+'부터 진행 중이에요. 지난 날은 기록으로 두고 오늘 이후만 바뀌어요.</p><input type="hidden" id="nvA" value="'+g0.from+'">':'<label class="f"><span>시작</span><input type="date" id="nvA" min="'+TODAY+'" value="'+g0.from+'"></label>')+
+    h='<h3>미등원 일정 수정 · '+esc(st.name)+'</h3>'+(past?'<p class="sub" style="margin:0 0 8px">'+fmtD(g0.from)+'부터 진행 중이에요. 지난 날짜는 그대로 두고 끝 날짜와 사유만 바꿔요.</p><input type="hidden" id="nvA" value="'+g0.from+'">':'<label class="f"><span>시작</span><input type="date" id="nvA" min="'+TODAY+'" value="'+g0.from+'"></label>')+
     '<label class="f"><span>끝 (하루면 같은 날)</span><input type="date" id="nvB" min="'+TODAY+'" value="'+g0.to+'"></label><label class="f"><span>사유</span><input id="nvR" maxlength="60" value="'+esc(g0.reason)+'"></label><p class="sub" style="margin:0 0 10px">기간에서 빠진 날은 지우고, 새로 들어간 날은 추가해요.</p>'}}
   if(t==='nv'&&!h){h='<h3>미등원 일정 등록</h3><label class="f"><span>학생</span><select id="nvS"><option value="">학생 선택</option>'+D.students.filter(x=>!x.left).map(x=>'<option value="'+x.id+'">'+esc(x.name)+' ('+esc(x.grade||'')+')</option>').join('')+'</select></label><label class="f"><span>시작</span><input type="date" id="nvA" value="'+TODAY+'"></label><label class="f"><span>끝 (하루면 같은 날)</span><input type="date" id="nvB" value="'+TODAY+'"></label><label class="f"><span>사유</span><input id="nvR" maxlength="60" placeholder="예: 가족 여행, 입원, 시험 공부"></label><p class="sub" style="margin:0 0 10px">그 기간엔 등원 예정 인원과 저녁 식사 명단에서 빠져요. 이미 결석 통보가 있는 날은 그대로 둬요.</p>'}
   if(t==='abs'){const s=stu(U.me)||{};h='<h3>'+esc(s.name||'')+' 결석 알리기</h3><label class="f"><span>결석하는 날</span><input type="date" id="abD" min="'+TODAY+'" value="'+TODAY+'"></label><label class="f"><span>사유</span><textarea id="abR" placeholder="예: 가족 행사, 병원 진료, 학교 행사"></textarea></label><p class="sub" style="margin:0 0 10px">저장하면 원장님·부원장님께 바로 알림이 가요. 날짜가 지나기 전에는 취소할 수 있어요.</p>'}

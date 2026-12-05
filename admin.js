@@ -24,7 +24,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.47.0';
+const ADMIN_VERSION = '2.47.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -439,7 +439,7 @@ function nvCard() {
     '<input id="nvR" placeholder="사유 (예: 가족 여행, 입원, 시험 공부)" maxlength="60" style="flex:1;min-width:200px"><button class="btn sm" data-a="nvAdd">등록</button></div>' +
     (gs.length ? '<table><tbody>' + gs.map(g => { const st = stu(g.sid) || { name: '?' };
       if (V.nvEdit === g.key) return '<tr style="background:var(--soft)"><td style="width:110px"><b>' + esc(st.name) + '</b></td><td colspan="3"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
-        (g.from < TODAY ? '<span class="sub">' + fmtD(g.from) + '부터(지난 날은 그대로)</span><input type="hidden" id="nvEA" value="' + g.from + '">' : '<input type="date" id="nvEA" value="' + g.from + '" min="' + TODAY + '" style="width:auto">') +
+        (g.from < TODAY ? '<span class="sub">' + fmtD(g.from) + '부터 (지난 날짜는 그대로)</span><input type="hidden" id="nvEA" value="' + g.from + '">' : '<input type="date" id="nvEA" value="' + g.from + '" min="' + TODAY + '" style="width:auto">') +
         ' ~ <input type="date" id="nvEB" value="' + g.to + '" min="' + TODAY + '" style="width:auto"><input id="nvER" value="' + esc(g.reason) + '" maxlength="60" placeholder="사유" style="flex:1;min-width:160px"></div></td>' +
         '<td class="r"><button class="btn sm" data-a="nvSave" data-id="' + esc(g.key) + '">저장</button> <button class="btn sm ghost" data-a="nvEdit" data-id="">취소</button></td></tr>';
       return '<tr><td style="width:110px"><b>' + esc(st.name) + '</b></td><td>' + fr(g) + (g.from <= TODAY ? ' ' + chip('진행 중', 'bad') : '') + '</td><td>' + esc(g.reason) + '</td><td class="sub">' + (g.mine ? '미등원 일정' : '학부모 결석 통보') + (g.who ? ' · ' + esc(g.who) : '') + '</td><td class="r">' + (!g.ok ? '<button class="btn sm" data-a="absOk" data-id="' + g.ids[0] + '">확인</button> ' : '') + '<button class="btn sm ghost" data-a="nvEdit" data-id="' + esc(g.key) + '">수정</button> <button class="btn sm ghost" data-a="nvDel" data-id="' + esc(g.key) + '">' + (V.nvArm === g.key ? '한 번 더 누르면 삭제' : '삭제') + '</button></td></tr>'; }).join('') + '</tbody></table>' : '<p class="empty">등록된 미등원 일정이 없어요</p>') + '</section>';
