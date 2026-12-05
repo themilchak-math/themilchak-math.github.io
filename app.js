@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.22.4';
+const APP_VERSION = '2.22.5';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -173,7 +173,8 @@ const boardPills=()=>'<div class="pills" style="flex-wrap:wrap">'+[['all','전�
 
 const sortLogs=l=>[...l].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
 const lastOf=(sid,course,unit)=>sortLogs(D.logs.filter(l=>l.sid===sid&&l.course===course&&l.unit===unit)).pop();
-const unitsOf=(sid,course)=>{const base=CUR[course]||[];const extra=[...new Set(D.logs.filter(l=>l.sid===sid&&l.course===course&&!base.includes(l.unit)).map(l=>l.unit).filter(Boolean))];return base.concat(extra)};
+const unitsOf=(sid,course)=>{const base=CUR[course]||[];const extra=[...new Set(D.logs.filter(l=>l.sid===sid&&l.course===course&&!base.includes(l.unit)&&!RANGE_TAGS.includes(l.unit)).map(l=>l.unit).filter(Boolean))];return base.concat(extra)};
+const unitPick=(sid,course)=>course===ACT?unitsOf(sid,course):RANGE_TAGS.concat(unitsOf(sid,course)); /* 고르는 목록용: 맨 앞에 중간고사·기말고사 범위 (진도율 계산엔 안 넣어요) */
 const latest=sid=>sortLogs(D.logs.filter(l=>l.sid===sid&&!isAct(l))).pop();
 const latestIn=(sid,sj)=>sortLogs(D.logs.filter(l=>l.sid===sid&&subjOf(l)===sj)).pop();
 const curCourse=(s,sj)=>{const l=latestIn(s.id,sj);return l?l.course:((sj==='수학'?s.course:'')||defCourse(s.grade,sj)||'')};
@@ -643,7 +644,7 @@ function sheetHtml(){
     (q.length?'<ul class="bq">'+q.map((x,i)=>'<li>'+(/^image\//.test(x.type)?'🖼️':'📎')+' <span class="n">'+esc(x.name)+'</span><span class="sub">'+fmtSize(x.size)+'</span><button type="button" class="btn sm ghost" style="padding:2px 8px" data-act="bfDel" data-id="'+i+'">×</button></li>').join('')+'</ul>':'')+
     (ql.length?'<ul class="bq">'+ql.map((x,i)=>'<li>🔗 <span class="n">'+esc(x.name)+'</span><button type="button" class="btn sm ghost" style="padding:2px 8px" data-act="blDel" data-id="'+i+'">×</button></li>').join('')+'</ul>':'')+'<label class="f"><span>구글 드라이브 링크 '+(ql.length?'추가 ':'')+'(선택)</span><input id="bLu" placeholder="큰 파일·동영상은 링크로"></label>'+'<label class="sw" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="bNoti" checked>🔔 알림 보내기</label>'+(own?'<label class="sw" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="nP">상단 고정</label>':'')+(U.bBusy?'<p class="sub" style="color:var(--pri);font-weight:700">'+esc(U.bBusy)+'</p>':'');}
   if(t==='log'){
-    const f=U.lf;const s=stu(f.sid);const us=unitsOf(f.sid,f.course);
+    const f=U.lf;const s=stu(f.sid);const us=f.subj===ACT?unitsOf(f.sid,f.course):unitPick(f.sid,f.course);
     const chips=(act,val)=>'<div class="pg">'+PCT.map(v=>'<button type="button" data-act="'+act+'" data-v="'+v+'" class="'+(val===v?'on':'')+'">'+v+'</button>').join('')+'</div>';
     const prev=f.unit&&f.unit!=='__x'?lastOf(f.sid,f.course,f.unit):null;
     h='<h3>수업 기록 <small class="sub" style="font-weight:400">'+fmtD(curDay())+'</small></h3>'+
