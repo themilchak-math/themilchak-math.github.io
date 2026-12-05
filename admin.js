@@ -15,7 +15,7 @@ import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.j
 import { nvGroups, addNv, delNv, editNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
 import { runAlerts } from './alerts.js';
-import { TEST_KINDS, testData, testsHtml, testText, testsNotice, reData, retriesOf, numPick } from './tests.js';
+import { TEST_KINDS, RANGE_TAGS, testData, testsHtml, testText, testsNotice, reData, retriesOf, numPick } from './tests.js';
 const TSUBJS = SUBJS.filter(x => x !== ACT);
 import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
 import { buildItems, calHtml } from './calendar.js';
@@ -24,7 +24,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.48.1';
+const ADMIN_VERSION = '2.49.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -583,6 +583,7 @@ function testCard(day) {
     '<input type="date" id="tD" value="' + day + '" style="width:auto"><select id="tK" style="width:auto">' + TEST_KINDS.map(k => '<option>' + k + '</option>').join('') + '</select>' +
     '<select data-tfk="J" style="width:auto">' + TSUBJS.map(x => opt(x, f.subj)).join('') + '</select><select data-tfk="C" style="width:auto">' + courseOpts(f.subj, f.course) + '</select></div>' +
     '<div class="ck" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"><span class="sub" style="font-size:13px;align-self:center;margin-right:4px">단원' + (f.units.length ? ' ' + f.units.length + '개' : ' (안 고르면 전 범위)') + '</span>' +
+    RANGE_TAGS.map(u => { const on = f.units.includes(u); return '<button class="btn xs" style="' + (on ? 'background:#7a3fd1' : 'background:#f3edff;color:#7a3fd1') + '" data-a="tfU" data-v="' + esc(u) + '">' + (on ? '✓ ' : '📝 ') + esc(u) + '</button>'; }).join('') + '<span style="width:1px;background:var(--line);margin:0 2px"></span>' +
     us.map(u => { const on = f.units.includes(u); return '<button class="btn xs ' + (on ? '' : 'ghost') + '" data-a="tfU" data-v="' + esc(u) + '">' + (on ? '✓ ' : '') + esc(u) + '</button>'; }).join('') + '</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><input id="tT" maxlength="40" placeholder="범위 직접 입력 (선택) 예: 2학기 중간고사 범위, 3월 모의고사" style="flex:1;min-width:220px">' +
     '<label style="' + lbl + '">전체' + numPick('tN', 1, '', 'tW') + '문제</label><label style="' + lbl + ';color:#c62828">틀림' + numPick('tW', 0, '', '', +((document.getElementById('tN') || {}).value) || 50) + '개</label></div>' +

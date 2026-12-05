@@ -16,7 +16,7 @@ import { nextWeekdays, syncDinner } from './dinner.js';
 import { runAlerts } from './alerts.js';
 import { enrollLead, adoptForms, billOf } from './enroll.js';
 import { leadTodo, leadPhone, stLabel, LEAD_REACT } from './leads.js';
-import { TEST_KINDS, testData, testsHtml, testText, testsNotice, reData, retriesOf } from './tests.js';
+import { TEST_KINDS, RANGE_TAGS, testData, testsHtml, testText, testsNotice, reData, retriesOf } from './tests.js';
 const TSUBJS=SUBJS.filter(x=>x!==ACT);
 // 평가·문제 결과 입력 상태: 학생·과목을 고르면 수업 기록처럼 진도 과정·단원 목록이 따라와요 (단원 여러 개, 안 고르면 전 범위)
 // 평가 결과 저장 + 학부모 알림: 하원할 때 수업 내용과 따로 한 번에. 이미 하원했거나 지난 날짜면 지금 보내요
@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.22.3';
+const APP_VERSION = '2.22.4';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -621,7 +621,7 @@ function sheetHtml(){
     '<div style="display:flex;gap:10px"><label class="f" style="flex:1"><span>날짜</span><input type="date" id="tD" value="'+curDay()+'"></label><label class="f" style="flex:1"><span>종류</span><select id="tK">'+TEST_KINDS.map(k=>'<option>'+k+'</option>').join('')+'</select></label></div>'+
     '<div class="f"><span>과목</span><div class="pills" style="margin:0">'+TSUBJS.map(x=>'<button type="button" data-act="tfJ" data-v="'+x+'" class="'+(x===f.subj?'on':'')+'">'+x+'</button>').join('')+'</div></div>'+
     '<label class="f"><span>진도 과정</span><select data-tfk="C">'+GROUPS[f.subj].map(([g,cs])=>'<optgroup label="'+g+'">'+cs.map(c=>'<option'+(c===f.course?' selected':'')+'>'+c+'</option>').join('')+'</optgroup>').join('')+'</select></label>'+
-    '<div class="f"><span>단원 <small class="sub" style="font-weight:400">'+(f.units.length?f.units.length+'개 선택':'여러 개 고를 수 있어요 · 안 고르면 전 범위')+'</small></span><div class="ck">'+us.map(u=>'<button type="button" class="uc'+(f.units.includes(u)?' on':'')+'" data-act="tfU" data-v="'+esc(u)+'">'+esc(u)+'</button>').join('')+'</div></div>'+
+    '<div class="f"><span>단원 <small class="sub" style="font-weight:400">'+(f.units.length?f.units.length+'개 선택':'여러 개 고를 수 있어요 · 안 고르면 전 범위')+'</small></span><div class="ck">'+RANGE_TAGS.concat(us).map(u=>'<button type="button" class="uc'+(f.units.includes(u)?' on':'')+'" data-act="tfU" data-v="'+esc(u)+'"'+(RANGE_TAGS.includes(u)?' style="border-color:#7a3fd1;color:'+(f.units.includes(u)?'#fff;background:#7a3fd1':'#7a3fd1')+'"':'')+'>'+(RANGE_TAGS.includes(u)?'📝 ':'')+esc(u)+'</button>').join('')+'</div></div>'+
     '<label class="f"><span>범위 직접 입력 (선택)</span><input id="tT" maxlength="40" placeholder="예: 2학기 중간고사 범위, 3월 모의고사"></label>'+
     '<div style="display:flex;gap:10px"><label class="f" style="flex:1"><span>전체 문제 수</span><input id="tN" type="number" inputmode="numeric" min="1" max="500" placeholder="20"></label><label class="f" style="flex:1"><span>틀린 문제 수</span><input id="tW" type="number" inputmode="numeric" min="0" max="500" placeholder="3"></label></div>'+
     '<label class="f"><span>메모 (선택 · 학부모님도 봐요)</span><input id="tM" maxlength="200" placeholder="예: 서술형 2문제 감점, 계산 실수 주의"></label>'+
