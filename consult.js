@@ -7,7 +7,7 @@ import { PARENT, STUDENT, CLASSES, RULES, CONSENT, DAYS5, priceOf, isHigh, progr
 
 const db = getFirestore(initializeApp(firebaseConfig));
 const P = new URLSearchParams(location.search); const TOK = P.get('t') || ''; const REMOTE = !TOK && P.get('remote') === '1'; const BOOK = !TOK && P.get('book') === '1';
-const VIA_LINK = !!TOK && P.get('w') === 'apply'; // 문자로 받은 입학신청서 링크(태블릿 상담은 w 없이 열려요) → 제출하면 원장님께 알림
+const LINK_W = TOK ? P.get('w') || '' : ''; const VIA_LINK = LINK_W === 'apply'; // 문자로 받은 입학신청서 링크(태블릿 상담은 w 없이 열려요) → 제출하면 원장님께 알림
 const S = { w: P.get('w') || 'hub', f: null, a: {}, page: 0, err: '', busy: false };
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -195,7 +195,7 @@ app.addEventListener('click', async e => {
     const pages = pagesOf(DEF[S.w]); const m = missing(pages[S.page].items); if (m) { S.err = m; return render(); }
     if (S.page < pages.length - 1) { S.page++; S.err = ''; render(); scrollTo(0, 0); if (S.page % 3 === 0) save(S.w).catch(() => { }); return; }
     S.busy = true; render();
-    try { await save(S.w); S.busy = false; S.w = 'done-' + S.w; render(); scrollTo(0, 0); } catch (er) { S.busy = false; S.err = '저장하지 못했어요. 인터넷 연결을 확인해 주세요.'; render(); }
+    try { await save(S.w); if (LINK_W === S.w && (S.w === 'parent' || S.w === 'student')) await notifyT({ kind: 'form', tok: TOK, w: S.w }); S.busy = false; S.w = 'done-' + S.w; render(); scrollTo(0, 0); } catch (er) { S.busy = false; S.err = '저장하지 못했어요. 인터넷 연결을 확인해 주세요.'; render(); }
     return;
   }
   if (a === 'bookGo') {

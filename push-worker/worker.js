@@ -251,11 +251,24 @@ export default {
       }
       // 학부모님 진단 예약 신청·비대면 입학신청서가 들어오면 원장님 폰으로 알림 (로그인 없음 → 시간당 20건 제한, 같은 신청 1번만)
       if (url.pathname === '/notify-form' && req.method === 'POST') {
-        const { tok, kind } = await req.json().catch(() => ({}));
+        const { tok, kind, w: fw } = await req.json().catch(() => ({}));
         const hk = 'nfc:' + Math.floor(Date.now() / 3600e3); const n = +(await env.KV.get(hk) || 0);
         if (n >= 20) return json(req, { ok: false, why: 'limit' });
         let title = '더밀착수학', body = '';
         if (kind === 'remote') { body = '📝 비대면 입학신청서가 들어왔어요 · 관리자 [진단·상담]에서 확인해 주세요'; }
+        else if (kind === 'form') {
+          // 문자로 받은 상담 서류(학부모 설문·학생 설문·입학신청서)를 방금 제출했을 때 — 서류 문서에 그 칸이 15분 안에 저장됐는지 확인해요
+          const w = String(fw || '');
+          if (!/^[A-Za-z0-9]{20,40}$/.test(String(tok || '')) || !['parent', 'student', 'apply'].includes(w)) return json(req, { ok: false });
+          if (await env.KV.get('nf:' + tok + ':' + w)) return json(req, { ok: true, dup: true });
+          const r = await fetch('https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents/forms/' + tok);
+          if (!r.ok) return json(req, { ok: false });
+          const f = (await r.json()).fields || {}; const sv = k => (f[k] && (f[k].stringValue ?? f[k].integerValue)) || '';
+          const sec = f[w] && f[w].mapValue && f[w].mapValue.fields || {}; const at = +((sec.savedAt && (sec.savedAt.integerValue ?? sec.savedAt.doubleValue)) || 0);
+          if (!at || Date.now() - at > 15 * 60e3) return json(req, { ok: false });
+          await env.KV.put('nf:' + tok + ':' + w, '1', { expirationTtl: 86400 });
+          body = { parent: '📋 학부모 사전 진단 설문 도착', student: '📝 학생 설문 도착', apply: '📝 입학신청서 도착' }[w] + ' · ' + sv('name') + ' ' + sv('grade') + (w === 'apply' ? ' · 결제선생 청구서를 보내 주세요' : '');
+        }
         else {
           if (!/^[A-Za-z0-9]{20,40}$/.test(String(tok || ''))) return json(req, { ok: false });
           if (await env.KV.get('nf:' + tok)) return json(req, { ok: true, dup: true });
