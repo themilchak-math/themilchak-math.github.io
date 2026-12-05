@@ -12,7 +12,7 @@ import { CLASSES } from './forms.js';
 import { enrollLead as enrollFromLead, adoptForms } from './enroll.js';
 import { LEAD_SRC, LEAD_ST, LEAD_REACT, stLabel, leadPhone, leadTodo, leadSummary } from './leads.js';
 import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
-import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
+import { nvGroups, addNv, delNv, editNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
 import { runAlerts } from './alerts.js';
 import { TEST_KINDS, testData, testsHtml, testText, testsNotice, reData, retriesOf } from './tests.js';
@@ -24,7 +24,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.46.0';
+const ADMIN_VERSION = '2.47.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -437,7 +437,12 @@ function nvCard() {
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><select id="nvS" style="width:auto"><option value="">학생</option>' + active().map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</select>' +
     '<input type="date" id="nvA" value="' + TODAY + '" style="width:auto"> ~ <input type="date" id="nvB" value="' + TODAY + '" style="width:auto">' +
     '<input id="nvR" placeholder="사유 (예: 가족 여행, 입원, 시험 공부)" maxlength="60" style="flex:1;min-width:200px"><button class="btn sm" data-a="nvAdd">등록</button></div>' +
-    (gs.length ? '<table><tbody>' + gs.map(g => { const st = stu(g.sid) || { name: '?' }; return '<tr><td style="width:110px"><b>' + esc(st.name) + '</b></td><td>' + fr(g) + (g.from <= TODAY ? ' ' + chip('진행 중', 'bad') : '') + '</td><td>' + esc(g.reason) + '</td><td class="sub">' + (g.mine ? '미등원 일정' : '학부모 결석 통보') + (g.who ? ' · ' + esc(g.who) : '') + '</td><td class="r">' + (!g.ok ? '<button class="btn sm" data-a="absOk" data-id="' + g.ids[0] + '">확인</button> ' : '') + '<button class="btn sm ghost" data-a="nvDel" data-id="' + esc(g.key) + '">' + (V.nvArm === g.key ? '한 번 더 누르면 삭제' : '삭제') + '</button></td></tr>'; }).join('') + '</tbody></table>' : '<p class="empty">등록된 미등원 일정이 없어요</p>') + '</section>';
+    (gs.length ? '<table><tbody>' + gs.map(g => { const st = stu(g.sid) || { name: '?' };
+      if (V.nvEdit === g.key) return '<tr style="background:var(--soft)"><td style="width:110px"><b>' + esc(st.name) + '</b></td><td colspan="3"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
+        (g.from < TODAY ? '<span class="sub">' + fmtD(g.from) + '부터(지난 날은 그대로)</span><input type="hidden" id="nvEA" value="' + g.from + '">' : '<input type="date" id="nvEA" value="' + g.from + '" min="' + TODAY + '" style="width:auto">') +
+        ' ~ <input type="date" id="nvEB" value="' + g.to + '" min="' + TODAY + '" style="width:auto"><input id="nvER" value="' + esc(g.reason) + '" maxlength="60" placeholder="사유" style="flex:1;min-width:160px"></div></td>' +
+        '<td class="r"><button class="btn sm" data-a="nvSave" data-id="' + esc(g.key) + '">저장</button> <button class="btn sm ghost" data-a="nvEdit" data-id="">취소</button></td></tr>';
+      return '<tr><td style="width:110px"><b>' + esc(st.name) + '</b></td><td>' + fr(g) + (g.from <= TODAY ? ' ' + chip('진행 중', 'bad') : '') + '</td><td>' + esc(g.reason) + '</td><td class="sub">' + (g.mine ? '미등원 일정' : '학부모 결석 통보') + (g.who ? ' · ' + esc(g.who) : '') + '</td><td class="r">' + (!g.ok ? '<button class="btn sm" data-a="absOk" data-id="' + g.ids[0] + '">확인</button> ' : '') + '<button class="btn sm ghost" data-a="nvEdit" data-id="' + esc(g.key) + '">수정</button> <button class="btn sm ghost" data-a="nvDel" data-id="' + esc(g.key) + '">' + (V.nvArm === g.key ? '한 번 더 누르면 삭제' : '삭제') + '</button></td></tr>'; }).join('') + '</tbody></table>' : '<p class="empty">등록된 미등원 일정이 없어요</p>') + '</section>';
 }
 
 function pAtt() {
@@ -1530,6 +1535,12 @@ app.addEventListener('click', async e => {
       const r = await addNv({ writeBatch, doc }, db, { sid, from: A, to: B, reason: R, who: TNAME(), uid: auth.currentUser.uid, abs: D.abs });
       const nr = document.getElementById('nvR'); if (nr) nr.value = '';
       return toast((stu(sid) || {}).name + ' 미등원 일정 ' + r.n + '일 등록' + (r.skip ? ' (이미 결석 통보된 ' + r.skip + '일은 그대로)' : '') + (A > B || r.n + r.skip >= NV_MAX ? ' · 한 번에 최대 ' + NV_MAX + '일' : '')); }
+    if (a === 'nvEdit') { V.nvEdit = id || null; return render(); }
+    if (a === 'nvSave') { const g = nvGroups(D.abs, TODAY).find(x => x.key === id); if (!g) { V.nvEdit = null; return render(); }
+      const A = (document.getElementById('nvEA') || {}).value, B = (document.getElementById('nvEB') || {}).value || A, R = ((document.getElementById('nvER') || {}).value || '').trim();
+      if (!A) return toast('시작 날짜를 골라 주세요'); if (B < A || B < TODAY) return toast('끝 날짜를 확인해 주세요'); if (!R) return toast('사유를 적어 주세요');
+      const r = await editNv({ writeBatch, doc }, db, g, { from: A, to: B, reason: R, who: TNAME(), uid: auth.currentUser.uid, abs: D.abs }, TODAY);
+      V.nvEdit = null; render(); return toast((stu(g.sid) || {}).name + ' 미등원 일정 수정' + (r.add ? ' · ' + r.add + '일 추가' : '') + (r.del ? ' · ' + r.del + '일 뺌' : '')); }
     if (a === 'nvDel') { if (V.nvArm !== id) { V.nvArm = id; setTimeout(() => { if (V.nvArm === id) { V.nvArm = null; render(); } }, 4000); return render(); } V.nvArm = null; const g = nvGroups(D.abs, TODAY).find(x => x.key === id); if (!g) return; const n = await delNv({ writeBatch, doc }, db, g, TODAY); return toast((stu(g.sid) || {}).name + ' 미등원 일정 ' + n + '일 삭제'); }
     if (a === 'absOk') { const x = D.abs.find(y => y.id === id); if (!x) return; const s = stu(x.sid) || { name: '' }; await updateDoc(doc(db, 'abs', id), { ok: true, okBy: TNAME() }); const tx = '[결석 확인] ' + s.name + ' 학생 ' + fmtD(x.date) + ' 결석 통보를 확인했어요.'; push([x.sid + '|parent'], tx, { tag: 'abs' }); await sysP(x.sid, tx).catch(() => { }); return toast(s.name + ' 결석 확인 · 학부모님께 알렸어요'); }
     if (a === 'ok' || a === 'rej') {

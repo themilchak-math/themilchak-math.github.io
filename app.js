@@ -11,7 +11,7 @@ import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, fm
 import { syncSched, plannedOn } from './sched.js';
 import { billYm, billCardHtml, computeBills, writeBills } from './bills.js';
 import { openScanner } from './scan.js';
-import { nvGroups, addNv, delNv, NV_MAX } from './absplan.js';
+import { nvGroups, addNv, delNv, editNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
 import { runAlerts } from './alerts.js';
 import { enrollLead, adoptForms, billOf } from './enroll.js';
@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.22.1';
+const APP_VERSION = '2.22.2';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -421,7 +421,7 @@ function setView(){
 function nvCardApp(){
   const gs=nvGroups(D.abs,TODAY);
   return '<div class="card"><h3><span>미등원 일정'+tipM('여행·병원·시험 준비처럼 미리 정해진 미등원을 등록해요. 그 기간엔 등원 예정 인원에서 빠지고, 오지 않으니 저녁 식사 명단에도 안 들어가요. 학부모님이 알린 결석도 함께 보여요.')+'</span><button class="btn sm" data-act="sheet" data-s="nv">+ 등록</button></h3>'+
-  (gs.length?gs.map(g=>{const st=stu(g.sid)||{name:'?'};return '<div class="row" style="flex-wrap:wrap"><div class="grow"><div class="nm">'+esc(st.name)+' · '+fmtD(g.from)+(g.to!==g.from?' ~ '+fmtD(g.to)+' ('+g.ids.length+'일)':'')+'</div><div class="sub">'+esc(g.reason)+' · '+(g.mine?'미등원 일정':'학부모 결석 통보')+'</div></div>'+(g.from<=TODAY?'<span class="chip c-bad">진행 중</span>':'')+(!g.ok?'<button class="btn sm" data-act="absOk" data-id="'+g.ids[0]+'">확인</button>':'')+'<button class="btn sm ghost" data-act="nvDel" data-id="'+esc(g.key)+'">'+(U.nvArm===g.key?'한 번 더':'삭제')+'</button></div>'}).join(''):'<p class="sub" style="margin:0">등록된 미등원 일정이 없어요</p>')+'</div>';
+  (gs.length?gs.map(g=>{const st=stu(g.sid)||{name:'?'};return '<div class="row" style="flex-wrap:wrap"><div class="grow"><div class="nm">'+esc(st.name)+' · '+fmtD(g.from)+(g.to!==g.from?' ~ '+fmtD(g.to)+' ('+g.ids.length+'일)':'')+'</div><div class="sub">'+esc(g.reason)+' · '+(g.mine?'미등원 일정':'학부모 결석 통보')+'</div></div>'+(g.from<=TODAY?'<span class="chip c-bad">진행 중</span>':'')+(!g.ok?'<button class="btn sm" data-act="absOk" data-id="'+g.ids[0]+'">확인</button>':'')+'<button class="btn sm ghost" data-act="sheet" data-s="nv" data-id="'+esc(g.key)+'">수정</button><button class="btn sm ghost" data-act="nvDel" data-id="'+esc(g.key)+'">'+(U.nvArm===g.key?'한 번 더':'삭제')+'</button></div>'}).join(''):'<p class="sub" style="margin:0">등록된 미등원 일정이 없어요</p>')+'</div>';
 }
 
 function tAtt(){
@@ -630,7 +630,10 @@ function sheetHtml(){
     (l.st==='booked'&&!l.remote?'<label class="f"><span>진단 날짜·시간 (바꿀 때만)</span><div style="display:flex;gap:6px"><input type="date" id="lmD" value="'+esc(l.date||'')+'" style="flex:1"><input type="time" id="lmTm" value="'+esc(l.time||'')+'" step="600" style="width:120px"></div></label>':'')+
     '<label class="f"><span>반응</span><select id="lmR"><option value="">-</option>'+LEAD_REACT.map(r=>'<option'+(l.react===r?' selected':'')+'>'+esc(r)+'</option>').join('')+'</select></label>'+
     '<label class="f"><span>다음에 연락할 날</span><input type="date" id="lmN" value="'+esc(l.next||'')+'"></label><p class="sub" style="margin:0">진단 결과(수준·약점·처방) 입력은 PC 진단·상담에서 해요</p>'}
-  if(t==='nv'){h='<h3>미등원 일정 등록</h3><label class="f"><span>학생</span><select id="nvS"><option value="">학생 선택</option>'+D.students.filter(x=>!x.left).map(x=>'<option value="'+x.id+'">'+esc(x.name)+' ('+esc(x.grade||'')+')</option>').join('')+'</select></label><label class="f"><span>시작</span><input type="date" id="nvA" value="'+TODAY+'"></label><label class="f"><span>끝 (하루면 같은 날)</span><input type="date" id="nvB" value="'+TODAY+'"></label><label class="f"><span>사유</span><input id="nvR" maxlength="60" placeholder="예: 가족 여행, 입원, 시험 공부"></label><p class="sub" style="margin:0 0 10px">그 기간엔 등원 예정 인원과 저녁 식사 명단에서 빠져요. 이미 결석 통보가 있는 날은 그대로 둬요.</p>'}
+  if(t==='nv'&&U.nvEdit){const g0=nvGroups(D.abs,TODAY).find(x=>x.key===U.nvEdit);if(g0){const st=stu(g0.sid)||{name:'?'};const past=g0.from<TODAY;
+    h='<h3>미등원 일정 수정 · '+esc(st.name)+'</h3>'+(past?'<p class="sub" style="margin:0 0 8px">'+fmtD(g0.from)+'부터 진행 중이에요. 지난 날은 기록으로 두고 오늘 이후만 바뀌어요.</p><input type="hidden" id="nvA" value="'+g0.from+'">':'<label class="f"><span>시작</span><input type="date" id="nvA" min="'+TODAY+'" value="'+g0.from+'"></label>')+
+    '<label class="f"><span>끝 (하루면 같은 날)</span><input type="date" id="nvB" min="'+TODAY+'" value="'+g0.to+'"></label><label class="f"><span>사유</span><input id="nvR" maxlength="60" value="'+esc(g0.reason)+'"></label><p class="sub" style="margin:0 0 10px">기간에서 빠진 날은 지우고, 새로 들어간 날은 추가해요.</p>'}}
+  if(t==='nv'&&!h){h='<h3>미등원 일정 등록</h3><label class="f"><span>학생</span><select id="nvS"><option value="">학생 선택</option>'+D.students.filter(x=>!x.left).map(x=>'<option value="'+x.id+'">'+esc(x.name)+' ('+esc(x.grade||'')+')</option>').join('')+'</select></label><label class="f"><span>시작</span><input type="date" id="nvA" value="'+TODAY+'"></label><label class="f"><span>끝 (하루면 같은 날)</span><input type="date" id="nvB" value="'+TODAY+'"></label><label class="f"><span>사유</span><input id="nvR" maxlength="60" placeholder="예: 가족 여행, 입원, 시험 공부"></label><p class="sub" style="margin:0 0 10px">그 기간엔 등원 예정 인원과 저녁 식사 명단에서 빠져요. 이미 결석 통보가 있는 날은 그대로 둬요.</p>'}
   if(t==='abs'){const s=stu(U.me)||{};h='<h3>'+esc(s.name||'')+' 결석 알리기</h3><label class="f"><span>결석하는 날</span><input type="date" id="abD" min="'+TODAY+'" value="'+TODAY+'"></label><label class="f"><span>사유</span><textarea id="abR" placeholder="예: 가족 행사, 병원 진료, 학교 행사"></textarea></label><p class="sub" style="margin:0 0 10px">저장하면 원장님·부원장님께 바로 알림이 가요. 날짜가 지나기 전에는 취소할 수 있어요.</p>'}
   if(t==='notice'){const own=isOwnerMe();const cats=own?CATS:CATS.filter(c=>c[0]!=='notice');const gs=['초4','초5','초6','중1','중2','중3','고1','고2','고3'].filter(g=>D.students.some(x=>x.grade===g));const q=U.bf||[];
     const ed=U.bEdit&&D.notices.find(n=>n.id===U.bEdit);const qk=ed?(U.bKeep||[]):[];const ql=U.bl||[];h='<h3>'+(ed?'✏️ 소식 수정':'소식 글쓰기')+'</h3><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px"><label class="f"><span>말머리</span><select id="bCat">'+cats.map(c=>'<option value="'+c[0]+'">'+c[1]+'</option>').join('')+'</select></label><label class="f"><span>보는 사람</span><select id="bTo">'+TO_OPTS.map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('')+'</select></label></div>'+
@@ -1170,7 +1173,7 @@ app.addEventListener('click',async e=>{
   if(a==='open'){const [sd,rr]=el.dataset.k.split('|');U.chat=rr!=='student'&&U.role==='teacher'?famSids(sd)[0]+'|'+rr:el.dataset.k;markRead(U.chat);return render()}
   if(a==='sheet'){
     if(el.dataset.s==='log'||el.dataset.s==='hw'){if(!D.students.length)return toast('학생을 먼저 등록해 주세요');}
-    U.sheet=el.dataset.s;if(U.sheet==='leadMemo')U.leadId=el.dataset.id;if(U.sheet==='notice'){U.bEdit=null;U.bKeep=[];U.bl=[];U.bf=[]}if(U.sheet==='log'){const c=D.students.filter(x=>isIn((D.att[curDay()]||{})[x.id]));initLf((c.find(x=>x.id===U.logS)||c[0]||stu(U.logS)||D.students[0]).id)}return render()}
+    U.sheet=el.dataset.s;if(U.sheet==='leadMemo')U.leadId=el.dataset.id;if(U.sheet==='nv')U.nvEdit=el.dataset.id||null;if(U.sheet==='notice'){U.bEdit=null;U.bKeep=[];U.bl=[];U.bf=[]}if(U.sheet==='log'){const c=D.students.filter(x=>isIn((D.att[curDay()]||{})[x.id]));initLf((c.find(x=>x.id===U.logS)||c[0]||stu(U.logS)||D.students[0]).id)}return render()}
   if(a==='close'){if(U.bBusy||(U.sheet==='hwSub'&&U.busy))return;if(U.sheet==='hwPop')hwPopSeen();U.hwChk=null;if(U.hwSub){(U.hwSub.urls||[]).forEach(u=>{try{URL.revokeObjectURL(u)}catch(x){}});U.hwSub=null}U.hwRedo=null;U.bf=[];U.bEdit=null;U.bKeep=[];U.bl=[];U.sheet=null;U.ret=null;U.lf=null;return render()}
   if(a==='comm'){U.comm=v;return render()}
   if(a==='hwF'){U.hwF=v;return render()}
@@ -1415,6 +1418,11 @@ app.addEventListener('submit',async e=>{
   if(U.sheet==='leadMemo'){const l=(D.leads||[]).find(x=>x.id===U.leadId);if(!l){U.sheet=null;return render()}
     const up={memo:g('lmT').trim(),react:g('lmR'),next:g('lmN'),up:TODAY,fresh:false};if(document.getElementById('lmD')){up.date=g('lmD');up.time=g('lmTm')}
     await updateDoc(doc(db,'leads',l.id),up);U.sheet=null;return toast('저장했어요');
+  }
+  if(U.sheet==='nv'&&U.nvEdit){const g0=nvGroups(D.abs,TODAY).find(x=>x.key===U.nvEdit);if(!g0){U.sheet=null;return render()}
+    const A=g('nvA'),B=g('nvB')||A,R=g('nvR').trim();if(!A)return toast('시작 날짜를 골라 주세요');if(B<A||B<TODAY)return toast('끝 날짜를 확인해 주세요');if(!R)return toast('사유를 적어 주세요');
+    const r=await editNv({writeBatch,doc},db,g0,{from:A,to:B,reason:R,who:TNAME(),uid:auth.currentUser.uid,abs:D.abs},TODAY);
+    U.sheet=null;U.nvEdit=null;return toast((stu(g0.sid)||{}).name+' 미등원 일정 수정'+(r.add?' · '+r.add+'일 추가':'')+(r.del?' · '+r.del+'일 뺌':''));
   }
   if(U.sheet==='nv'){
     const sid=g('nvS'),A=g('nvA'),B=g('nvB')||A,R=g('nvR').trim();

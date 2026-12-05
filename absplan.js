@@ -36,3 +36,16 @@ export async function delNv(fs, db, g, today) {
   g.ids.forEach(id => { if (id.slice(0, 10) >= today) { b.delete(fs.doc(db, 'abs', id)); n++; } });
   if (n) await b.commit(); return n;
 }
+// 수정: 기간·사유 바꾸기. 지난 날은 기록으로 두고, 오늘 이후만 다시 맞춰요
+//  - 새 기간에서 빠진 날(오늘 이후) 지우기 · 새로 들어온 날 추가(다른 결석 통보가 있는 날은 그대로) · 남는 날은 사유만 바꾸기
+export async function editNv(fs, db, g, { from, to, reason, who, uid, abs }, today) {
+  const keep = rangeDates(from, to); if (!keep.length) throw new Error('날짜를 골라 주세요');
+  const want = new Set(keep.filter(d => d >= today));
+  const mineIds = new Set(g.ids); const other = new Set((abs || []).filter(x => x.sid === g.sid && !mineIds.has(x.id)).map(x => x.date));
+  const grp = g.mine ? g.key : 'nv' + Date.now(); const b = fs.writeBatch(db); let add = 0, del = 0, up = 0; const have = new Set();
+  g.ids.forEach(id => { const d = id.slice(0, 10); if (d < today) return; have.add(d);
+    if (!want.has(d)) { b.delete(fs.doc(db, 'abs', id)); del++; } else { b.update(fs.doc(db, 'abs', id), { reason }); up++; } });
+  [...want].filter(d => !have.has(d) && !other.has(d)).forEach(d => { b.set(fs.doc(db, 'abs', d + '_' + g.sid), { sid: g.sid, date: d, reason, uid, who, ts: Date.now(), ok: true, grp }); add++; });
+  if (add + del + up) await b.commit();
+  return { add, del, up };
+}
