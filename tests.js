@@ -63,7 +63,8 @@ export function testsHtml(list, o) {
   const l = all.filter(t => !(t.of && ids.has(t.of))).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (a.ts || 0) - (b.ts || 0));
   const nOf = {}; l.forEach(t => { nOf[t.date] = (nOf[t.date] || 0) + 1; }); const seq = {}; const NUM = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮';
   const noOf = {}; l.forEach(t => { seq[t.date] = (seq[t.date] || 0) + 1; noOf[t.id] = seq[t.date]; }); // 번호는 입력한 순서(① 먼저 본 시험)
-  if (o.newFirst) l.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.ts || 0) - (a.ts || 0)); // 선생님 화면: 방금 넣은 결과가 맨 위
+  if (o.order === 'pct') l.sort((a, b) => scoreOf(a).pct - scoreOf(b).pct || (b.ts || 0) - (a.ts || 0)); // 점수 낮은 순 (다시 볼 것부터)
+  else if (o.newFirst) l.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.ts || 0) - (a.ts || 0)); // 선생님 화면: 방금 넣은 결과가 맨 위
   if (!l.length) return '<p class="empty" style="margin:0">아직 입력한 결과가 없어요</p>';
   const A = o.del; const delBtn = t => A ? '<button class="btn sm ghost" ' + A + '="testDel" data-id="' + t.id + '">' + (o.arm === t.id ? '한 번 더 누르면 삭제' : '삭제') + '</button>' : '';
   const reRow = r => { const s = scoreOf(r), fixed = s.ok; const c = col(s.pct);

@@ -24,7 +24,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.52.0';
+const ADMIN_VERSION = '2.53.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -571,31 +571,72 @@ async function saveTest(t) {
   return { nm, later };
 }
 
-// 입력 상태: V.tf = { sid, subj, course, units[] } · 학생·과목을 고르면 수업 기록처럼 진도 과정·단원 목록이 따라와요
+// 입력 상태: V.tf = { sid, subj, course, units[], kind, v{} } · 학생을 버튼으로 고르면 그 학생이 배우는 과목만 버튼으로 나와요
+// 과목이 여러 개인 학생은 오늘 수업 기록이 있을 때만 그 과목으로 미리 골라 두고, 아니면 직접 고르게 해요 (잘못 들어가는 것 방지)
 function tfState() {
-  const f = V.tf || (V.tf = { sid: '', subj: '수학', course: '', units: [] });
-  if (!f.course || !CUR[f.course] || !Object.keys(BY_SUBJ[f.subj] || {}).includes(f.course)) { const s = stu(f.sid); let c = s ? defaultsFor(s, f.subj).course : null; if (!c || !CUR[c]) c = s ? defCourse(s.grade, f.subj) : null; if (!c || !CUR[c]) c = (GROUPS[f.subj] || GROUPS.수학)[0][1][0]; f.course = c; f.units = []; }
+  const f = V.tf || (V.tf = { sid: '', subj: '', course: '', units: [], kind: TEST_KINDS[0], v: {} });
+  if (!f.v) f.v = {}; if (!f.kind) f.kind = TEST_KINDS[0];
+  if (!f.subj) { f.course = ''; return f; }
+  if (!f.course || !CUR[f.course] || !Object.keys(BY_SUBJ[f.subj] || {}).includes(f.course)) { const s = stu(f.sid); let c = s ? defaultsFor(s, f.subj).course : null; if (!c || !CUR[c] || !Object.keys(BY_SUBJ[f.subj] || {}).includes(c)) c = s ? defCourse(s.grade, f.subj) : null; if (!c || !CUR[c]) c = (GROUPS[f.subj] || GROUPS.수학)[0][1][0]; f.course = c; f.units = []; }
   return f;
+}
+// 그 학생이 실제로 배우는 과목 (수업 기록·평가 기록에 나온 과목, 많이 한 순)
+function subjsOfStu(sid) {
+  const n = {}; D.logs.forEach(l => { if (l.sid === sid && !isAct(l)) { const j = subjOf(l); if (TSUBJS.includes(j)) n[j] = (n[j] || 0) + 1; } });
+  D.tests.forEach(t => { if (t.sid === sid && TSUBJS.includes(t.subj)) n[t.subj] = (n[t.subj] || 0) + 1; });
+  const l = Object.keys(n).sort((a, b) => n[b] - n[a]); return l.length ? l : ['수학'];
+}
+// 칸에 적어 둔 값(날짜·문제 수·범위·메모)은 버튼을 눌러 화면이 다시 그려져도 남아 있게
+function tfKeep() { const f = tfState(); ['tD', 'tN', 'tW', 'tT', 'tM'].forEach(x => { const el = document.getElementById(x); if (el) f.v[x] = el.value; }); }
+function tfPickStu(sid, day) {
+  const f = tfState(); f.sid = sid; f.units = []; f.course = '';
+  const ss = subjsOfStu(sid); const today = D.logs.filter(l => l.sid === sid && l.date === day && !isAct(l)).map(subjOf).filter(j => TSUBJS.includes(j));
+  f.subj = ss.length === 1 ? ss[0] : (today.length === 1 ? today[0] : ''); tfState();
 }
 function testCard(day) {
   const f = tfState(); const att = D.att[day] || {}; const st = active(); const came = st.filter(x => att[x.id] && att[x.id].st !== '결석');
-  const so = x => '<option value="' + x.id + '"' + (x.id === f.sid ? ' selected' : '') + '>' + esc(x.name) + ' (' + esc(x.grade) + ')</option>';
-  const opts = (came.length ? '<optgroup label="' + (day === TODAY ? '오늘' : fmtD(day)) + ' 등원">' + came.map(so).join('') + '</optgroup>' : '') + '<optgroup label="전체">' + st.filter(x => !came.includes(x)).map(so).join('') + '</optgroup>';
-  const us = f.sid ? unitsOf(f.sid, f.course) : (CUR[f.course] || []);
-  // 기본은 보고 있는 날짜(오늘)의 결과만 · 지난 시험에 다시 풀기를 입력할 때만 [지난 30일 보기]로 펼쳐요
-  const recent = V.testPast ? D.tests.filter(t => t.date >= off(-30)) : D.tests.filter(t => t.date === day);
-  const lbl = 'display:flex;align-items:center;gap:4px;font-size:13px;font-weight:600';
-  return '<section class="card"><h2>평가·문제 결과' + tip('단원평가·시험범위평가·모의고사나 그날 푼 문제를 "몇 문제 중 몇 개 틀림"으로 입력해요. 과목·진도 과정·단원은 수업 기록처럼 목록에서 골라요(단원 여러 개 가능, 안 고르면 전 범위). 저장하면 학부모님께 알림이 가고, 학부모·학생 앱 학습기록 탭에 정답률과 함께 보여요.') + '</h2>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><select id="tS" style="width:auto"><option value="">학생</option>' + opts + '</select>' +
-    '<input type="date" id="tD" value="' + day + '" style="width:auto"><select id="tK" style="width:auto">' + TEST_KINDS.map(k => '<option>' + k + '</option>').join('') + '</select>' +
-    '<select data-tfk="J" style="width:auto">' + TSUBJS.map(x => opt(x, f.subj)).join('') + '</select><select data-tfk="C" style="width:auto">' + courseOpts(f.subj, f.course) + '</select></div>' +
-    '<div class="ck" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"><span class="sub" style="font-size:13px;align-self:center;margin-right:4px">단원' + (f.units.length ? ' ' + f.units.length + '개' : ' (안 고르면 전 범위)') + '</span>' +
+  const s = stu(f.sid); const fv = f.v || {};
+  const doneN = sid => D.tests.filter(t => t.sid === sid && t.date === (fv.tD || day) && !t.of).length;
+  const stuBtn = x => { const on = x.id === f.sid, n = doneN(x.id); return '<button class="tsb' + (on ? ' on' : '') + '" data-a="tfS" data-id="' + x.id + '">' + esc(x.name) + '<small>' + esc(x.grade || '') + '</small>' + (n ? '<i>✓' + n + '</i>' : '') + '</button>'; };
+  const others = st.filter(x => !came.includes(x));
+  const stuRow = (came.length ? came.map(stuBtn).join('') : '<span class="sub" style="font-size:13px">' + (day === TODAY ? '오늘' : '이 날') + ' 등원한 학생이 없어요</span>') +
+    '<select data-tfo style="width:auto;font-size:13px"><option value="">' + (came.length ? '다른 학생…' : '학생 고르기…') + '</option>' + others.map(x => '<option value="' + x.id + '"' + (x.id === f.sid ? ' selected' : '') + '>' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</select>';
+  const ss = s ? subjsOfStu(s.id) : [];
+  const subjRow = !s ? '<span class="sub" style="font-size:13px">먼저 학생을 골라 주세요</span>' :
+    ss.map(j => '<button class="tsb' + (j === f.subj ? ' on' : '') + '" data-a="tfJ" data-v="' + esc(j) + '">' + esc(j) + '</button>').join('') +
+    '<select data-tfk="J" style="width:auto;font-size:13px"><option value="">다른 과목…</option>' + TSUBJS.filter(j => !ss.includes(j)).map(j => opt(j, f.subj)).join('') + '</select>' +
+    (f.subj ? '<select data-tfk="C" style="width:auto">' + courseOpts(f.subj, f.course) + '</select>' : '<b style="color:#c62828;font-size:13px">← 과목을 골라 주세요</b>');
+  const us = f.subj ? (f.sid ? unitsOf(f.sid, f.course) : (CUR[f.course] || [])) : [];
+  const unitRow = !f.subj ? '<span class="sub" style="font-size:13px">과목을 고르면 단원이 나와요</span>' :
     RANGE_TAGS.map(u => { const on = f.units.includes(u); return '<button class="btn xs" style="' + (on ? 'background:#7a3fd1' : 'background:#f3edff;color:#7a3fd1') + '" data-a="tfU" data-v="' + esc(u) + '">' + (on ? '✓ ' : '📝 ') + esc(u) + '</button>'; }).join('') + '<span style="width:1px;background:var(--line);margin:0 2px"></span>' +
-    us.map(u => { const on = f.units.includes(u); return '<button class="btn xs ' + (on ? '' : 'ghost') + '" data-a="tfU" data-v="' + esc(u) + '">' + (on ? '✓ ' : '') + esc(u) + '</button>'; }).join('') + '</div>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><input id="tT" maxlength="40" placeholder="범위 직접 입력 (선택) 예: 2학기 중간고사 범위, 3월 모의고사" style="flex:1;min-width:220px">' +
-    '<label style="' + lbl + '">전체' + numPick('tN', 1, '', 'tW') + '문제</label><label style="' + lbl + ';color:#c62828">틀림' + numPick('tW', 0, '', '', +((document.getElementById('tN') || {}).value) || 50) + '개</label></div>' +
-    '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input id="tM" maxlength="200" placeholder="메모 (선택 · 학부모님도 봐요) 예: 서술형 감점, 계산 실수 주의" style="flex:1"><button class="btn" data-a="testSave">저장</button></div>' +
-    '<div style="display:flex;align-items:center;gap:8px;margin:4px 0 0"><p class="sub" style="margin:0">' + (V.testPast ? '최근 30일' : (day === off(0) ? '오늘' : fmtD(day)) + ' 입력한 결과') + '</p><button class="btn xs ghost" data-a="testPast">' + (V.testPast ? '오늘 것만 보기' : '지난 30일 보기') + '</button></div>' + (recent.length || V.testPast ? '' : '<p class="empty" style="margin:6px 0 0">' + (day === off(0) ? '오늘' : '이 날') + ' 입력한 결과가 없어요</p>') + (recent.length || V.testPast ? testsHtml(recent, { esc, fmtD, del: 'data-a', arm: V.testArm, reOpen: V.reOpen, newFirst: true, pick: true, name: sid => (stu(sid) || { name: '?' }).name }) : '') + '</section>';
+    us.map(u => { const on = f.units.includes(u); return '<button class="btn xs ' + (on ? '' : 'ghost') + '" data-a="tfU" data-v="' + esc(u) + '">' + (on ? '✓ ' : '') + esc(u) + '</button>'; }).join('');
+  const kindRow = '<div class="seg">' + TEST_KINDS.map(k => '<button class="' + (k === f.kind ? 'on' : '') + '" data-a="tfK" data-v="' + esc(k) + '">' + esc(k) + '</button>').join('') + '</div>';
+  const lbl = 'display:flex;align-items:center;gap:4px;font-size:13px;font-weight:600';
+  const step = (n, t, body, ok) => '<div class="tstep"><div class="tsn' + (ok ? ' ok' : '') + '">' + (ok ? '✓' : n) + '</div><div class="tsl">' + t + '</div><div class="tsc">' + body + '</div></div>';
+  // 저장 전 확인 줄: 누구·무슨 과목인지 크게
+  const who = s ? '<b style="font-size:16px">' + esc(s.name) + '</b> <span class="sub">' + esc(s.grade || '') + '</span>' + (f.subj ? ' · <b style="color:var(--pri)">' + esc(f.subj) + '</b>' + (f.course && f.course !== f.subj ? ' <span class="sub">' + esc(f.course) + '</span>' : '') : ' · <b style="color:#c62828">과목 미선택</b>') + ' · ' + esc(f.kind) + (f.units.length ? ' · ' + esc(f.units.join(', ')) : '') : '<b style="color:#c62828">학생을 골라 주세요</b>';
+  // 아래 목록: 기본은 그날 결과 · 보기 방식(최신순/학생별/과목별/점수 낮은 순)
+  const recent = V.testPast ? D.tests.filter(t => t.date >= off(-30)) : D.tests.filter(t => t.date === day);
+  const sort = V.testSort || 'new'; const nm = sid => (stu(sid) || { name: '?' }).name;
+  const ho = { esc, fmtD, del: 'data-a', arm: V.testArm, reOpen: V.reOpen, newFirst: true, pick: true, name: nm };
+  let listHtml = '';
+  if (recent.length) {
+    if (sort === 'stu' || sort === 'subj') {
+      const key = t => { const top = t.of ? (recent.find(x => x.id === t.of) || t) : t; return sort === 'stu' ? nm(top.sid) : (top.subj || '수학'); };
+      const g = {}; recent.forEach(t => (g[key(t)] = g[key(t)] || []).push(t));
+      listHtml = Object.keys(g).sort((a, b) => a.localeCompare(b, 'ko')).map(k => '<div class="tgh">' + esc(k) + ' <span class="sub">' + g[k].filter(t => !t.of).length + '건</span></div>' + testsHtml(g[k], Object.assign({}, ho, sort === 'stu' ? { name: null } : {}))).join('');
+    } else listHtml = testsHtml(recent, Object.assign({}, ho, sort === 'low' ? { order: 'pct' } : {}));
+  }
+  const sortSeg = '<div class="seg" style="margin-left:auto">' + [['new', '최신순'], ['stu', '학생별'], ['subj', '과목별'], ['low', '점수 낮은 순']].map(([k, t]) => '<button class="' + (k === sort ? 'on' : '') + '" data-a="testSort" data-v="' + k + '">' + t + '</button>').join('') + '</div>';
+  return '<section class="card"><h2>평가·문제 결과' + tip('① 학생 → ② 과목 → ③ 종류·단원 → ④ 문제 수 순서로 고르고 저장해요. 학생은 그날 등원한 학생이 버튼으로 나오고(✓숫자는 이미 넣은 결과 수), 과목은 그 학생이 배우는 과목만 나와요. 저장하면 학생 선택이 풀려서 다음 학생을 새로 고르게 돼요. 학부모님께 알림이 가고 앱 학습기록에 보여요.') + '</h2>' +
+    '<div class="tform">' +
+    step(1, '학생', stuRow, !!s) +
+    step(2, '과목', subjRow, !!(s && f.subj)) +
+    step(3, '종류·단원', kindRow + '<div class="ck" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + unitRow + '</div><input id="tT" maxlength="40" value="' + esc(fv.tT || '') + '" placeholder="범위 직접 입력 (선택) 예: 2학기 중간고사 범위, 3월 모의고사" style="margin-top:8px">', !!(s && f.subj)) +
+    step(4, '결과', '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><label style="' + lbl + '">전체' + numPick('tN', 1, fv.tN || '', 'tW') + '문제</label><label style="' + lbl + ';color:#c62828">틀림' + numPick('tW', 0, fv.tW || '', '', +fv.tN || 50) + '개</label><label style="' + lbl + '">날짜<input type="date" id="tD" value="' + esc(fv.tD || day) + '" style="width:auto"></label></div><input id="tM" maxlength="200" value="' + esc(fv.tM || '') + '" placeholder="메모 (선택 · 학부모님도 봐요) 예: 서술형 감점, 계산 실수 주의" style="margin-top:8px">', false) +
+    '<div class="tsave"><div>' + who + '</div><button class="btn" data-a="testSave"' + (s && f.subj ? '' : ' disabled') + '>저장</button></div></div>' +
+    '<div style="display:flex;align-items:center;gap:8px;margin:14px 0 0;flex-wrap:wrap"><p class="sub" style="margin:0">' + (V.testPast ? '최근 30일' : (day === off(0) ? '오늘' : fmtD(day)) + ' 입력한 결과') + (recent.filter(t => !t.of).length ? ' ' + recent.filter(t => !t.of).length + '건' : '') + '</p><button class="btn xs ghost" data-a="testPast">' + (V.testPast ? '오늘 것만 보기' : '지난 30일 보기') + '</button>' + (recent.length ? sortSeg : '') + '</div>' +
+    (recent.length ? listHtml : '<p class="empty" style="margin:6px 0 0">' + (V.testPast ? '최근 30일' : day === off(0) ? '오늘' : '이 날') + ' 입력한 결과가 없어요</p>') + '</section>';
 }
 
 function recentLogs() {
@@ -1532,10 +1573,14 @@ app.addEventListener('click', async e => {
     if (a === 'dashT') { V.dashD = null; V.calM = curDay().slice(0, 7); return render(); }
     if (a === 'logAll') { V.logAll = !V.logAll; return render(); }
     if (a === 'logDone') { V.logDone = !V.logDone; return render(); }
-    if (a === 'testSave') { const v = x => ((document.getElementById(x) || {}).value || ''); let t; try { const f = tfState(); t = testData({ sid: v('tS'), date: v('tD'), kind: v('tK'), subj: f.subj, course: f.course, units: f.units, title: v('tT'), total: v('tN'), wrong: v('tW'), memo: v('tM'), by: TNAME() }); } catch (e) { return toast(e.message); }
+    if (a === 'testSave') { const v = x => ((document.getElementById(x) || {}).value || ''); let t; try { const f = tfState(); t = testData({ sid: f.sid, date: v('tD'), kind: f.kind, subj: f.subj, course: f.course, units: f.units, title: v('tT'), total: v('tN'), wrong: v('tW'), memo: v('tM'), by: TNAME() }); } catch (e) { return toast(e.message); }
       const { nm, later } = await saveTest(t);
-      ['tT', 'tN', 'tW', 'tM'].forEach(x => { const el = document.getElementById(x); if (el) el.value = ''; }); V.tf.units = []; render(); return toast(nm + ' ' + t.kind + ' 저장 · ' + (later ? '하원할 때 학부모님께 함께 알려요' : '학부모님께 알렸어요')); }
-    if (a === 'tfU') { const f = tfState(); f.units = f.units.includes(v) ? f.units.filter(x => x !== v) : f.units.concat(v).slice(0, 10); return render(); }
+      ['tT', 'tN', 'tW', 'tM'].forEach(x => { const el = document.getElementById(x); if (el) el.value = ''; }); V.tf.v = { tD: t.date }; V.tf.units = []; V.tf.sid = ''; V.tf.subj = ''; V.tf.course = ''; render(); return toast(nm + ' ' + t.kind + ' 저장 · ' + (later ? '하원할 때 학부모님께 함께 알려요' : '학부모님께 알렸어요')); }
+    if (a === 'tfS') { tfKeep(); tfPickStu(id, curDay()); return render(); }
+    if (a === 'tfJ') { tfKeep(); const f = tfState(); f.subj = v; f.course = ''; f.units = []; tfState(); return render(); }
+    if (a === 'tfK') { tfKeep(); tfState().kind = v; return render(); }
+    if (a === 'testSort') { V.testSort = v; return render(); }
+    if (a === 'tfU') { tfKeep(); const f = tfState(); f.units = f.units.includes(v) ? f.units.filter(x => x !== v) : f.units.concat(v).slice(0, 10); return render(); }
     if (a === 'testDel') { if (V.testArm !== id) { V.testArm = id; setTimeout(() => { if (V.testArm === id) { V.testArm = null; render(); } }, 4000); return render(); } V.testArm = null; const kids = retriesOf(D.tests, id); await deleteDoc(doc(db, 'tests', id)); for (const k of kids) await deleteDoc(doc(db, 'tests', k.id)); return toast('삭제했어요' + (kids.length ? ' (다시 풀기 ' + kids.length + '개 포함)' : '')); }
     if (a === 'bookCopy') { try { await navigator.clipboard.writeText(BOOK_URL); toast('진단 예약 신청 링크를 복사했어요'); } catch (e) { prompt('아래 링크를 복사해 주세요', BOOK_URL); } return; }
     if (a === 'hwShowDone') { V.hwShowDone = !V.hwShowDone; return render(); }
@@ -1632,9 +1677,9 @@ app.addEventListener('click', async e => {
 
 app.addEventListener('change', async e => {
   // 평가·문제 결과: 학생·과목·과정을 바꾸면 단원 목록이 따라와요
-  if (e.target.id === 'tS' || e.target.dataset.tfk) { const f = tfState(); const v = e.target.value;
-    if (e.target.id === 'tS') { f.sid = v; const s = stu(v); if (s) { const l0 = latest(s.id); f.subj = l0 && TSUBJS.includes(subjOf(l0)) ? subjOf(l0) : '수학'; } f.course = ''; }
-    else if (e.target.dataset.tfk === 'J') { f.subj = v; f.course = ''; } else { f.course = v; f.units = []; }
+  if (e.target.dataset.tfo !== undefined || e.target.dataset.tfk) { tfKeep(); const f = tfState(); const v = e.target.value;
+    if (e.target.dataset.tfo !== undefined) { if (v) tfPickStu(v, curDay()); }
+    else if (e.target.dataset.tfk === 'J') { if (v) { f.subj = v; f.course = ''; f.units = []; } } else { f.course = v; f.units = []; }
     tfState(); return render(); }
   if (e.target.id === 'bFile' && e.target.files) { (V.bf = V.bf || []).push(...e.target.files); e.target.value = ''; return render(); }
   if (e.target.id === 'newChat' && e.target.value) { V.chat = e.target.value; if ((D.hid || {})[V.chat]) setDoc(doc(db, 'config', 'hid'), { [V.chat]: 0 }, { merge: true }).catch(() => { }); markRead(V.chat); return render(); }
