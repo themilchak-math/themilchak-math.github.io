@@ -1,12 +1,14 @@
 // 평가·문제 결과 — 단원평가, 시험범위평가, 모의고사, 그날 푼 문제 등 "몇 문제 중 몇 개 틀림"을 원장님이 입력
 // 저장: tests/<자동id> { sid, date, kind, subj, course, units[], title, total, wrong, memo, by, ts, (다시 풀기면) of, round, pk }
 // 과목·진도 과정·단원은 수업 기록과 같은 목록(subjects.js)에서 눌러서 골라요 (단원은 여러 개 가능, 안 고르면 전 범위) · 학부모·학생 앱 학습기록 탭에 보여요
-export const TEST_KINDS = ['단원평가', '시험범위평가', '모의고사', '오늘 푼 문제', '숙제 클리닉', '기타'];
+export const TEST_KINDS = ['단원평가', '시험범위평가', '모의고사', '오늘 푼 문제', '클리닉문제', '기타'];
+// 예전 이름으로 저장된 기록도 새 이름으로 보여요
+export const kindName = k => k === '숙제 클리닉' ? '클리닉문제' : (k || '');
 export const scoreOf = t => { const n = +t.total || 0, w = Math.min(n, +t.wrong || 0); return { n, w, ok: n - w, pct: n ? Math.round((n - w) / n * 100) : 0 }; };
 // 단원 대신(또는 같이) 고를 수 있는 시험 범위
 export const RANGE_TAGS = ['중간고사 범위', '기말고사 범위'];
 export const testScope = t => [t.subj, (t.units || []).join(', ') || (t.course && t.course !== t.subj ? t.course : ''), t.title].filter(Boolean).join(' · ');
-export const testText = (t, name) => { const s = scoreOf(t); const sc = testScope(t); return (name ? name + ' · ' : '') + t.kind + (sc ? '(' + sc + ')' : '') + ' ' + s.n + '문제 중 ' + s.w + '개 틀렸어요 · 정답률 ' + s.pct + '%'; };
+export const testText = (t, name) => { const s = scoreOf(t); const sc = testScope(t); return (name ? name + ' · ' : '') + kindName(t.kind) + (sc ? '(' + sc + ')' : '') + ' ' + s.n + '문제 중 ' + s.w + '개 틀렸어요 · 정답률 ' + s.pct + '%'; };
 const col = p => p >= 90 ? '#1a7f4b' : p >= 70 ? '#2b54d6' : p >= 50 ? '#b26a00' : '#c62828';
 
 // 오답 다시 풀기: 이미 입력한 시험(of)에서 틀린 문제를 다시 풀어 본 결과 (여러 번 가능, round 2차·3차…)
@@ -81,7 +83,7 @@ export function testsHtml(list, o) {
       '<label style="display:flex;align-items:center;gap:4px;color:#c62828">그중 아직 틀림' + (o.pick ? numPick('rW', 0, '0', '', nextReTotal(all, t) || 50) : '<input id="rW" type="number" inputmode="numeric" min="0" max="500" placeholder="0" style="width:70px">') + '개</label>' +
       '<input id="rM" maxlength="200" placeholder="메모 (선택)" style="flex:1;min-width:140px"><button class="btn sm" ' + A + '="testReSave" data-id="' + t.id + '">저장</button><button class="btn sm ghost" ' + A + '="testRe" data-id="">취소</button></div>' : '';
     return '<div style="padding:10px 0;border-top:1px solid var(--line,#e6e8ef)"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
-      no + '<b style="font-size:14px">' + o.fmtD(t.date) + '</b>' + (t.ts ? '<span class="sub" style="font-size:12px">' + hhmm(t.ts) + '</span>' : '') + '<span class="chip">' + o.esc(t.kind) + '</span>' + (o.name ? '<b>' + o.esc(o.name(t.sid)) + '</b>' : '') + (t.subj ? '<span class="sub" style="font-size:13px">' + o.esc(t.subj + (t.course && t.course !== t.subj ? ' · ' + t.course : '')) + '</span>' : '') + ((t.units || []).length || t.title ? '<span>' + o.esc([(t.units || []).join(', '), t.title].filter(Boolean).join(' · ')) + '</span>' : '') +
+      no + '<b style="font-size:14px">' + o.fmtD(t.date) + '</b>' + (t.ts ? '<span class="sub" style="font-size:12px">' + hhmm(t.ts) + '</span>' : '') + '<span class="chip">' + o.esc(kindName(t.kind)) + '</span>' + (o.name ? '<b>' + o.esc(o.name(t.sid)) + '</b>' : '') + (t.subj ? '<span class="sub" style="font-size:13px">' + o.esc(t.subj + (t.course && t.course !== t.subj ? ' · ' + t.course : '')) + '</span>' : '') + ((t.units || []).length || t.title ? '<span>' + o.esc([(t.units || []).join(', '), t.title].filter(Boolean).join(' · ')) + '</span>' : '') +
       '<span style="margin-left:auto;font-weight:800;color:' + c + '">' + s.pct + '%</span>' +
       (A && left > 0 && o.reOpen !== t.id ? '<button class="btn sm" ' + A + '="testRe" data-id="' + t.id + '">↳ 다시 푼 결과</button>' : '') + delBtn(t) + '</div>' +
       '<div style="display:flex;align-items:center;gap:10px;margin-top:6px">' + bar(s, c) +
@@ -103,6 +105,6 @@ export function testsNotice(list, name, all) {
     const sc = testScope(t); const s = scoreOf(t); const no = NUM[n++] || n + '.';
     if (t.of) { const p = byId[t.of]; return '\n' + no + ' ' + (p && p.date ? p.date.slice(5).replace('-', '/') + ' ' : '') + (t.pk || '') + (sc ? '(' + sc + ')' : '') + reLine(t, '   '); }
     const kids = l.filter(x => x.of === t.id).sort((a, b) => (a.round || 0) - (b.round || 0) || (a.ts || 0) - (b.ts || 0));
-    return '\n' + no + ' ' + t.kind + (sc ? '(' + sc + ')' : '') + ' ' + s.n + '문제 중 ' + s.w + '개 틀림 · 정답률 ' + s.pct + '%' + (t.memo ? ' · ' + t.memo : '') + kids.map(r => reLine(r, '   ')).join('');
+    return '\n' + no + ' ' + kindName(t.kind) + (sc ? '(' + sc + ')' : '') + ' ' + s.n + '문제 중 ' + s.w + '개 틀림 · 정답률 ' + s.pct + '%' + (t.memo ? ' · ' + t.memo : '') + kids.map(r => reLine(r, '   ')).join('');
   }).join('');
 }
