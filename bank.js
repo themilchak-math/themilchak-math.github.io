@@ -11,7 +11,7 @@ const TK = 'mathBankToken'; // 예전 버전(브라우저 저장) 키 → 계정
 const MAX = 25 * 1024 * 1024; // 파일 하나 최대 25MB
 const OK_EXT = /\.(hwp|hwpx|pdf|jpg|jpeg|png|heic|webp|zip)$/i;
 
-const S = { done: {}, key: undefined, subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
+const S = { flagged: [], noAns: 0, done: {}, key: undefined, subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
 let rerender = () => {}; let FS = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const tok = () => S.key || '';
@@ -46,7 +46,7 @@ async function refresh() {
     const [l, idx, pj] = await Promise.all([gh('inbox?ref=' + BR), gh('index.json', {}, true), gh('processed.json', {}, true)]);
     try { S.done = pj ? (JSON.parse(pj).files || {}) : {}; } catch (e) { S.done = {}; }
     S.list = Array.isArray(l) ? l.filter(f => f.type === 'file' && f.name !== '.gitkeep').sort((a, b) => b.name.localeCompare(a.name)) : [];
-    try { const a = idx ? JSON.parse(idx) : []; S.total = a.length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
+    try { const a = idx ? JSON.parse(idx) : []; S.total = a.length; S.flagged = a.filter(q => q.status === '확인 필요'); S.noAns = a.filter(q => q.status === '정답 미확인').length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
   } catch (e) { S.err = e.message; }
   S.loading = false; rerender();
 }
@@ -161,5 +161,8 @@ export function pBank() {
     '<div id="bkDrop" data-bk="pick"><b>' + (S.busy ? '올리는 중…' : (S.subj ? S.subj + ' ' : '') + '시험지 파일을 여기에 끌어다 놓거나 눌러서 고르세요') + '</b><span class="sub">HWP·PDF·사진 · 여러 개 한 번에 · 문제만 있는 파일도 괜찮아요 · HWP가 있으면 HWP가 가장 정확해요</span></div>' +
     (S.err ? '<p class="err">' + esc(S.err) + '</p>' : '') + '</section>' + items +
     '<section class="card"><h2>업로드함 <span class="sub">처리 대기 ' + (S.list ? S.list.length : '…') + '개 · 어느 PC에서 올린 것이든 같이 보여요 · 매시간 자동 처리</span><button class="btn xs ghost" data-bk="refresh" style="float:right">새로고침</button></h2>' + list + '</section>' +
+    (S.total != null ? '<section class="card"><h2>오류 확인 <span class="sub">' + (S.flagged.length ? '확인 필요 ' + S.flagged.length + '문항 · 출제에서 빠져 있어요' : '오류 의심 문항 없음') + (S.noAns ? ' · 정답 미확인 ' + S.noAns + '문항' : '') + '</span></h2>' +
+      (S.flagged.length ? S.flagged.slice(0, 50).map(q => '<div class="bkrow"><span class="nm"><span class="bksj' + (q.subject === '과학' ? ' sc' : '') + '">' + esc(q.subject || '수학') + '</span> ' + esc(q.source) + ' ' + esc(q.no) + '번<br><small class="err">' + esc((q.flags || []).join(' / ')) + '</small></span></div>').join('') + (S.flagged.length > 50 ? '<p class="sub">외 ' + (S.flagged.length - 50) + '문항</p>' : '') :
+        '<p class="sub">시험지를 넣을 때마다 보기 개수·정답 형식·수식 깨짐·그림 누락 같은 오류를 자동으로 검사하고, 문제를 처음 낼 때 풀이와 정답이 맞는지 한 번 더 확인해요.</p>') + '</section>' : '') +
     '<p class="sub" style="margin-top:8px">접근 키는 원장님 계정에 저장돼 있어요 · <a href="#" data-bk="tokReset">접근 키 다시 설정</a></p>';
 }
