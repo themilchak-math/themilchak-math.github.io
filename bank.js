@@ -1,17 +1,30 @@
 // 문제은행 업로드함 (PC 관리자 전용) · 수학·과학
 // 시험지(HWP·PDF·사진)를 비공개 GitHub 저장소 themilchak-math/math-bank 의 inbox/ 폴더에 올려요.
 // 올린 파일은 Claude에게 "업로드함 처리해"라고 하면 단원·유형 분류 → 중복 판별 → 문제은행 저장 후 originals/로 옮겨져요.
-// 접근 키(GitHub 토큰)는 이 PC 브라우저에만 저장돼요 (코드·서버·Firebase에는 저장 안 함).
+// 접근 키(GitHub 토큰)는 원장님 계정에 저장돼요: Firestore fin/bankKey (기존 보안 규칙상 원장님만 읽고 쓰기, 백업에서는 빠짐).
+// 그래서 어느 PC·브라우저든 관리자 로그인만 하면 바로 올릴 수 있어요. 코드(GitHub Pages)에는 없음.
 const REPO = 'themilchak-math/math-bank';
 const API = 'https://api.github.com/repos/' + REPO + '/contents/';
-const TK = 'mathBankToken';
+const TK = 'mathBankToken'; // 예전 버전(브라우저 저장) 키 → 계정으로 옮기고 지움
 const MAX = 25 * 1024 * 1024; // 파일 하나 최대 25MB
 const OK_EXT = /\.(hwp|hwpx|pdf|jpg|jpeg|png|heic|webp|zip)$/i;
 
-const S = { subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
-let rerender = () => {};
+const S = { key: undefined, subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
+let rerender = () => {}; let FS = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const tok = () => { try { return localStorage.getItem(TK) || ''; } catch (e) { return ''; } };
+const tok = () => S.key || '';
+const keyRef = () => FS.doc(FS.db, 'fin', 'bankKey');
+async function loadKey() {
+  if (S.key !== undefined || S.keyLoading) return;
+  S.keyLoading = true;
+  try {
+    const d = await FS.getDoc(keyRef());
+    S.key = d.exists() ? (d.data().t || '') : '';
+    let old = ''; try { old = localStorage.getItem(TK) || ''; } catch (e) {}
+    if (old) { if (!S.key) { await FS.setDoc(keyRef(), { t: old, at: Date.now() }); S.key = old; } try { localStorage.removeItem(TK); } catch (e) {} }
+  } catch (e) { S.key = ''; S.tokErr = '접근 키를 불러오지 못했어요: ' + (e.code || e.message); }
+  S.keyLoading = false; rerender();
+}
 const enc = p => p.split('/').map(encodeURIComponent).join('/');
 const size = n => n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB';
 const hdr = (t, raw) => ({ Authorization: 'Bearer ' + t, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' });
@@ -76,8 +89,8 @@ async function saveTok(v) {
     if (!r.ok) throw new Error(r.status === 401 ? '접근 키가 맞지 않아요' : r.status === 404 ? '이 키로는 math-bank 저장소가 안 보여요 (저장소 선택을 확인해 주세요)' : 'GitHub 오류 ' + r.status);
     const j = await r.json();
     if (!j.permissions || !j.permissions.push) throw new Error('이 키는 읽기만 돼요. Contents 권한을 Read and write로 만들어 주세요');
-    localStorage.setItem(TK, v);
-    S.list = null;
+    await FS.setDoc(keyRef(), { t: v, at: Date.now() });
+    S.key = v; S.list = null;
   } catch (e) { S.tokErr = e.message; }
   S.tokBusy = false; rerender();
   if (tok()) refresh();
@@ -85,8 +98,8 @@ async function saveTok(v) {
 
 const ST = { wait: ['대기', '#6b6f86'], up: ['올리는 중…', '#2b54d6'], ok: ['완료', '#1a7f4b'], fail: ['실패', '#c62828'], skip: ['지원 안 하는 형식', '#b26a00'], big: ['25MB 초과', '#b26a00'] };
 
-export function bankInit(fn) {
-  rerender = fn;
+export function bankInit(fn, fs) {
+  rerender = fn; FS = fs;
   document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('[data-bk]'); if (!b) return;
     const a = b.dataset.bk, v = b.dataset.v; if (b.tagName === 'A') e.preventDefault();
@@ -96,7 +109,7 @@ export function bankInit(fn) {
     else if (a === 'delNo') { S.delAsk = ''; rerender(); }
     else if (a === 'delYes') del(v);
     else if (a === 'tokSave') saveTok((document.getElementById('bkTok') || {}).value);
-    else if (a === 'tokReset') { try { localStorage.removeItem(TK); } catch (x) {} S.list = null; S.items = []; rerender(); }
+    else if (a === 'tokReset') { FS.deleteDoc(keyRef()).catch(() => {}); S.key = ''; S.list = null; S.items = []; rerender(); }
     else if (a === 'subj') { S.subj = v; rerender(); }
     else if (a === 'clearDone') { S.items = []; rerender(); }
   });
@@ -110,8 +123,9 @@ export function bankInit(fn) {
 }
 
 export function pBank() {
+  if (S.key === undefined) { loadKey(); return '<h1>문제은행 업로드</h1><section class="card"><p class="sub">불러오는 중…</p></section>'; }
   if (!tok()) return '<h1>문제은행 업로드<span class="sub">수학·과학 시험지를 올리면 Claude가 단원·유형별로 분류해 문제은행에 쌓아요</span></h1>' +
-    '<section class="card"><h2>처음 한 번만: 접근 키 설정</h2><p class="sub">이 PC에서 비공개 문제은행 저장소(math-bank)에 파일을 올리려면 GitHub 접근 키가 필요해요. 키는 이 PC 브라우저에만 저장돼요.</p>' +
+    '<section class="card"><h2>처음 한 번만: 접근 키 설정</h2><p class="sub">비공개 문제은행 저장소(math-bank)에 파일을 올리려면 GitHub 접근 키가 필요해요. 한 번 넣으면 원장님 계정에 저장돼서, 어느 PC에서든 관리자 로그인만 하면 바로 쓸 수 있어요.</p>' +
     '<ol class="bksteps"><li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank">GitHub 접근 키 만들기</a> 열기 (themilchak-math 로그인)</li><li>Token name: <code>문제은행 업로드</code> · Expiration: 1년</li><li>Repository access: <b>Only select repositories</b> → <code>math-bank</code>만 선택</li><li>Permissions → Repository → <b>Contents: Read and write</b></li><li>[Generate token] → 나온 키(github_pat_…)를 복사해 아래에 붙여넣기</li></ol>' +
     '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input id="bkTok" type="password" placeholder="github_pat_로 시작하는 키 붙여넣기" autocomplete="off" style="flex:1;min-width:260px"><button class="btn" data-bk="tokSave"' + (S.tokBusy ? ' disabled' : '') + '>' + (S.tokBusy ? '확인 중…' : '저장') + '</button></div>' +
     (S.tokErr ? '<p class="err">' + esc(S.tokErr) + '</p>' : '') + '</section>';
@@ -127,5 +141,5 @@ export function pBank() {
     '<div id="bkDrop" data-bk="pick"><b>' + (S.busy ? '올리는 중…' : (S.subj ? S.subj + ' ' : '') + '시험지 파일을 여기에 끌어다 놓거나 눌러서 고르세요') + '</b><span class="sub">HWP·PDF·사진 · 여러 개 한 번에 · 문제만 있는 파일도 괜찮아요 · HWP가 있으면 HWP가 가장 정확해요</span></div>' +
     (S.err ? '<p class="err">' + esc(S.err) + '</p>' : '') + '</section>' + items +
     '<section class="card"><h2>업로드함 <span class="sub">처리 대기 ' + (S.list ? S.list.length : '…') + '개</span><button class="btn xs ghost" data-bk="refresh" style="float:right">새로고침</button></h2>' + list + '</section>' +
-    '<p class="sub" style="margin-top:8px">접근 키는 이 PC에만 저장돼 있어요 · <a href="#" data-bk="tokReset">접근 키 다시 설정</a></p>';
+    '<p class="sub" style="margin-top:8px">접근 키는 원장님 계정에 저장돼 있어요 · <a href="#" data-bk="tokReset">접근 키 다시 설정</a></p>';
 }

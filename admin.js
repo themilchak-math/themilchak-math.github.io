@@ -25,7 +25,7 @@ import { bankInit, pBank } from './bank.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.58.0';
+const ADMIN_VERSION = '2.59.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -363,7 +363,7 @@ async function backupAll() {
   for (const c of BK_COLS) {
     V.bkBusy = '저장 중… ' + c; render();
     if (c === 'config') { out.data.config = {}; for (const id of ['main', 'hid', 'qr']) { const d = await getDoc(doc(db, 'config', id)); if (d.exists()) out.data.config[id] = d.data(); } continue; }
-    try { const s = await getDocs(collection(db, c)); out.data[c] = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); }
+    try { const s = await getDocs(collection(db, c)); out.data[c] = Object.fromEntries(s.docs.filter(d => !(c === 'fin' && d.id === 'bankKey')).map(d => [d.id, d.data()])); } // 문제은행 접근 키(fin/bankKey)는 백업에 넣지 않아요
     catch (e) { throw new Error(c + ' 읽기 실패 (' + (e.code || e.message) + ')'); }
   }
   const n = Object.values(out.data).reduce((k, o) => k + Object.keys(o).length, 0);
@@ -1330,7 +1330,7 @@ function modalHtml() {
 function loginView() {
   return '<div class="login"><form id="loginF" class="card"><h1>더밀착수학 관리자</h1><p class="sub">원장님 계정(폰 앱과 같은 번호·비밀번호)으로 로그인하세요</p>' + (V.msg ? '<p class="err">' + esc(V.msg) + '</p>' : '') + '<label>휴대폰번호<input id="lP" inputmode="numeric" autocomplete="username"></label><label>비밀번호<input id="lW" type="password" autocomplete="current-password"></label><button class="btn" type="submit"' + (V.busy ? ' disabled' : '') + '>로그인</button><p class="sub">관리자 v' + ADMIN_VERSION + ' · <a href="./">폰 앱으로 가기</a></p></form></div>';
 }
-bankInit(() => render());
+bankInit(() => render(), { db, doc, getDoc, setDoc, deleteDoc });
 function render() {
   const keep = {}; let focusId = null;
   app.querySelectorAll('input[id],textarea[id],select[id]').forEach(el => { keep[el.id] = el.type === 'checkbox' ? { c: el.checked } : { v: el.value }; });
