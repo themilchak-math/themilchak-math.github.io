@@ -11,7 +11,7 @@ const TK = 'mathBankToken'; // 예전 버전(브라우저 저장) 키 → 계정
 const MAX = 25 * 1024 * 1024; // 파일 하나 최대 25MB
 const OK_EXT = /\.(hwp|hwpx|pdf|jpg|jpeg|png|heic|webp|zip)$/i;
 
-const S = { idx: [], tax: null, seed: 2, sem: '', openU: '', flagged: [], noAns: 0, done: {}, key: undefined, subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
+const S = { idx: [], tax: null, seed: 2, sem: '', openU: '', flagged: [], noAns: 0, done: {}, key: undefined, subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', qDelAsk: '', qOpen: '', qCache: {}, noAnsList: [], tokErr: '', tokBusy: false };
 let rerender = () => {}; let FS = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const tok = () => S.key || '';
@@ -48,7 +48,7 @@ async function refresh() {
     try { S.tax = tx ? JSON.parse(tx) : null; } catch (e) { S.tax = null; }
     try { S.done = pj ? (JSON.parse(pj).files || {}) : {}; } catch (e) { S.done = {}; }
     S.list = Array.isArray(l) ? l.filter(f => f.type === 'file' && f.name !== '.gitkeep').sort((a, b) => b.name.localeCompare(a.name)) : [];
-    try { const a = idx ? JSON.parse(idx) : []; S.idx = a; S.total = a.length; S.flagged = a.filter(q => q.status === '확인 필요'); S.noAns = a.filter(q => q.status === '정답 미확인').length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
+    try { const a = idx ? JSON.parse(idx) : []; S.idx = a; S.total = a.length; S.flagged = a.filter(q => q.status === '확인 필요'); S.noAnsList = a.filter(q => q.status === '정답 미확인'); S.noAns = S.noAnsList.length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
   } catch (e) { S.err = e.message; }
   S.loading = false; rerender();
 }
@@ -100,6 +100,61 @@ async function del(name) {
   S.busy = false; await refresh();
 }
 
+// ── 오류 확인: 문항 내용 보기·삭제 (main 브랜치의 data/<출처>.json · index.json · index.csv · images/ 를 직접 고침) ──
+const MAIN = 'main';
+const b64d = c => new TextDecoder().decode(Uint8Array.from(atob(c.replace(/\s/g, '')), x => x.charCodeAt(0)));
+const b64e = str => { const u = new TextEncoder().encode(str); let b = ''; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(b); };
+async function getText(path) {
+  const m = await gh(path + '?ref=' + MAIN); if (!m) return null;
+  const text = m.encoding === 'base64' && m.content ? b64d(m.content) : await gh(path + '?ref=' + MAIN, {}, true); // 1MB 넘으면 raw로
+  return { sha: m.sha, text };
+}
+const putText = (path, text, sha, message) => gh(path, { method: 'PUT', body: JSON.stringify({ message, content: b64e(text), sha, branch: MAIN }) });
+const csvCell = v => { v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+function indexCsv(idx) { // math-bank tools/ingest_csv.py 와 같은 열
+  const units = (S.tax && S.tax.units) || {};
+  const rows = [['문항ID', '과목', '출처', '번호', '단원코드', '단원', '유형', '난이도(1~5)', '형식', '정답', '해설', '상태', '오류 의심', '검수', '유사문항', '중복출처']];
+  idx.forEach(r => rows.push([r.id, r.subject || '수학', r.source, r.no, r.unit, (units[r.unit] || {}).name || '', r.type, r.level ?? '', r.format, r.answer, r.solution_source, r.status || '', (r.flags || []).join(' / '), r.reviewed ? 'O' : '', (r.similar_to || []).join(', '), (r.also_in || []).join(', ')]));
+  return '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+async function openQ(q) {
+  S.qOpen = S.qOpen === q.id ? '' : q.id; rerender();
+  if (!S.qOpen || S.qCache[q.source]) return;
+  try { const f = await getText('data/' + q.source + '.json'); S.qCache[q.source] = f ? JSON.parse(f.text) : { questions: [] }; } catch (e) { S.err = e.message; }
+  rerender();
+}
+function qView(q) {
+  const d = S.qCache[q.source]; if (!d) return '<div class="bkq sub">불러오는 중…</div>';
+  const t = (d.questions || []).find(x => x.id === q.id); if (!t) return '<div class="bkq sub">문항을 찾지 못했어요</div>';
+  return '<div class="bkq">' + esc(t.stem) + (t.choices && t.choices.length ? '\n' + t.choices.map((c, i) => '①②③④⑤'[i] + ' ' + c).map(esc).join('\n') : '') +
+    '\n<b>정답</b> ' + esc(t.answer || '(없음)') + (t.figures && t.figures.length ? '\n<small class="sub">그림 ' + t.figures.length + '개</small>' : '') + '</div>';
+}
+async function delQ(id) {
+  const q = S.idx.find(x => x.id === id); if (!q) return;
+  S.qDelAsk = ''; S.busy = true; S.err = ''; rerender();
+  const message = '문제은행: ' + id + ' 삭제 (관리자 오류 확인)';
+  let figs = null;
+  try {
+    for (let k = 0; k < 2; k++) {
+      try {
+        const dp = 'data/' + q.source + '.json', df = await getText(dp);
+        if (df) {
+          const d = JSON.parse(df.text), t = d.questions.find(x => x.id === id);
+          if (t) { figs = t.figures || []; d.questions = d.questions.filter(x => x.id !== id); await putText(dp, JSON.stringify(d, null, 1) + '\n', df.sha, message); }
+        }
+        const xf = await getText('index.json'); const idx = JSON.parse(xf.text).filter(x => x.id !== id);
+        idx.forEach(x => { x.similar_to = (x.similar_to || []).filter(v => v !== id); x.also_in = (x.also_in || []).filter(v => v !== id); });
+        await putText('index.json', JSON.stringify(idx, null, 1), xf.sha, message);
+        const cf = await getText('index.csv'); if (cf) await putText('index.csv', indexCsv(idx), cf.sha, message);
+        break;
+      } catch (e) { if (k || !/ 409| 422/.test(e.message)) throw e; await new Promise(r => setTimeout(r, 1500)); } // 다른 곳에서 동시에 고쳤으면 한 번 더
+    }
+    for (const f of figs || []) { const m = await gh('images/' + f + '?ref=' + MAIN); if (m && m.sha) await gh('images/' + f, { method: 'DELETE', body: JSON.stringify({ message, sha: m.sha, branch: MAIN }) }); }
+    delete S.qCache[q.source];
+  } catch (e) { S.err = '삭제하지 못했어요: ' + e.message; }
+  S.busy = false; await refresh();
+}
+
 async function saveTok(v) {
   v = (v || '').trim(); if (!v) return;
   S.tokBusy = true; S.tokErr = ''; rerender();
@@ -127,6 +182,10 @@ export function bankInit(fn, fs) {
     else if (a === 'delAsk') { S.delAsk = v; rerender(); }
     else if (a === 'delNo') { S.delAsk = ''; rerender(); }
     else if (a === 'delYes') del(v);
+    else if (a === 'qOpen') { const q = S.idx.find(x => x.id === v); if (q) openQ(q); }
+    else if (a === 'qDelAsk') { S.qDelAsk = v; rerender(); }
+    else if (a === 'qDelNo') { S.qDelAsk = ''; rerender(); }
+    else if (a === 'qDelYes') delQ(v);
     else if (a === 'tokSave') saveTok((document.getElementById('bkTok') || {}).value);
     else if (a === 'tokReset') { FS.deleteDoc(keyRef()).catch(() => {}); S.key = ''; S.list = null; S.items = []; rerender(); }
     else if (a === 'subj') { S.subj = v; rerender(); }
@@ -143,7 +202,7 @@ export function bankInit(fn, fs) {
   setInterval(() => { if (onBank() && document.visibilityState === 'visible' && !S.busy) refresh(); }, 60000);
   window.addEventListener('focus', () => { if (onBank() && !S.busy) refresh(); });
   const st = document.createElement('style');
-  st.textContent = '#bkDrop{border:2px dashed var(--line);border-radius:16px;padding:34px 16px;text-align:center;background:#fbfcff;cursor:pointer;transition:.15s}#bkDrop.on,#bkDrop:hover{border-color:var(--pri);background:#eef2ff}#bkDrop b{display:block;font-size:17px;margin-bottom:6px}.bksj{display:inline-block;font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 6px;background:#e6eaff;color:#2b54d6}.bksj.sc{background:#e6f4ec;color:#1a7f4b}.bksj.au{background:var(--soft);color:#6b6f86}.bkrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.bkrow:first-child{border-top:0}.bkrow .nm{flex:1;min-width:0;overflow-wrap:anywhere}.bkst{font-weight:700;font-size:13px;white-space:nowrap}.bksteps{margin:6px 0 0 18px;line-height:1.9;font-size:14px}.bksteps code{background:var(--soft);padding:1px 6px;border-radius:6px}';
+  st.textContent = '#bkDrop{border:2px dashed var(--line);border-radius:16px;padding:34px 16px;text-align:center;background:#fbfcff;cursor:pointer;transition:.15s}#bkDrop.on,#bkDrop:hover{border-color:var(--pri);background:#eef2ff}#bkDrop b{display:block;font-size:17px;margin-bottom:6px}.bksj{display:inline-block;font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 6px;background:#e6eaff;color:#2b54d6}.bksj.sc{background:#e6f4ec;color:#1a7f4b}.bksj.au{background:var(--soft);color:#6b6f86}.bkrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.bkrow:first-child{border-top:0}.bkrow .nm{flex:1;min-width:0;overflow-wrap:anywhere}.bkst{font-weight:700;font-size:13px;white-space:nowrap}.bksteps{margin:6px 0 0 18px;line-height:1.9;font-size:14px}.bkq{white-space:pre-wrap;font-size:13px;background:var(--soft);border-radius:8px;padding:8px 10px;margin:4px 0 6px;overflow-wrap:anywhere}.bksteps code{background:var(--soft);padding:1px 6px;border-radius:6px}';
   document.head.appendChild(st);
 }
 
@@ -200,6 +259,15 @@ function statsHtml() {
     '<div style="overflow-x:auto"><table class="kv" style="width:100%;font-size:13px;border-collapse:collapse"><tr><th style="text-align:left">단원</th><th>유형</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>합계</th><th>단독 사용</th></tr>' + body + '</table></div></section>';
 }
 
+function qRow(q) {
+  const why = q.status === '정답 미확인' ? '정답 미확인 · 원본에 정답이 없어요' : (q.flags || []).join(' / ');
+  return '<div class="bkrow" style="flex-wrap:wrap"><span class="nm"><span class="bksj' + (q.subject === '과학' ? ' sc' : '') + '">' + esc(q.subject || '수학') + '</span> ' + esc(q.source) + ' ' + esc(q.no) + '번<br><small class="' + (q.status === '정답 미확인' ? 'sub' : 'err') + '">' + esc(why) + '</small></span>' +
+    '<button class="btn xs ghost" data-bk="qOpen" data-v="' + esc(q.id) + '">' + (S.qOpen === q.id ? '닫기' : '내용') + '</button>' +
+    (S.qDelAsk === q.id ? '<span class="sub">문제은행에서 지울까요?</span><button class="btn xs" data-bk="qDelYes" data-v="' + esc(q.id) + '">지우기</button><button class="btn xs ghost" data-bk="qDelNo">취소</button>'
+      : '<button class="btn xs ghost" data-bk="qDelAsk" data-v="' + esc(q.id) + '"' + (S.busy ? ' disabled' : '') + '>삭제</button>') +
+    (S.qOpen === q.id ? '<div style="flex-basis:100%">' + qView(q) + '</div>' : '') + '</div>';
+}
+
 export function pBank() {
   if (S.key === undefined) { loadKey(); return '<h1>문제은행 업로드</h1><section class="card"><p class="sub">불러오는 중…</p></section>'; }
   if (!tok()) return '<h1>문제은행 업로드<span class="sub">수학·과학 시험지를 올리면 Claude가 단원·유형별로 분류해 문제은행에 쌓아요</span></h1>' +
@@ -223,7 +291,8 @@ export function pBank() {
 
     '<section class="card"><h2>업로드함 <span class="sub">처리 대기 ' + (S.list ? S.list.length : '…') + '개 · 어느 PC에서 올린 것이든 같이 보여요 · 매시간 자동 처리</span><button class="btn xs ghost" data-bk="refresh" style="float:right">새로고침</button></h2>' + list + '</section>' +
     (S.total != null ? '<section class="card"><h2>오류 확인 <span class="sub">' + (S.flagged.length ? '확인 필요 ' + S.flagged.length + '문항 · 출제에서 빠져 있어요' : '오류 의심 문항 없음') + (S.noAns ? ' · 정답 미확인 ' + S.noAns + '문항' : '') + '</span></h2>' +
-      (S.flagged.length ? S.flagged.slice(0, 50).map(q => '<div class="bkrow"><span class="nm"><span class="bksj' + (q.subject === '과학' ? ' sc' : '') + '">' + esc(q.subject || '수학') + '</span> ' + esc(q.source) + ' ' + esc(q.no) + '번<br><small class="err">' + esc((q.flags || []).join(' / ')) + '</small></span></div>').join('') + (S.flagged.length > 50 ? '<p class="sub">외 ' + (S.flagged.length - 50) + '문항</p>' : '') :
+      (S.flagged.length + S.noAns ? '<p class="sub">[내용]으로 문제를 확인하고, 쓸 수 없는 문항은 [삭제]로 문제은행에서 지울 수 있어요 (그림까지 지워지고 되돌릴 수 없어요).</p>' +
+        S.flagged.concat(S.noAnsList).slice(0, 80).map(qRow).join('') + (S.flagged.length + S.noAns > 80 ? '<p class="sub">외 ' + (S.flagged.length + S.noAns - 80) + '문항</p>' : '') :
         '<p class="sub">시험지를 넣을 때마다 보기 개수·정답 형식·수식 깨짐·그림 누락 같은 오류를 자동으로 검사하고, 문제를 처음 낼 때 풀이와 정답이 맞는지 한 번 더 확인해요.</p>') + '</section>' : '') +
     '<p class="sub" style="margin-top:8px">접근 키는 원장님 계정에 저장돼 있어요 · <a href="#" data-bk="tokReset">접근 키 다시 설정</a></p>';
 }
