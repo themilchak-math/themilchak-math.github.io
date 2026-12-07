@@ -15,7 +15,7 @@ import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.j
 import { nvGroups, addNv, delNv, editNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
 import { runAlerts } from './alerts.js';
-import { TEST_KINDS, RANGE_TAGS, testData, testsHtml, testText, testsNotice, reData, retriesOf, numPick } from './tests.js';
+import { TEST_KINDS, RANGE_TAGS, testData, testsHtml, testText, testsNotice, reData, retriesOf, numPick, scoreOf } from './tests.js';
 const TSUBJS = SUBJS.filter(x => x !== ACT);
 import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
 import { buildItems, calHtml } from './calendar.js';
@@ -25,7 +25,7 @@ import { bankInit, pBank } from './bank.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.67.0';
+const ADMIN_VERSION = '2.67.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -687,7 +687,16 @@ function testCard(day) {
     if (sort === 'stu' || sort === 'subj') {
       const key = t => { const top = t.of ? (recent.find(x => x.id === t.of) || t) : t; return sort === 'stu' ? nm(top.sid) : (top.subj || '수학'); };
       const g = {}; recent.forEach(t => (g[key(t)] = g[key(t)] || []).push(t));
-      listHtml = Object.keys(g).sort((a, b) => a.localeCompare(b, 'ko')).map(k => '<div class="tgh">' + esc(k) + ' <span class="sub">' + g[k].filter(t => !t.of).length + '건</span></div>' + testsHtml(g[k], Object.assign({}, ho, sort === 'stu' ? { name: null } : {}))).join('');
+      // 묶음 제목만 보이고, 눌러야 펼쳐져요 (V.testOpen) · 제목에 건수·평균 정답률·가장 낮은 점수·남은 오답
+      const op = V.testOpen || (V.testOpen = {});
+      listHtml = Object.keys(g).sort((a, b) => a.localeCompare(b, 'ko')).map(k => {
+        const main = g[k].filter(t => !t.of); const sc = main.map(scoreOf); const avg = sc.length ? Math.round(sc.reduce((a, x) => a + x.pct, 0) / sc.length) : 0; const low = sc.length ? Math.min(...sc.map(x => x.pct)) : 0;
+        const left = main.reduce((a, t) => { const rs = retriesOf(g[k], t.id); const last = rs.length ? rs[rs.length - 1] : t; return a + (+last.wrong || 0); }, 0); const on = !!op[sort + k];
+        const cl = avg >= 90 ? '#1a7f4b' : avg >= 75 ? '#2b54d6' : avg >= 60 ? '#b06d00' : '#c62828';
+        return '<button class="tgh tgb' + (on ? ' on' : '') + '" data-a="testGrp" data-v="' + esc(sort + k) + '"><span class="tga">' + (on ? '▾' : '▸') + '</span><b>' + esc(k) + '</b><span class="sub">' + main.length + '건</span>' +
+          '<span class="tgs">평균 <b style="color:' + cl + '">' + avg + '%</b>' + (main.length > 1 ? ' · 최저 ' + low + '%' : '') + ' · ' + (left ? '<b style="color:#c62828">남은 오답 ' + left + '개</b>' : '<b style="color:#1a7f4b">오답 다 해결 ✓</b>') + '</span></button>' +
+          (on ? '<div class="tgbody">' + testsHtml(g[k], Object.assign({}, ho, sort === 'stu' ? { name: null } : {})) + '</div>' : '');
+      }).join('') + '<div style="margin-top:6px"><button class="btn xs ghost" data-a="testGrpAll" data-v="1">모두 펼치기</button> <button class="btn xs ghost" data-a="testGrpAll" data-v="">모두 접기</button></div>';
     } else listHtml = testsHtml(recent, Object.assign({}, ho, sort === 'low' ? { order: 'pct' } : {}));
   }
   const sortSeg = '<div class="seg" style="margin-left:auto">' + [['new', '최신순'], ['stu', '학생별'], ['subj', '과목별'], ['low', '점수 낮은 순']].map(([k, t]) => '<button class="' + (k === sort ? 'on' : '') + '" data-a="testSort" data-v="' + k + '">' + t + '</button>').join('') + '</div>';
@@ -1652,6 +1661,8 @@ app.addEventListener('click', async e => {
     if (a === 'tfJ') { tfKeep(); const f = tfState(); f.subj = v; f.course = ''; f.units = []; tfState(); return render(); }
     if (a === 'tfK') { tfKeep(); tfState().kind = v; return render(); }
     if (a === 'testSort') { V.testSort = v; return render(); }
+    if (a === 'testGrp') { V.testOpen = V.testOpen || {}; V.testOpen[v] = !V.testOpen[v]; return render(); }
+    if (a === 'testGrpAll') { V.testOpen = V.testOpen || {}; document.querySelectorAll('[data-a=testGrp]').forEach(b => { V.testOpen[b.dataset.v] = !!v; }); return render(); }
     if (a === 'tfU') { tfKeep(); const f = tfState(); f.units = f.units.includes(v) ? f.units.filter(x => x !== v) : f.units.concat(v).slice(0, 10); return render(); }
     if (a === 'testDel') { if (V.testArm !== id) { V.testArm = id; setTimeout(() => { if (V.testArm === id) { V.testArm = null; render(); } }, 4000); return render(); } V.testArm = null; const kids = retriesOf(D.tests, id); await deleteDoc(doc(db, 'tests', id)); for (const k of kids) await deleteDoc(doc(db, 'tests', k.id)); return toast('삭제했어요' + (kids.length ? ' (다시 풀기 ' + kids.length + '개 포함)' : '')); }
     if (a === 'bookCopy') { try { await navigator.clipboard.writeText(BOOK_URL); toast('진단 예약 신청 링크를 복사했어요'); } catch (e) { prompt('아래 링크를 복사해 주세요', BOOK_URL); } return; }
