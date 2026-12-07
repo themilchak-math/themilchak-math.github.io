@@ -11,7 +11,7 @@ const TK = 'mathBankToken'; // 예전 버전(브라우저 저장) 키 → 계정
 const MAX = 25 * 1024 * 1024; // 파일 하나 최대 25MB
 const OK_EXT = /\.(hwp|hwpx|pdf|jpg|jpeg|png|heic|webp|zip)$/i;
 
-const S = { flagged: [], noAns: 0, done: {}, key: undefined, subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
+const S = { idx: [], tax: null, goal: 60, goalLv: 5, flagged: [], noAns: 0, done: {}, key: undefined, subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
 let rerender = () => {}; let FS = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const tok = () => S.key || '';
@@ -22,6 +22,7 @@ async function loadKey() {
   try {
     const d = await FS.getDoc(keyRef());
     S.key = d.exists() ? (d.data().t || '') : '';
+    if (d.exists() && d.data().goal) { S.goal = +d.data().goal.n || 60; S.goalLv = +d.data().goal.lv || 5; }
     let old = ''; try { old = localStorage.getItem(TK) || ''; } catch (e) {}
     if (old) { if (!S.key) { await FS.setDoc(keyRef(), { t: old, at: Date.now() }); S.key = old; } try { localStorage.removeItem(TK); } catch (e) {} }
   } catch (e) { S.key = ''; S.tokErr = '접근 키를 불러오지 못했어요: ' + (e.code || e.message); }
@@ -43,10 +44,11 @@ async function refresh() {
   if (!tok() || S.loading) return;
   S.loading = true; S.err = '';
   try {
-    const [l, idx, pj] = await Promise.all([gh('inbox?ref=' + BR), gh('index.json', {}, true), gh('processed.json', {}, true)]);
+    const [l, idx, pj, tx] = await Promise.all([gh('inbox?ref=' + BR), gh('index.json', {}, true), gh('processed.json', {}, true), gh('taxonomy.json', {}, true)]);
+    try { S.tax = tx ? JSON.parse(tx) : null; } catch (e) { S.tax = null; }
     try { S.done = pj ? (JSON.parse(pj).files || {}) : {}; } catch (e) { S.done = {}; }
     S.list = Array.isArray(l) ? l.filter(f => f.type === 'file' && f.name !== '.gitkeep').sort((a, b) => b.name.localeCompare(a.name)) : [];
-    try { const a = idx ? JSON.parse(idx) : []; S.total = a.length; S.flagged = a.filter(q => q.status === '확인 필요'); S.noAns = a.filter(q => q.status === '정답 미확인').length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
+    try { const a = idx ? JSON.parse(idx) : []; S.idx = a; S.total = a.length; S.flagged = a.filter(q => q.status === '확인 필요'); S.noAns = a.filter(q => q.status === '정답 미확인').length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
   } catch (e) { S.err = e.message; }
   S.loading = false; rerender();
 }
@@ -106,7 +108,7 @@ async function saveTok(v) {
     if (!r.ok) throw new Error(r.status === 401 ? '접근 키가 맞지 않아요' : r.status === 404 ? '이 키로는 math-bank 저장소가 안 보여요 (저장소 선택을 확인해 주세요)' : 'GitHub 오류 ' + r.status);
     const j = await r.json();
     if (!j.permissions || !j.permissions.push) throw new Error('이 키는 읽기만 돼요. Contents 권한을 Read and write로 만들어 주세요');
-    await FS.setDoc(keyRef(), { t: v, at: Date.now() });
+    await FS.setDoc(keyRef(), { t: v, at: Date.now() }, { merge: true });
     S.key = v; S.list = null;
   } catch (e) { S.tokErr = e.message; }
   S.tokBusy = false; rerender();
@@ -128,6 +130,7 @@ export function bankInit(fn, fs) {
     else if (a === 'tokSave') saveTok((document.getElementById('bkTok') || {}).value);
     else if (a === 'tokReset') { FS.deleteDoc(keyRef()).catch(() => {}); S.key = ''; S.list = null; S.items = []; rerender(); }
     else if (a === 'subj') { S.subj = v; rerender(); }
+    else if (a === 'goalSave') { const n = Math.max(10, +(document.getElementById('bkGoal') || {}).value || 60), lv = Math.max(0, +(document.getElementById('bkGoalLv') || {}).value || 0); S.goal = n; S.goalLv = lv; FS.setDoc(keyRef(), { goal: { n, lv } }, { merge: true }).catch(() => {}); rerender(); }
     else if (a === 'clearDone') { S.items = []; rerender(); }
   });
   document.addEventListener('change', e => { if (e.target && e.target.id === 'bkFile') { upload(e.target.files); e.target.value = ''; } });
@@ -140,6 +143,38 @@ export function bankInit(fn, fs) {
   const st = document.createElement('style');
   st.textContent = '#bkDrop{border:2px dashed var(--line);border-radius:16px;padding:34px 16px;text-align:center;background:#fbfcff;cursor:pointer;transition:.15s}#bkDrop.on,#bkDrop:hover{border-color:var(--pri);background:#eef2ff}#bkDrop b{display:block;font-size:17px;margin-bottom:6px}.bksj{display:inline-block;font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 6px;background:#e6eaff;color:#2b54d6}.bksj.sc{background:#e6f4ec;color:#1a7f4b}.bksj.au{background:var(--soft);color:#6b6f86}.bkrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.bkrow:first-child{border-top:0}.bkrow .nm{flex:1;min-width:0;overflow-wrap:anywhere}.bkst{font-weight:700;font-size:13px;white-space:nowrap}.bksteps{margin:6px 0 0 18px;line-height:1.9;font-size:14px}.bksteps code{background:var(--soft);padding:1px 6px;border-radius:6px}';
   document.head.appendChild(st);
+}
+
+// ── 문제은행 현황: 과목 › 학기 › 단원 × 난이도(1~5) ──
+// '단독 사용 가능' 기준: 단원마다 쓸 수 있는 문항(확인 필요 제외)이 목표 수 이상이고, 난이도 1~5 각각 최소 개수 이상
+function semOf(code) {
+  const sc = code.startsWith('SC.'), c = sc ? code.slice(3) : code;
+  const m = /^M(\d)(?:-(\d))?/.exec(c); if (m) return { subj: sc ? '과학' : '수학', sem: '중' + m[1] + (m[2] ? '-' + m[2] : ''), ord: +m[1] * 10 + (+m[2] || 0) };
+  const h = /^H-([^.]+)/.exec(c); return { subj: sc ? '과학' : '수학', sem: h ? '고 ' + h[1] : c.split('.')[0], ord: 100 };
+}
+function statsHtml() {
+  const units = (S.tax && S.tax.units) || {}; const rows = {};
+  S.idx.forEach(q => { const u = q.unit || '?'; const r = rows[u] || (rows[u] = { lv: [0, 0, 0, 0, 0], n: 0, bad: 0 }); if (q.status === '확인 필요') { r.bad++; return; } r.n++; const l = Math.min(5, Math.max(1, +q.level || 3)); r.lv[l - 1]++; });
+  const tree = {};
+  Object.keys(rows).forEach(u => { const g = semOf(u); ((tree[g.subj] || (tree[g.subj] = {}))[g.sem] || (tree[g.subj][g.sem] = { ord: g.ord, us: [] })).us.push(u); });
+  const ready = r => r.n >= S.goal && r.lv.every(x => x >= S.goalLv);
+  const cell = (x, lo) => '<td style="text-align:center' + (x < lo ? ';color:#c62828;font-weight:700' : '') + '">' + x + '</td>';
+  const th = '<tr><th style="text-align:left">단원</th>' + [1, 2, 3, 4, 5].map(i => '<th title="' + esc(((S.tax || {}).difficulty || {})[i] || '') + '">' + i + '</th>').join('') + '<th>합계</th><th>단독 사용</th></tr>';
+  let out = '';
+  ['수학', '과학'].forEach(sj => {
+    const sems = tree[sj] || {}; const keys = Object.keys(sems).sort((a, b) => sems[a].ord - sems[b].ord || a.localeCompare(b));
+    const tot = keys.reduce((k, s) => k + sems[s].us.reduce((a, u) => a + rows[u].n, 0), 0);
+    out += '<h3 style="margin:14px 0 6px;font-size:15px"><span class="bksj' + (sj === '과학' ? ' sc' : '') + '">' + sj + '</span> ' + tot + '문항</h3>';
+    if (!keys.length) { out += '<p class="sub">아직 없어요</p>'; return; }
+    keys.forEach(sem => {
+      const ord = Object.keys(units); const us = sems[sem].us.sort((a, b) => ((ord.indexOf(a) + 1) || 999) - ((ord.indexOf(b) + 1) || 999) || a.localeCompare(b)); const rd = us.filter(u => ready(rows[u])).length; const n = us.reduce((a, u) => a + rows[u].n, 0);
+      out += '<div style="overflow-x:auto;margin-bottom:10px"><table class="kv" style="width:100%;font-size:13px;border-collapse:collapse"><caption style="text-align:left;font-weight:700;padding:4px 0">' + esc(sem) + ' · ' + n + '문항 · 단원 ' + us.length + '개 중 ' + rd + '개 준비됨</caption>' + th +
+        us.map(u => { const r = rows[u]; const nm = (units[u] || {}).name || u; const pct = Math.min(100, Math.round(r.n / S.goal * 100));
+          return '<tr><td>' + esc(nm) + (r.bad ? ' <small class="err">확인 필요 ' + r.bad + '</small>' : '') + '</td>' + r.lv.map(x => cell(x, S.goalLv)).join('') + '<td style="text-align:center;font-weight:700">' + r.n + '</td><td style="min-width:120px">' + (ready(r) ? '<b style="color:#1a7f4b">✓ 가능</b>' : '<div style="background:var(--soft);border-radius:6px;height:8px;overflow:hidden"><div style="width:' + pct + '%;height:8px;background:var(--pri)"></div></div><small class="sub">' + r.n + '/' + S.goal + '</small>') + '</td></tr>'; }).join('') + '</table></div>';
+    });
+  });
+  return '<section class="card"><h2>문제은행 현황 <span class="sub">과목 › 학기 › 단원별, 난이도 1(기초)~5(최상) · 확인 필요 문항은 빼고 셈</span></h2>' +
+    '<p class="sub" style="margin:4px 0 8px">단독 사용 기준: 단원마다 <input id="bkGoal" type="number" min="10" max="2000" value="' + S.goal + '" style="width:70px;min-height:30px;padding:2px 6px"> 문항 이상, 난이도마다 <input id="bkGoalLv" type="number" min="0" max="200" value="' + S.goalLv + '" style="width:56px;min-height:30px;padding:2px 6px"> 문항 이상 <button class="btn xs ghost" data-bk="goalSave">기준 저장</button> · 빨간 숫자 = 그 난이도가 부족</p>' + out + '</section>';
 }
 
 export function pBank() {
@@ -164,5 +199,6 @@ export function pBank() {
     (S.total != null ? '<section class="card"><h2>오류 확인 <span class="sub">' + (S.flagged.length ? '확인 필요 ' + S.flagged.length + '문항 · 출제에서 빠져 있어요' : '오류 의심 문항 없음') + (S.noAns ? ' · 정답 미확인 ' + S.noAns + '문항' : '') + '</span></h2>' +
       (S.flagged.length ? S.flagged.slice(0, 50).map(q => '<div class="bkrow"><span class="nm"><span class="bksj' + (q.subject === '과학' ? ' sc' : '') + '">' + esc(q.subject || '수학') + '</span> ' + esc(q.source) + ' ' + esc(q.no) + '번<br><small class="err">' + esc((q.flags || []).join(' / ')) + '</small></span></div>').join('') + (S.flagged.length > 50 ? '<p class="sub">외 ' + (S.flagged.length - 50) + '문항</p>' : '') :
         '<p class="sub">시험지를 넣을 때마다 보기 개수·정답 형식·수식 깨짐·그림 누락 같은 오류를 자동으로 검사하고, 문제를 처음 낼 때 풀이와 정답이 맞는지 한 번 더 확인해요.</p>') + '</section>' : '') +
+    (S.total != null ? statsHtml() : '') +
     '<p class="sub" style="margin-top:8px">접근 키는 원장님 계정에 저장돼 있어요 · <a href="#" data-bk="tokReset">접근 키 다시 설정</a></p>';
 }
