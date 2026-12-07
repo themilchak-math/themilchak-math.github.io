@@ -24,7 +24,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.54.1';
+const ADMIN_VERSION = '2.55.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -529,7 +529,21 @@ function defaultsFor(s, sj) {
 }
 const opt = (v, cur, label) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(label ?? v) + '</option>';
 const realSid = k => String(k).split('-')[0];
-const logKeys = sid => Array.from({ length: (V.logN && V.logN[sid]) || 1 }, (_, k) => k ? sid + '-' + k : sid);
+// 평가·문제 결과 → 수업 기록 미리 채우기: 그날 아직 수업 기록을 저장 안 한 학생이면, 그날 넣은 평가 결과의 과목·과정·단원으로 줄을 미리 만들어 둬요
+// (저장은 원장님이 확인하고 직접 눌러야 해요. 단원 없이 범위만 적은 평가는 그 범위를 메모로)
+function logPre(sid, day) {
+  day = day || curDay(); if (D.logs.some(l => l.sid === sid && l.date === day)) return [];
+  const out = [], seen = new Set();
+  D.tests.filter(t => t.sid === sid && t.date === day && !t.of).sort((a, b) => (a.ts || 0) - (b.ts || 0)).forEach(t => {
+    const subj = TSUBJS.includes(t.subj) ? t.subj : '수학'; const course = t.course && CUR[t.course] !== undefined && Object.keys(BY_SUBJ[subj] || {}).includes(t.course) ? t.course : null; if (!course) return;
+    const pick = unitPick(sid, course); const us = (t.units || []).filter(u => pick.includes(u));
+    const items = us.length ? us.map(u => ({ unit: u, memo: '' })) : [{ unit: '', memo: String(t.title || (t.units || []).join(', ') || t.kind || '').slice(0, 60) }];
+    items.forEach(it => { const k = subj + '|' + course + '|' + it.unit + '|' + it.memo; if (seen.has(k)) return; seen.add(k); out.push(Object.assign({ subj, course, kind: t.kind }, it)); });
+  });
+  return out.slice(0, 6);
+}
+const logCount = sid => (V.logN && V.logN[sid]) || logPre(sid).length || 1;
+const logKeys = sid => Array.from({ length: logCount(sid) }, (_, k) => k ? sid + '-' + k : sid);
 function pLog() {
   const day = curDay(); const isT = day === off(0) || day === ds(new Date());
   const a = D.att[day] || {};
@@ -542,16 +556,17 @@ function pLog() {
     return keys.map((key, k) => {
       const wDef = k === nK - 1 ? 100 - wb * (nK - 1) : wb;
       const kv = id => V.keep && V.keep[id + key] && V.keep[id + key].v;
-      const kj = kv('lj_'); const d = defaultsFor(s, SUBJS.includes(kj) ? kj : null); const kc = kv('lc_'); if (kc && CUR[kc] !== undefined && kc !== d.course && Object.keys(BY_SUBJ[d.subj]).includes(kc)) { d.course = kc; d.unit = null; }
+      const pre = !done.length ? logPre(s.id, day)[k] : null; const kj = kv('lj_') || (pre && pre.subj); const d = defaultsFor(s, SUBJS.includes(kj) ? kj : null);
+      if (pre && !kv('lc_') && !kv('lu_')) { d.course = pre.course; d.unit = pre.unit; d.c = 30; d.pp = 70; } const kc = kv('lc_'); if (kc && CUR[kc] !== undefined && kc !== d.course && Object.keys(BY_SUBJ[d.subj]).includes(kc)) { d.course = kc; d.unit = null; }
       const first = k === 0;
-      return '<tr class="' + (came ? 'came' : '') + (first ? '' : ' sub2') + '"><td>' + (first ? '<input type="checkbox" id="lk_' + s.id + '" ' + (came && !done.length ? 'checked' : '') + '>' : '') + '</td><td>' + (first ? '<b>' + esc(s.name) + '</b><div class="sub">' + esc(s.grade) + ' · ' + (a[s.id] ? (a[s.id].st === '결석' ? '결석' : '등원') : '미등원') + '</div><button class="btn xs ghost" style="margin-top:4px" data-a="logAdd" data-id="' + s.id + '">+ 단원·과목</button>' : '<span class="sub">↳ ' + (k + 1) + '번째</span>' + (k === keys.length - 1 ? ' <button class="btn xs ghost" data-a="logDelRow" data-id="' + s.id + '" title="이 줄 빼기">✕</button>' : '')) + '</td>' +
+      return '<tr class="' + (came ? 'came' : '') + (first ? '' : ' sub2') + '"><td>' + (first ? '<input type="checkbox" id="lk_' + s.id + '" ' + (came && !done.length ? 'checked' : '') + '>' : '') + '</td><td>' + (first ? '<b>' + esc(s.name) + '</b><div class="sub">' + esc(s.grade) + ' · ' + (a[s.id] ? (a[s.id].st === '결석' ? '결석' : '등원') : '미등원') + '</div>' + (!done.length && logPre(s.id, day).length ? '<div style="font-size:11.5px;color:#7a3fd1;font-weight:700;margin-top:3px">📝 평가 결과로 채움 · 확인 후 저장</div>' : '') + '<button class="btn xs ghost" style="margin-top:4px" data-a="logAdd" data-id="' + s.id + '">+ 단원·과목</button>' : '<span class="sub">↳ ' + (k + 1) + '번째</span>' + (k === keys.length - 1 ? ' <button class="btn xs ghost" data-a="logDelRow" data-id="' + s.id + '" title="이 줄 빼기">✕</button>' : '')) + '</td>' +
         '<td><select id="lj_' + key + '" data-sid="' + key + '" class="lj" style="min-width:78px">' + SUBJS.map(x => opt(x, d.subj)).join('') + '</select></td>' +
         '<td><select id="lc_' + key + '" data-sid="' + key + '" class="lc">' + courseOpts(d.subj, d.course) + '</select></td>' +
-        '<td><select id="lu_' + key + '" data-sid="' + key + '" class="lu">' + unitPick(s.id, d.course).map(u => { const x = lastOf(s.id, d.course, u); return opt(u, d.unit, (x ? '• ' : '') + u); }).join('') + opt('', null, '단원 없이 (메모 필수)') + '</select></td>' +
+        '<td><select id="lu_' + key + '" data-sid="' + key + '" class="lu">' + unitPick(s.id, d.course).map(u => { const x = lastOf(s.id, d.course, u); return opt(u, d.unit, (x ? '• ' : '') + u); }).join('') + opt('', d.unit === '' ? '' : null, '단원 없이 (메모 필수)') + '</select></td>' +
         '<td>' + (nK > 1 ? '<select id="lw_' + key + '" data-sid="' + key + '" class="lw" style="min-width:76px">' + [10, 20, 30, 40, 50, 60, 70, 80, 90].map(v => opt(String(v), String(wDef), v + '%')).join('') + '</select>' : '<span class="sub">100%</span>') + '</td>' +
         '<td><select id="lpc_' + key + '"' + (d.subj === ACT ? ' disabled' : '') + '>' + PCT.map(v => opt(String(v), String(d.c), v + '%')).join('') + '</select></td>' +
         '<td><select id="lpp_' + key + '"' + (d.subj === ACT ? ' disabled' : '') + '>' + PCT.map(v => opt(String(v), String(d.pp), v + '%')).join('') + '</select></td>' +
-        '<td><input id="lm_' + key + '" placeholder="' + (first ? '특별한 일만 (단원 없이 기록하면 필수)' : '이 줄 메모 (단원 없이 기록하면 필수)') + '"></td>' +
+        '<td><input id="lm_' + key + '" value="' + esc(pre && pre.memo && !kv('lm_') ? pre.memo : '') + '" placeholder="' + (first ? '특별한 일만 (단원 없이 기록하면 필수)' : '이 줄 메모 (단원 없이 기록하면 필수)') + '"></td>' +
         '<td>' + (first && done.length ? chip('오늘 ' + done.length + '건 저장됨', 'ok') : '') + '</td>' +
         '<td class="r">' + (first ? '<button class="btn xs" data-a="saveLog" data-id="' + s.id + '">저장</button>' : '') + '</td></tr>';
     }).join('');
@@ -1646,8 +1661,8 @@ app.addEventListener('click', async e => {
       return toast(s.name + ' ' + fmtD(v) + ' 결석 처리');
     }
     if (a === 'logAdd' || a === 'logDelRow') document.querySelectorAll('select.lw').forEach(x => { if (realSid(x.dataset.sid) === id) x.remove(); });
-    if (a === 'logAdd') { V.logN = V.logN || {}; V.logN[id] = ((V.logN[id]) || 1) + 1; const ck = document.getElementById('lk_' + id); if (ck) ck.checked = true; return render(); }
-    if (a === 'logDelRow') { V.logN = V.logN || {}; V.logN[id] = Math.max(1, ((V.logN[id]) || 1) - 1); return render(); }
+    if (a === 'logAdd') { V.logN = V.logN || {}; V.logN[id] = logCount(id) + 1; const ck = document.getElementById('lk_' + id); if (ck) ck.checked = true; return render(); }
+    if (a === 'logDelRow') { V.logN = V.logN || {}; V.logN[id] = Math.max(1, logCount(id) - 1); return render(); }
     if (a === 'saveLog') { const b = writeBatch(db); pendingPush = []; const n = await saveLogFor(id, b); await b.commit(); flushPush(); return toast(n + ' 수업 기록 저장'); }
     if (a === 'actSave') {
       const ids = [...document.querySelectorAll('input[name=actS]:checked')].map(x => x.value); const unit = (document.getElementById('actU') || {}).value === '__x' ? (document.getElementById('actX').value || '').trim() : (document.getElementById('actU') || {}).value;
