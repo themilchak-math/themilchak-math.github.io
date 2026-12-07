@@ -1,10 +1,12 @@
 // 문제은행 업로드함 (PC 관리자 전용) · 수학·과학
-// 시험지(HWP·PDF·사진)를 비공개 GitHub 저장소 themilchak-math/math-bank 의 inbox/ 폴더에 올려요.
+// 시험지(HWP·PDF·사진)를 비공개 GitHub 저장소 themilchak-math/math-bank 의 inbox 브랜치 inbox/ 폴더에 올려요.
+// (문제은행 본체 main과 분리 — 처리 후 원본은 드라이브로 옮기고 inbox 브랜치는 이력째 비워서 저장소가 무거워지지 않게)
 // 올린 파일은 Claude에게 "업로드함 처리해"라고 하면 단원·유형 분류 → 중복 판별 → 문제은행 저장 후 originals/로 옮겨져요.
 // 접근 키(GitHub 토큰)는 원장님 계정에 저장돼요: Firestore fin/bankKey (기존 보안 규칙상 원장님만 읽고 쓰기, 백업에서는 빠짐).
 // 그래서 어느 PC·브라우저든 관리자 로그인만 하면 바로 올릴 수 있어요. 코드(GitHub Pages)에는 없음.
 const REPO = 'themilchak-math/math-bank';
 const API = 'https://api.github.com/repos/' + REPO + '/contents/';
+const BR = 'inbox';
 const TK = 'mathBankToken'; // 예전 버전(브라우저 저장) 키 → 계정으로 옮기고 지움
 const MAX = 25 * 1024 * 1024; // 파일 하나 최대 25MB
 const OK_EXT = /\.(hwp|hwpx|pdf|jpg|jpeg|png|heic|webp|zip)$/i;
@@ -30,7 +32,7 @@ const size = n => n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, M
 const hdr = (t, raw) => ({ Authorization: 'Bearer ' + t, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' });
 
 async function gh(path, opt = {}, raw) {
-  const r = await fetch(API + enc(path), { ...opt, headers: { ...hdr(tok(), raw), ...(opt.headers || {}) } });
+  const [p0, q0] = path.split('?'); const r = await fetch(API + enc(p0) + (q0 ? '?' + q0 : ''), { ...opt, headers: { ...hdr(tok(), raw), ...(opt.headers || {}) } });
   if (r.status === 401) throw new Error('접근 키가 맞지 않거나 만료됐어요. 아래 [접근 키 다시 설정]을 눌러 주세요');
   if (r.status === 404 && opt.method !== 'PUT') return null;
   if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch (e) {} throw new Error('GitHub 오류 ' + r.status + (m ? ' · ' + m : '')); }
@@ -41,7 +43,7 @@ async function refresh() {
   if (!tok() || S.loading) return;
   S.loading = true; S.err = '';
   try {
-    const [l, idx] = await Promise.all([gh('inbox'), gh('index.json', {}, true)]);
+    const [l, idx] = await Promise.all([gh('inbox?ref=' + BR), gh('index.json', {}, true)]);
     S.list = Array.isArray(l) ? l.filter(f => f.type === 'file' && f.name !== '.gitkeep').sort((a, b) => b.name.localeCompare(a.name)) : [];
     try { const a = idx ? JSON.parse(idx) : []; S.total = a.length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
   } catch (e) { S.err = e.message; }
@@ -64,7 +66,7 @@ async function upload(files) {
     it.st = 'up'; rerender();
     try {
       const content = await b64(files[i]);
-      await gh('inbox/' + st + '_' + (S.subj ? S.subj + '_' : '') + safeName(files[i].name), { method: 'PUT', body: JSON.stringify({ message: '업로드함: ' + (S.subj ? '[' + S.subj + '] ' : '') + files[i].name, content }) });
+      await gh('inbox/' + st + '_' + (S.subj ? S.subj + '_' : '') + safeName(files[i].name), { method: 'PUT', body: JSON.stringify({ message: '업로드함: ' + (S.subj ? '[' + S.subj + '] ' : '') + files[i].name, content, branch: BR }) });
       it.st = 'ok';
     } catch (e) { it.st = 'fail'; it.msg = e.message; }
     rerender();
@@ -76,7 +78,7 @@ async function upload(files) {
 async function del(name) {
   const f = (S.list || []).find(x => x.name === name); if (!f) return;
   S.delAsk = ''; S.busy = true; rerender();
-  try { await gh('inbox/' + name, { method: 'DELETE', body: JSON.stringify({ message: '업로드함에서 뺌: ' + name, sha: f.sha }) }); }
+  try { await gh('inbox/' + name, { method: 'DELETE', body: JSON.stringify({ message: '업로드함에서 뺌: ' + name, sha: f.sha, branch: BR }) }); }
   catch (e) { S.err = e.message; }
   S.busy = false; await refresh();
 }
@@ -132,7 +134,7 @@ export function pBank() {
   if (S.list === null && !S.err) setTimeout(refresh, 0);
   const items = S.items.length ? '<section class="card"><h2>방금 올린 파일 <button class="btn xs ghost" data-bk="clearDone" style="float:right"' + (S.busy ? ' disabled' : '') + '>지우기</button></h2>' +
     S.items.map(it => '<div class="bkrow"><span class="nm">' + esc(it.name) + (it.msg ? '<br><small class="err">' + esc(it.msg) + '</small>' : '') + '</span><span class="bkst" style="color:' + ST[it.st][1] + '">' + ST[it.st][0] + '</span></div>').join('') + '</section>' : '';
-  const list = S.list === null ? '<p class="sub">불러오는 중…</p>' : !S.list.length ? '<p class="empty">업로드함이 비어 있어요. 처리된 시험지는 문제은행으로 옮겨져요.</p>' :
+  const list = S.list === null ? '<p class="sub">불러오는 중…</p>' : !S.list.length ? '<p class="empty">업로드함이 비어 있어요. 처리된 시험지는 문제은행에 저장되고, 원본은 드라이브 originals 폴더에 보관돼요.</p>' :
     S.list.map(f => { const m = /^\d{8}-\d{6}_(?:(수학|과학)_)?(.*)$/.exec(f.name) || [0, '', f.name]; return '<div class="bkrow"><span class="nm">' + (m[1] ? '<span class="bksj ' + (m[1] === '과학' ? 'sc' : '') + '">' + m[1] + '</span> ' : '<span class="bksj au">자동</span> ') + esc(m[2]) + ' <small class="sub">' + size(f.size) + ' · ' + esc(f.name.slice(0, 4) + '-' + f.name.slice(4, 6) + '-' + f.name.slice(6, 8)) + '</small></span>' +
       (S.delAsk === f.name ? '<span class="sub">업로드함에서 뺄까요?</span><button class="btn xs" data-bk="delYes" data-v="' + esc(f.name) + '">빼기</button><button class="btn xs ghost" data-bk="delNo">취소</button>' : '<button class="btn xs ghost" data-bk="delAsk" data-v="' + esc(f.name) + '"' + (S.busy ? ' disabled' : '') + '>빼기</button>') + '</div>'; }).join('');
   return '<h1>문제은행 업로드<span class="sub">수학·과학 시험지를 올려 두고 Claude에게 "업로드함 처리해"라고 하면 분류·중복 확인·저장까지 해요' + (S.total != null ? ' · 현재 문제은행 <b>' + ['수학', '과학'].map(k => k + ' ' + ((S.bySubj || {})[k] || 0)).join(' · ') + '문항</b>' : '') + '</span></h1>' +
