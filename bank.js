@@ -152,6 +152,15 @@ function semOf(code) {
   const m = /^M(\d)(?:-(\d))?/.exec(c); if (m) return { subj: sc ? '과학' : '수학', sem: '중' + m[1] + (m[2] ? '-' + m[2] : ''), ord: +m[1] * 10 + (+m[2] || 0) };
   const h = /^H-([^.]+)/.exec(c); return { subj: sc ? '과학' : '수학', sem: h ? '고 ' + h[1] : c.split('.')[0], ord: 100 };
 }
+function kpiHtml() {
+  if (S.total == null) return '<div class="kpis"><div><b>…</b><span>문제은행 불러오는 중</span></div></div>';
+  const rows = {}; S.idx.forEach(q => { if (q.status === '확인 필요') return; const r = rows[q.unit] || (rows[q.unit] = { n: 0, lv: [0, 0, 0, 0, 0] }); r.n++; r.lv[Math.min(5, Math.max(1, +q.level || 3)) - 1]++; });
+  const us = Object.values(rows); const rd = us.filter(r => r.n >= S.goal && r.lv.every(x => x >= S.goalLv)).length;
+  const t = (n, l, sub, col) => '<div><b' + (col ? ' style="color:' + col + '"' : '') + '>' + n + (sub ? '<small style="font-size:14px;font-weight:600;color:var(--sub);margin-left:6px">' + sub + '</small>' : '') + '</b><span>' + l + '</span></div>';
+  return '<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">' +
+    t(S.total, '전체 문항') + t((S.bySubj || {})['수학'] || 0, '수학') + t((S.bySubj || {})['과학'] || 0, '과학') +
+    t(rd, '단독 사용 가능 단원', '/ ' + us.length) + t(S.list ? S.list.length : '…', '처리 대기 파일') + t(S.flagged.length, '오류 확인 필요', '', S.flagged.length ? '#c62828' : '') + '</div>';
+}
 function statsHtml() {
   const units = (S.tax && S.tax.units) || {}; const rows = {};
   S.idx.forEach(q => { const u = q.unit || '?'; const r = rows[u] || (rows[u] = { lv: [0, 0, 0, 0, 0], n: 0, bad: 0 }); if (q.status === '확인 필요') { r.bad++; return; } r.n++; const l = Math.min(5, Math.max(1, +q.level || 3)); r.lv[l - 1]++; });
@@ -180,7 +189,7 @@ function statsHtml() {
 export function pBank() {
   if (S.key === undefined) { loadKey(); return '<h1>문제은행 업로드</h1><section class="card"><p class="sub">불러오는 중…</p></section>'; }
   if (!tok()) return '<h1>문제은행 업로드<span class="sub">수학·과학 시험지를 올리면 Claude가 단원·유형별로 분류해 문제은행에 쌓아요</span></h1>' +
-    '<section class="card"><h2>처음 한 번만: 접근 키 설정</h2><p class="sub">비공개 문제은행 저장소(math-bank)에 파일을 올리려면 GitHub 접근 키가 필요해요. 한 번 넣으면 원장님 계정에 저장돼서, 어느 PC에서든 관리자 로그인만 하면 바로 쓸 수 있어요.</p>' +
+    '<div class="kpis"><div><b>🔒</b><span>접근 키를 넣으면 문제은행 현황(과목·학기·단원·난이도별)이 여기에 보여요</span></div></div><section class="card"><h2>처음 한 번만: 접근 키 설정</h2><p class="sub">비공개 문제은행 저장소(math-bank)에 파일을 올리려면 GitHub 접근 키가 필요해요. 한 번 넣으면 원장님 계정에 저장돼서, 어느 PC에서든 관리자 로그인만 하면 바로 쓸 수 있어요.</p>' +
     '<ol class="bksteps"><li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank">GitHub 접근 키 만들기</a> 열기 (themilchak-math 로그인)</li><li>Token name: <code>문제은행 업로드</code> · Expiration: 1년</li><li>Repository access: <b>Only select repositories</b> → <code>math-bank</code>만 선택</li><li>Permissions → Repository → <b>Contents: Read and write</b></li><li>[Generate token] → 나온 키(github_pat_…)를 복사해 아래에 붙여넣기</li></ol>' +
     '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input id="bkTok" type="password" placeholder="github_pat_로 시작하는 키 붙여넣기" autocomplete="off" style="flex:1;min-width:260px"><button class="btn" data-bk="tokSave"' + (S.tokBusy ? ' disabled' : '') + '>' + (S.tokBusy ? '확인 중…' : '저장') + '</button></div>' +
     (S.tokErr ? '<p class="err">' + esc(S.tokErr) + '</p>' : '') + '</section>';
@@ -191,14 +200,16 @@ export function pBank() {
     S.list.map(f => { const m = /^\d{8}-\d{6}_(?:(수학|과학)_)?(.*)$/.exec(f.name) || [0, '', f.name]; return '<div class="bkrow"><span class="nm">' + (m[1] ? '<span class="bksj ' + (m[1] === '과학' ? 'sc' : '') + '">' + m[1] + '</span> ' : '<span class="bksj au">자동</span> ') + esc(m[2]) + ' <small class="sub">' + size(f.size) + ' · ' + esc(f.name.slice(0, 4) + '-' + f.name.slice(4, 6) + '-' + f.name.slice(6, 8)) + '</small></span>' +
       (S.delAsk === f.name ? '<span class="sub">업로드함에서 뺄까요?</span><button class="btn xs" data-bk="delYes" data-v="' + esc(f.name) + '">빼기</button><button class="btn xs ghost" data-bk="delNo">취소</button>' : '<button class="btn xs ghost" data-bk="delAsk" data-v="' + esc(f.name) + '"' + (S.busy ? ' disabled' : '') + '>빼기</button>') + '</div>'; }).join('');
   return '<h1>문제은행 업로드<span class="sub">수학·과학 시험지를 올려 두고 Claude에게 "업로드함 처리해"라고 하면 분류·중복 확인·저장까지 해요' + (S.total != null ? ' · 현재 문제은행 <b>' + ['수학', '과학'].map(k => k + ' ' + ((S.bySubj || {})[k] || 0)).join(' · ') + '문항</b>' : '') + '</span></h1>' +
+    kpiHtml() +
     '<section class="card"><input id="bkFile" type="file" multiple accept=".hwp,.hwpx,.pdf,.jpg,.jpeg,.png,.heic,.webp,.zip" hidden>' +
     '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap"><b style="font-size:14px">과목</b><div class="seg">' + [['', '자동 판단'], ['수학', '수학'], ['과학', '과학']].map(([k, l]) => '<button data-bk="subj" data-v="' + k + '" class="' + (S.subj === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><span class="sub">고르지 않으면 Claude가 내용을 보고 정해요</span></div>' +
     '<div id="bkDrop" data-bk="pick"><b>' + (S.busy ? '올리는 중…' : (S.subj ? S.subj + ' ' : '') + '시험지 파일을 여기에 끌어다 놓거나 눌러서 고르세요') + '</b><span class="sub">HWP·PDF·사진 · 여러 개 한 번에 · 문제만 있는 파일도 괜찮아요 · HWP가 있으면 HWP가 가장 정확해요</span></div>' +
     (S.err ? '<p class="err">' + esc(S.err) + '</p>' : '') + '</section>' + items +
+    (S.total != null ? statsHtml() : '') +
+
     '<section class="card"><h2>업로드함 <span class="sub">처리 대기 ' + (S.list ? S.list.length : '…') + '개 · 어느 PC에서 올린 것이든 같이 보여요 · 매시간 자동 처리</span><button class="btn xs ghost" data-bk="refresh" style="float:right">새로고침</button></h2>' + list + '</section>' +
     (S.total != null ? '<section class="card"><h2>오류 확인 <span class="sub">' + (S.flagged.length ? '확인 필요 ' + S.flagged.length + '문항 · 출제에서 빠져 있어요' : '오류 의심 문항 없음') + (S.noAns ? ' · 정답 미확인 ' + S.noAns + '문항' : '') + '</span></h2>' +
       (S.flagged.length ? S.flagged.slice(0, 50).map(q => '<div class="bkrow"><span class="nm"><span class="bksj' + (q.subject === '과학' ? ' sc' : '') + '">' + esc(q.subject || '수학') + '</span> ' + esc(q.source) + ' ' + esc(q.no) + '번<br><small class="err">' + esc((q.flags || []).join(' / ')) + '</small></span></div>').join('') + (S.flagged.length > 50 ? '<p class="sub">외 ' + (S.flagged.length - 50) + '문항</p>' : '') :
         '<p class="sub">시험지를 넣을 때마다 보기 개수·정답 형식·수식 깨짐·그림 누락 같은 오류를 자동으로 검사하고, 문제를 처음 낼 때 풀이와 정답이 맞는지 한 번 더 확인해요.</p>') + '</section>' : '') +
-    (S.total != null ? statsHtml() : '') +
     '<p class="sub" style="margin-top:8px">접근 키는 원장님 계정에 저장돼 있어요 · <a href="#" data-bk="tokReset">접근 키 다시 설정</a></p>';
 }
