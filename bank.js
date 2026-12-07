@@ -1,0 +1,129 @@
+// 문제은행 업로드함 (PC 관리자 전용)
+// 시험지(HWP·PDF·사진)를 비공개 GitHub 저장소 themilchak-math/math-bank 의 inbox/ 폴더에 올려요.
+// 올린 파일은 Claude에게 "업로드함 처리해"라고 하면 단원·유형 분류 → 중복 판별 → 문제은행 저장 후 originals/로 옮겨져요.
+// 접근 키(GitHub 토큰)는 이 PC 브라우저에만 저장돼요 (코드·서버·Firebase에는 저장 안 함).
+const REPO = 'themilchak-math/math-bank';
+const API = 'https://api.github.com/repos/' + REPO + '/contents/';
+const TK = 'mathBankToken';
+const MAX = 25 * 1024 * 1024; // 파일 하나 최대 25MB
+const OK_EXT = /\.(hwp|hwpx|pdf|jpg|jpeg|png|heic|webp|zip)$/i;
+
+const S = { loading: false, list: null, total: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
+let rerender = () => {};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const tok = () => { try { return localStorage.getItem(TK) || ''; } catch (e) { return ''; } };
+const enc = p => p.split('/').map(encodeURIComponent).join('/');
+const size = n => n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB';
+const hdr = (t, raw) => ({ Authorization: 'Bearer ' + t, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' });
+
+async function gh(path, opt = {}, raw) {
+  const r = await fetch(API + enc(path), { ...opt, headers: { ...hdr(tok(), raw), ...(opt.headers || {}) } });
+  if (r.status === 401) throw new Error('접근 키가 맞지 않거나 만료됐어요. 아래 [접근 키 다시 설정]을 눌러 주세요');
+  if (r.status === 404 && opt.method !== 'PUT') return null;
+  if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch (e) {} throw new Error('GitHub 오류 ' + r.status + (m ? ' · ' + m : '')); }
+  return raw ? r.text() : r.json();
+}
+
+async function refresh() {
+  if (!tok() || S.loading) return;
+  S.loading = true; S.err = '';
+  try {
+    const [l, idx] = await Promise.all([gh('inbox'), gh('index.json', {}, true)]);
+    S.list = Array.isArray(l) ? l.filter(f => f.type === 'file' && f.name !== '.gitkeep').sort((a, b) => b.name.localeCompare(a.name)) : [];
+    try { S.total = idx ? JSON.parse(idx).length : 0; } catch (e) { S.total = null; }
+  } catch (e) { S.err = e.message; }
+  S.loading = false; rerender();
+}
+
+const b64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => no(new Error('파일을 읽지 못했어요')); r.readAsDataURL(f); });
+const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
+const safeName = n => n.replace(/[\\/:*?"<>|#%]/g, '_').replace(/\s+/g, ' ').trim();
+
+async function upload(files) {
+  files = [...files];
+  if (!files.length || S.busy) return;
+  S.busy = true; S.err = '';
+  S.items = files.map(f => ({ name: f.name, st: !OK_EXT.test(f.name) ? 'skip' : f.size > MAX ? 'big' : 'wait' }));
+  rerender();
+  const st = stamp();
+  for (let i = 0; i < files.length; i++) {
+    const it = S.items[i]; if (it.st !== 'wait') continue;
+    it.st = 'up'; rerender();
+    try {
+      const content = await b64(files[i]);
+      await gh('inbox/' + st + '_' + safeName(files[i].name), { method: 'PUT', body: JSON.stringify({ message: '업로드함: ' + files[i].name, content }) });
+      it.st = 'ok';
+    } catch (e) { it.st = 'fail'; it.msg = e.message; }
+    rerender();
+  }
+  S.busy = false;
+  await refresh();
+}
+
+async function del(name) {
+  const f = (S.list || []).find(x => x.name === name); if (!f) return;
+  S.delAsk = ''; S.busy = true; rerender();
+  try { await gh('inbox/' + name, { method: 'DELETE', body: JSON.stringify({ message: '업로드함에서 뺌: ' + name, sha: f.sha }) }); }
+  catch (e) { S.err = e.message; }
+  S.busy = false; await refresh();
+}
+
+async function saveTok(v) {
+  v = (v || '').trim(); if (!v) return;
+  S.tokBusy = true; S.tokErr = ''; rerender();
+  try {
+    const r = await fetch('https://api.github.com/repos/' + REPO, { headers: hdr(v) });
+    if (!r.ok) throw new Error(r.status === 401 ? '접근 키가 맞지 않아요' : r.status === 404 ? '이 키로는 math-bank 저장소가 안 보여요 (저장소 선택을 확인해 주세요)' : 'GitHub 오류 ' + r.status);
+    const j = await r.json();
+    if (!j.permissions || !j.permissions.push) throw new Error('이 키는 읽기만 돼요. Contents 권한을 Read and write로 만들어 주세요');
+    localStorage.setItem(TK, v);
+    S.list = null;
+  } catch (e) { S.tokErr = e.message; }
+  S.tokBusy = false; rerender();
+  if (tok()) refresh();
+}
+
+const ST = { wait: ['대기', '#6b6f86'], up: ['올리는 중…', '#2b54d6'], ok: ['완료', '#1a7f4b'], fail: ['실패', '#c62828'], skip: ['지원 안 하는 형식', '#b26a00'], big: ['25MB 초과', '#b26a00'] };
+
+export function bankInit(fn) {
+  rerender = fn;
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-bk]'); if (!b) return;
+    const a = b.dataset.bk, v = b.dataset.v; if (b.tagName === 'A') e.preventDefault();
+    if (a === 'pick') document.getElementById('bkFile') && document.getElementById('bkFile').click();
+    else if (a === 'refresh') { S.list = null; rerender(); refresh(); }
+    else if (a === 'delAsk') { S.delAsk = v; rerender(); }
+    else if (a === 'delNo') { S.delAsk = ''; rerender(); }
+    else if (a === 'delYes') del(v);
+    else if (a === 'tokSave') saveTok((document.getElementById('bkTok') || {}).value);
+    else if (a === 'tokReset') { try { localStorage.removeItem(TK); } catch (x) {} S.list = null; S.items = []; rerender(); }
+    else if (a === 'clearDone') { S.items = []; rerender(); }
+  });
+  document.addEventListener('change', e => { if (e.target && e.target.id === 'bkFile') { upload(e.target.files); e.target.value = ''; } });
+  document.addEventListener('dragover', e => { const z = e.target.closest && e.target.closest('#bkDrop'); if (z) { e.preventDefault(); z.classList.add('on'); } });
+  document.addEventListener('dragleave', e => { const z = e.target.closest && e.target.closest('#bkDrop'); if (z) z.classList.remove('on'); });
+  document.addEventListener('drop', e => { const z = e.target.closest && e.target.closest('#bkDrop'); if (z) { e.preventDefault(); z.classList.remove('on'); upload(e.dataTransfer.files); } });
+  const st = document.createElement('style');
+  st.textContent = '#bkDrop{border:2px dashed var(--line);border-radius:16px;padding:34px 16px;text-align:center;background:#fbfcff;cursor:pointer;transition:.15s}#bkDrop.on,#bkDrop:hover{border-color:var(--pri);background:#eef2ff}#bkDrop b{display:block;font-size:17px;margin-bottom:6px}.bkrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.bkrow:first-child{border-top:0}.bkrow .nm{flex:1;min-width:0;overflow-wrap:anywhere}.bkst{font-weight:700;font-size:13px;white-space:nowrap}.bksteps{margin:6px 0 0 18px;line-height:1.9;font-size:14px}.bksteps code{background:var(--soft);padding:1px 6px;border-radius:6px}';
+  document.head.appendChild(st);
+}
+
+export function pBank() {
+  if (!tok()) return '<h1>문제은행 업로드<span class="sub">시험지를 올리면 Claude가 단원·유형별로 분류해 문제은행에 쌓아요</span></h1>' +
+    '<section class="card"><h2>처음 한 번만: 접근 키 설정</h2><p class="sub">이 PC에서 비공개 문제은행 저장소(math-bank)에 파일을 올리려면 GitHub 접근 키가 필요해요. 키는 이 PC 브라우저에만 저장돼요.</p>' +
+    '<ol class="bksteps"><li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank">GitHub 접근 키 만들기</a> 열기 (themilchak-math 로그인)</li><li>Token name: <code>문제은행 업로드</code> · Expiration: 1년</li><li>Repository access: <b>Only select repositories</b> → <code>math-bank</code>만 선택</li><li>Permissions → Repository → <b>Contents: Read and write</b></li><li>[Generate token] → 나온 키(github_pat_…)를 복사해 아래에 붙여넣기</li></ol>' +
+    '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input id="bkTok" type="password" placeholder="github_pat_로 시작하는 키 붙여넣기" autocomplete="off" style="flex:1;min-width:260px"><button class="btn" data-bk="tokSave"' + (S.tokBusy ? ' disabled' : '') + '>' + (S.tokBusy ? '확인 중…' : '저장') + '</button></div>' +
+    (S.tokErr ? '<p class="err">' + esc(S.tokErr) + '</p>' : '') + '</section>';
+  if (S.list === null && !S.err) setTimeout(refresh, 0);
+  const items = S.items.length ? '<section class="card"><h2>방금 올린 파일 <button class="btn xs ghost" data-bk="clearDone" style="float:right"' + (S.busy ? ' disabled' : '') + '>지우기</button></h2>' +
+    S.items.map(it => '<div class="bkrow"><span class="nm">' + esc(it.name) + (it.msg ? '<br><small class="err">' + esc(it.msg) + '</small>' : '') + '</span><span class="bkst" style="color:' + ST[it.st][1] + '">' + ST[it.st][0] + '</span></div>').join('') + '</section>' : '';
+  const list = S.list === null ? '<p class="sub">불러오는 중…</p>' : !S.list.length ? '<p class="empty">업로드함이 비어 있어요. 처리된 시험지는 문제은행으로 옮겨져요.</p>' :
+    S.list.map(f => '<div class="bkrow"><span class="nm">' + esc(f.name.replace(/^\d{8}-\d{6}_/, '')) + ' <small class="sub">' + size(f.size) + ' · ' + esc(f.name.slice(0, 4) + '-' + f.name.slice(4, 6) + '-' + f.name.slice(6, 8)) + '</small></span>' +
+      (S.delAsk === f.name ? '<span class="sub">업로드함에서 뺄까요?</span><button class="btn xs" data-bk="delYes" data-v="' + esc(f.name) + '">빼기</button><button class="btn xs ghost" data-bk="delNo">취소</button>' : '<button class="btn xs ghost" data-bk="delAsk" data-v="' + esc(f.name) + '"' + (S.busy ? ' disabled' : '') + '>빼기</button>') + '</div>').join('');
+  return '<h1>문제은행 업로드<span class="sub">시험지를 올려 두고 Claude에게 "업로드함 처리해"라고 하면 분류·중복 확인·저장까지 해요' + (S.total != null ? ' · 현재 문제은행 <b>' + S.total + '문항</b>' : '') + '</span></h1>' +
+    '<section class="card"><input id="bkFile" type="file" multiple accept=".hwp,.hwpx,.pdf,.jpg,.jpeg,.png,.heic,.webp,.zip" hidden>' +
+    '<div id="bkDrop" data-bk="pick"><b>' + (S.busy ? '올리는 중…' : '여기에 시험지 파일을 끌어다 놓거나 눌러서 고르세요') + '</b><span class="sub">HWP·PDF·사진 · 여러 개 한 번에 · 문제만 있는 파일도 괜찮아요 · HWP가 있으면 HWP가 가장 정확해요</span></div>' +
+    (S.err ? '<p class="err">' + esc(S.err) + '</p>' : '') + '</section>' + items +
+    '<section class="card"><h2>업로드함 <span class="sub">처리 대기 ' + (S.list ? S.list.length : '…') + '개</span><button class="btn xs ghost" data-bk="refresh" style="float:right">새로고침</button></h2>' + list + '</section>' +
+    '<p class="sub" style="margin-top:8px">접근 키는 이 PC에만 저장돼 있어요 · <a href="#" data-bk="tokReset">접근 키 다시 설정</a></p>';
+}

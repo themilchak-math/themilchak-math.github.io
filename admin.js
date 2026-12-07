@@ -21,10 +21,11 @@ import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
 import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
 import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
+import { bankInit, pBank } from './bank.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.56.0';
+const ADMIN_VERSION = '2.57.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -166,14 +167,14 @@ const hwChip = h => h.st === 'checked' ? chip('확인 완료', 'ok') : h.st === 
 const absOf = (sid, d) => D.abs.find(x => x.sid === sid && x.date === d);
 const clsChip = (r, e, ab) => r && r.st === '결석' ? chip('결석', 'bad') : r && r.out ? chip('완료', 'pri') : r ? chip('수업중', 'ok') : ab ? chip(ab.grp ? '미등원 일정' : '결석 통보', 'bad') : e ? chip('예정', 'warn') : chip('없음');
 
-const NAV0 = [['dash', '대시보드'], ['att', '출결'], ['log', '수업 기록'], ['hw', '숙제'], ['msg', '메시지'], ['students', '학생 관리'], ['lead', '진단·상담'], ['fin', '정산'], ['exam', '일정 등록'], ['notice', '소식'], ['staff', '부원장'], ['set', '설정']];
+const NAV0 = [['dash', '대시보드'], ['att', '출결'], ['log', '수업 기록'], ['hw', '숙제'], ['msg', '메시지'], ['students', '학생 관리'], ['lead', '진단·상담'], ['fin', '정산'], ['exam', '일정 등록'], ['notice', '소식'], ['staff', '부원장'], ['bank', '문제은행'], ['set', '설정']];
 const NAV_DAILY = ['dash', 'att', 'log', 'hw', 'msg']; // 매일 쓰는 메뉴 · 나머지는 '관리'
 const tip = t => ' <span class="tip" title="' + esc(t) + '">i</span>';
 const bkDue = () => { const lb = (D.cfg && D.cfg.lastBackup) || ''; return !(lb && lb >= off(-30)); };
 const STAFF_PAGES = ['dash', 'att', 'log', 'hw', 'lead', 'notice', 'msg']; // 부원장이 쓸 수 있는 메뉴
 const navList = () => NAV0.filter(([k]) => isOwnerMe() || STAFF_PAGES.includes(k));
 // 폰으로 열었을 때: 위에는 지금 화면 이름 + [☰ 전체 메뉴], 아래에는 자주 쓰는 4개 탭 (PC 화면에선 안 보여요)
-const ICO = { dash: '🏠', att: '✅', log: '📝', hw: '📚', msg: '💬', students: '👥', lead: '🔎', fin: '💳', exam: '📅', notice: '📢', staff: '🧑‍🏫', set: '⚙️' };
+const ICO = { dash: '🏠', att: '✅', log: '📝', hw: '📚', msg: '💬', students: '👥', lead: '🔎', fin: '💳', exam: '📅', notice: '📢', staff: '🧑‍🏫', bank: '🗂️', set: '⚙️' };
 function mobileBars() {
   const L = navList(); const nm = (L.find(([k]) => k === V.page) || ['', '대시보드'])[1];
   const bot = (isOwnerMe() ? ['dash', 'att', 'lead', 'fin'] : ['dash', 'att', 'lead', 'msg']).filter(k => L.some(([x]) => x === k));
@@ -1329,6 +1330,7 @@ function modalHtml() {
 function loginView() {
   return '<div class="login"><form id="loginF" class="card"><h1>더밀착수학 관리자</h1><p class="sub">원장님 계정(폰 앱과 같은 번호·비밀번호)으로 로그인하세요</p>' + (V.msg ? '<p class="err">' + esc(V.msg) + '</p>' : '') + '<label>휴대폰번호<input id="lP" inputmode="numeric" autocomplete="username"></label><label>비밀번호<input id="lW" type="password" autocomplete="current-password"></label><button class="btn" type="submit"' + (V.busy ? ' disabled' : '') + '>로그인</button><p class="sub">관리자 v' + ADMIN_VERSION + ' · <a href="./">폰 앱으로 가기</a></p></form></div>';
 }
+bankInit(() => render());
 function render() {
   const keep = {}; let focusId = null;
   app.querySelectorAll('input[id],textarea[id],select[id]').forEach(el => { keep[el.id] = el.type === 'checkbox' ? { c: el.checked } : { v: el.value }; });
@@ -1342,7 +1344,7 @@ function render() {
   else {
     let page = '';
     if (!isOwnerMe() && !STAFF_PAGES.includes(V.page)) V.page = 'dash';
-    try { page = ({ dash: pDash, qr: pAtt, students: pPeople, att: pAtt, log: pLog, hw: pHw, exam: pExam, school: pPeople, fin: pFin, lead: pLeads, roster: pPeople, notice: pNotice, msg: pMsg, staff: pStaff, set: pSet }[V.page] || pDash)(); }
+    try { page = ({ dash: pDash, qr: pAtt, students: pPeople, att: pAtt, log: pLog, hw: pHw, exam: pExam, school: pPeople, fin: pFin, lead: pLeads, roster: pPeople, notice: pNotice, msg: pMsg, staff: pStaff, bank: pBank, set: pSet }[V.page] || pDash)(); }
     catch (e) { console.error(e); page = '<section class="card"><p class="err">화면 오류: ' + esc(e.message) + '</p></section>'; }
     html = '<aside><div class="brand">더밀착수학<span style="font:500 12px \'Noto Sans KR\',sans-serif;opacity:.7;margin-left:6px;vertical-align:2px">v' + ADMIN_VERSION + '</span><small style="display:flex;align-items:center;gap:8px">관리자 <button data-a="appUpd" title="최신 버전으로 다시 불러오기" style="font:600 11px \'Noto Sans KR\',sans-serif;color:#fff;background:' + (V.newVer ? '#ff5a5f' : 'rgba(255,255,255,.18)') + ';border:0;border-radius:999px;padding:2px 8px;line-height:1.5;cursor:pointer">' + (V.updBusy ? '불러오는 중…' : V.newVer ? '⟳ 새 버전 v' + esc(V.newVer) : '⟳ 업데이트') + '</button></small></div><nav>' + navList().map(([k, l], i, arr) => (i === 0 ? '<div class="ng">매일</div>' : NAV_DAILY.includes(arr[i - 1][0]) && !NAV_DAILY.includes(k) ? '<div class="ng">관리</div>' : '') + '<button data-a="go" data-v="' + k + '" class="' + (V.page === k ? 'on' : '') + '">' + l + navBadge(k) + '</button>').join('') + '</nav><div class="foot"><a href="./" target="_blank">폰 앱 열기</a><a href="./install.html" target="_blank">설치 안내 페이지</a><a href="./privacy.html" target="_blank">개인정보 처리방침</a><button data-a="logout">로그아웃</button></div></aside>' + mobileBars() + '<main>' + page + '</main>' + modalHtml();
   }
