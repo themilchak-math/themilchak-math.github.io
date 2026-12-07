@@ -4,7 +4,7 @@
 //    - 미등원 일정·결석 통보가 있는 날, 교습소 휴무, 밤 9시 이후, 학부모 자동 알림 끔(또는 지연 알림 끔)이면 안 보내요
 // ② 하원 누락 알림(원장님): 밤 10시 반에 등원했는데 하원을 안 누른 학생이 있으면 한 번
 // 여러 기기가 동시에 확인해도 한 번만 가도록 alerts/<id> 문서를 먼저 만든 기기만 보내요(이미 있으면 규칙상 덮어쓰기 불가)
-import { doc, setDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { doc, setDoc, getDocFromServer, getDocsFromServer, collection, query, where } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { plannedOn } from './sched.js';
 
 export const LATE_MIN = 30, NOOUT_AT = '22:30';
@@ -40,6 +40,16 @@ export function dueAlerts(o) {
 }
 
 // 한 번만: alerts/<id> 를 먼저 만든 기기만 true
+// 보내기 직전에 서버에서 한 번 더 확인: 오늘 출결 기록이 있거나 등원 승인 대기 중이면 보내지 않아요
+// (2026-12-07 원장님 앱이 출결을 다 불러오기 전에 확인해서, 이미 와 있던 6명 학부모님께 '아직 등원 전' 알림이 잘못 간 일 → 화면 데이터만 믿지 않기)
+// 확인 자체가 안 되면(인터넷 등) 보내지 않아요 — 잘못 가는 것보다 안 가는 게 나아요
+async function reallyAbsent(db, day, sid) {
+  try {
+    const r = await getDocFromServer(doc(db, 'att', day + '_' + sid)); if (r.exists()) return false;
+    try { const q = await getDocsFromServer(query(collection(db, 'reqs'), where('sid', '==', sid), where('date', '==', day))); if (q.docs.some(d => (d.data() || {}).st !== 'rej')) return false; } catch (e) { /* 승인 요청 확인 못 하면 출결만으로 판단 */ }
+    return true;
+  } catch (e) { return false; }
+}
 async function lock(db, id, by) { try { await setDoc(doc(db, 'alerts', id), { at: Date.now(), by }); return true; } catch (e) { return false; } }
 
 let busy = false;
@@ -49,6 +59,7 @@ export async function runAlerts(db, o, by, send) {
   try {
     const d = dueAlerts(o);
     for (const { s, usual } of d.late) {
+      if (!(await reallyAbsent(db, o.day, s.id))) continue;
       if (!(await lock(db, 'late_' + o.day + '_' + s.id, by))) continue;
       await send.late(s, usual, '[등원 확인] ' + s.name + ' 학생이 평소 등원 시각(' + usual + ')보다 ' + LATE_MIN + '분 넘게 지났는데 아직 등원 전이에요. 늦는 거라면 괜찮지만, 한 번 확인 부탁드려요.');
     }
