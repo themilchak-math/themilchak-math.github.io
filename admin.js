@@ -25,7 +25,7 @@ import { bankInit, pBank } from './bank.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.66.0';
+const ADMIN_VERSION = '2.66.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -681,7 +681,7 @@ function testCard(day) {
   // 아래 목록: 기본은 그날 결과 · 보기 방식(최신순/학생별/과목별/점수 낮은 순)
   const recent = V.testPast ? D.tests.filter(t => t.date >= off(-30)) : D.tests.filter(t => t.date === day);
   const sort = V.testSort || 'new'; const nm = sid => (stu(sid) || { name: '?' }).name;
-  const ho = { esc, fmtD, del: 'data-a', arm: V.testArm, reOpen: V.reOpen, newFirst: true, pick: true, name: nm };
+  const ho = { esc, fmtD, del: 'data-a', arm: V.testArm, reOpen: V.reOpen, edit: true, edOpen: V.testEd, newFirst: true, pick: true, name: nm };
   let listHtml = '';
   if (recent.length) {
     if (sort === 'stu' || sort === 'subj') {
@@ -1657,7 +1657,13 @@ app.addEventListener('click', async e => {
     if (a === 'bookCopy') { try { await navigator.clipboard.writeText(BOOK_URL); toast('진단 예약 신청 링크를 복사했어요'); } catch (e) { prompt('아래 링크를 복사해 주세요', BOOK_URL); } return; }
     if (a === 'hwShowDone') { V.hwShowDone = !V.hwShowDone; return render(); }
     if (a === 'testPast') { V.testPast = !V.testPast; return render(); }
-    if (a === 'testRe') { V.reOpen = id || null; return render(); }
+    if (a === 'testRe') { V.reOpen = id || null; V.testEd = null; return render(); }
+    if (a === 'testEd') { V.testEd = id || null; V.reOpen = null; return render(); }
+    if (a === 'testEdSave') { const t = D.tests.find(x => x.id === id); if (!t) return; const v = x => ((document.getElementById(x) || {}).value || '').trim();
+      const n = parseInt(v('eN'), 10), w = parseInt(v('eW'), 10); if (!(n >= 1 && n <= 500)) return toast('전체 문제 수를 골라 주세요'); if (!(w >= 0 && w <= n)) return toast('틀린 개수는 0~' + n + ' 사이로 골라 주세요');
+      await updateDoc(doc(db, 'tests', id), { total: n, wrong: w, memo: v('eM').slice(0, 200) }); V.testEd = null; render();
+      const r0 = (D.att[t.date] || {})[t.sid]; const sent = !(t.date === off(0) && r0 && r0.st !== '결석' && !r0.out);
+      return toast('고쳤어요: ' + n + '문제 중 ' + w + '개 틀림' + (sent ? ' · 이미 보낸 학부모 알림은 그대로예요 (앱 학습기록엔 고친 값으로 보여요)' : '')); }
     if (a === 'testReSave') { const p = D.tests.find(x => x.id === id); if (!p) return; const v = x => ((document.getElementById(x) || {}).value || ''); let t; try { t = reData(p, D.tests, { date: off(0), total: v('rN'), wrong: v('rW'), memo: v('rM'), by: TNAME() }); } catch (e) { return toast(e.message); }
       V.reOpen = null; const { nm, later } = await saveTest(t); return toast(nm + ' 오답 다시 풀기 저장 · ' + (later ? '하원할 때 학부모님께 함께 알려요' : '학부모님께 알렸어요')); }
     if (a === 'nvAdd') { const sid = (document.getElementById('nvS') || {}).value, A = (document.getElementById('nvA') || {}).value, B = (document.getElementById('nvB') || {}).value || A, R = ((document.getElementById('nvR') || {}).value || '').trim();

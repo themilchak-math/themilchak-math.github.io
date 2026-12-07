@@ -68,12 +68,19 @@ export function testsHtml(list, o) {
   if (o.order === 'pct') l.sort((a, b) => scoreOf(a).pct - scoreOf(b).pct || (b.ts || 0) - (a.ts || 0)); // 점수 낮은 순 (다시 볼 것부터)
   else if (o.newFirst) l.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.ts || 0) - (a.ts || 0)); // 선생님 화면: 방금 넣은 결과가 맨 위
   if (!l.length) return '<p class="empty" style="margin:0">아직 입력한 결과가 없어요</p>';
-  const A = o.del; const delBtn = t => A ? '<button class="btn sm ghost" ' + A + '="testDel" data-id="' + t.id + '">' + (o.arm === t.id ? '한 번 더 누르면 삭제' : '삭제') + '</button>' : '';
+  const A = o.del;
+  // 문제 수 고치기 (o.edit): [수정] → 그 줄에서 전체·틀린 개수·메모를 바로 고쳐 저장
+  const edBtn = t => A && o.edit && o.edOpen !== t.id ? '<button class="btn sm ghost" ' + A + '="testEd" data-id="' + t.id + '">수정</button>' : '';
+  const edForm = t => A && o.edit && o.edOpen === t.id ? '<div style="margin:8px 0 0 14px;padding:10px;border:1.5px dashed #d0731b;border-radius:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px;background:#fffaf3">' +
+    '<b>✏️ 고치기</b><label style="display:flex;align-items:center;gap:4px">' + (t.of ? '다시 푼 문제' : '전체') + numPick('eN', 1, String(t.total), 'eW') + '개</label>' +
+    '<label style="display:flex;align-items:center;gap:4px;color:#c62828">' + (t.of ? '아직 틀림' : '틀림') + numPick('eW', 0, String(t.wrong), '', +t.total || 50) + '개</label>' +
+    '<input id="eM" maxlength="200" value="' + o.esc(t.memo || '') + '" placeholder="메모 (선택)" style="flex:1;min-width:140px"><button class="btn sm" ' + A + '="testEdSave" data-id="' + t.id + '">저장</button><button class="btn sm ghost" ' + A + '="testEd" data-id="">취소</button></div>' : '';
+  const delBtn = t => A ? '<button class="btn sm ghost" ' + A + '="testDel" data-id="' + t.id + '">' + (o.arm === t.id ? '한 번 더 누르면 삭제' : '삭제') + '</button>' : '';
   const reRow = r => { const s = scoreOf(r), fixed = s.ok; const c = col(s.pct);
     return '<div style="margin:8px 0 0 14px;padding:8px 10px;border-left:3px solid ' + c + ';background:rgba(0,0,0,.025);border-radius:0 8px 8px 0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px">' +
       '<b>↳ ' + (r.round > 1 ? r.round + '차 ' : '') + '오답 다시 풀기</b><span class="sub" style="font-size:12px">' + o.fmtD(r.date) + (r.ts ? ' ' + hhmm(r.ts) : '') + '</span>' +
-      '<span style="margin-left:auto;white-space:nowrap">' + s.n + '문제 중 <b style="color:#1a7f4b">' + fixed + '개 고침</b>' + (s.w ? ' · <b style="color:#c62828">' + s.w + '개 아직 틀림</b>' : ' · <b style="color:#1a7f4b">모두 해결 ✓</b>') + '</span>' + delBtn(r) + '</div>' +
-      (r.memo ? '<div class="sub" style="margin-top:3px;font-size:12.5px">' + o.esc(r.memo) + '</div>' : '') + '</div>'; };
+      '<span style="margin-left:auto;white-space:nowrap">' + s.n + '문제 중 <b style="color:#1a7f4b">' + fixed + '개 고침</b>' + (s.w ? ' · <b style="color:#c62828">' + s.w + '개 아직 틀림</b>' : ' · <b style="color:#1a7f4b">모두 해결 ✓</b>') + '</span>' + edBtn(r) + delBtn(r) + '</div>' +
+      (r.memo ? '<div class="sub" style="margin-top:3px;font-size:12.5px">' + o.esc(r.memo) + '</div>' : '') + edForm(r) + '</div>'; };
   return l.map(t => {
     if (t.of) return '<div style="padding:6px 0;border-top:1px solid var(--line,#e6e8ef)"><span class="sub" style="font-size:12px">' + o.esc(t.pk || '') + ' ' + o.esc(testScope(t)) + (o.name ? ' · ' + o.esc(o.name(t.sid)) : '') + '</span>' + reRow(t) + '</div>';
     const s = scoreOf(t), c = col(s.pct); const k = noOf[t.id]; const no = nOf[t.date] > 1 ? '<b style="color:var(--acc,#2b54d6)">' + (NUM[k - 1] || k + '.') + '</b>' : '';
@@ -85,10 +92,10 @@ export function testsHtml(list, o) {
     return '<div style="padding:10px 0;border-top:1px solid var(--line,#e6e8ef)"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
       no + '<b style="font-size:14px">' + o.fmtD(t.date) + '</b>' + (t.ts ? '<span class="sub" style="font-size:12px">' + hhmm(t.ts) + '</span>' : '') + '<span class="chip">' + o.esc(kindName(t.kind)) + '</span>' + (o.name ? '<b>' + o.esc(o.name(t.sid)) + '</b>' : '') + (t.subj ? '<span class="sub" style="font-size:13px">' + o.esc(t.subj + (t.course && t.course !== t.subj ? ' · ' + t.course : '')) + '</span>' : '') + ((t.units || []).length || t.title ? '<span>' + o.esc([(t.units || []).join(', '), t.title].filter(Boolean).join(' · ')) + '</span>' : '') +
       '<span style="margin-left:auto;font-weight:800;color:' + c + '">' + s.pct + '%</span>' +
-      (A && left > 0 && o.reOpen !== t.id ? '<button class="btn sm" ' + A + '="testRe" data-id="' + t.id + '">↳ 다시 푼 결과</button>' : '') + delBtn(t) + '</div>' +
+      (A && left > 0 && o.reOpen !== t.id ? '<button class="btn sm" ' + A + '="testRe" data-id="' + t.id + '">↳ 다시 푼 결과</button>' : '') + edBtn(t) + delBtn(t) + '</div>' +
       '<div style="display:flex;align-items:center;gap:10px;margin-top:6px">' + bar(s, c) +
       '<span style="font-size:13px;white-space:nowrap">' + s.n + '문제 중 <b style="color:' + (s.w ? '#c62828' : '#1a7f4b') + '">' + s.w + '개 틀림</b> (맞음 ' + s.ok + ')</span></div>' +
-      (t.memo ? '<div class="sub" style="margin-top:4px;font-size:13px">' + o.esc(t.memo) + '</div>' : '') + rs.map(reRow).join('') + reForm + '</div>';
+      (t.memo ? '<div class="sub" style="margin-top:4px;font-size:13px">' + o.esc(t.memo) + '</div>' : '') + edForm(t) + rs.map(reRow).join('') + reForm + '</div>';
   }).join('');
 }
 

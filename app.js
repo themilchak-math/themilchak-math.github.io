@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.22.8';
+const APP_VERSION = '2.22.9';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -477,7 +477,7 @@ function tLog(){
   '<div class="pills">'+D.students.map(x=>'<button data-act="logS" data-v="'+x.id+'" class="'+(U.logS===x.id?'on':'')+'">'+esc(x.name)+'</button>').join('')+'</div>'+
   progressCard(s)+
   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px"><button class="btn" data-act="sheet" data-s="log">+ 오늘 수업 기록</button><button class="btn ghost" data-act="testNew">+ 평가·문제 결과</button></div>'+
-  '<div class="card"><h3>평가·문제 결과</h3>'+testsHtml(D.tests.filter(t=>t.sid===s.id),{esc,fmtD,del:'data-act',arm:U.testArm,reOpen:U.reOpen})+'</div>'+
+  '<div class="card"><h3>평가·문제 결과</h3>'+testsHtml(D.tests.filter(t=>t.sid===s.id),{esc,fmtD,del:'data-act',arm:U.testArm,reOpen:U.reOpen,edit:true,edOpen:U.testEd})+'</div>'+
   '<div class="card"><h3>수업 기록</h3>'+logList(s.id,false)+'</div></div>';
 }
 
@@ -1267,7 +1267,9 @@ app.addEventListener('click',async e=>{
   if(a==='tfU'){const f=U.tf;f.units=f.units.includes(v)?f.units.filter(x=>x!==v):f.units.concat(v).slice(0,10);return render()}
   if(a==='testDel'){if(U.testArm!==id){U.testArm=id;setTimeout(()=>{if(U.testArm===id){U.testArm=null;render()}},4000);return render()}U.testArm=null;const kids=retriesOf(D.tests,id);await deleteDoc(doc(db,'tests',id));for(const k of kids)await deleteDoc(doc(db,'tests',k.id));return toast('삭제했어요'+(kids.length?' (다시 풀기 '+kids.length+'개 포함)':''))}
   if(a==='hwShowDone'){U.hwShowDone=!U.hwShowDone;return render()}
-  if(a==='testRe'){U.reOpen=id||null;return render()}
+  if(a==='testRe'){U.reOpen=id||null;U.testEd=null;return render()}
+  if(a==='testEd'){U.testEd=id||null;U.reOpen=null;return render()}
+  if(a==='testEdSave'){const t=D.tests.find(x=>x.id===id);if(!t)return;const gv=x=>((document.getElementById(x)||{}).value||'').trim();const n=parseInt(gv('eN'),10),w=parseInt(gv('eW'),10);if(!(n>=1&&n<=500))return toast('전체 문제 수를 골라 주세요');if(!(w>=0&&w<=n))return toast('틀린 개수는 0~'+n+' 사이로 골라 주세요');await updateDoc(doc(db,'tests',id),{total:n,wrong:w,memo:gv('eM').slice(0,200)});U.testEd=null;render();return toast('고쳤어요: '+n+'문제 중 '+w+'개 틀림')}
   if(a==='testReSave'){const p=D.tests.find(x=>x.id===id);if(!p)return;let t;try{const gv=x=>((document.getElementById(x)||{}).value||'').trim();t=reData(p,D.tests,{date:TODAY,total:gv('rN'),wrong:gv('rW'),memo:gv('rM'),by:TNAME()})}catch(e){return toast(e.message)}U.reOpen=null;const {nm,later}=await saveTest(t);return toast(nm+' 오답 다시 풀기 저장 · '+(later?'하원할 때 학부모님께 함께 알려요':'학부모님께 알렸어요'))}
   if(a==='nvDel'){if(U.nvArm!==id){U.nvArm=id;setTimeout(()=>{if(U.nvArm===id){U.nvArm=null;render()}},4000);return render()}U.nvArm=null;const g0=nvGroups(D.abs,TODAY).find(x=>x.key===id);if(!g0)return;const n=await delNv({writeBatch,doc},db,g0,TODAY);return toast((stu(g0.sid)||{}).name+' 미등원 일정 '+n+'일 삭제')}
   if(a==='attMore'){U.attMore=U.attMore===id?null:id;return render()}
