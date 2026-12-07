@@ -24,7 +24,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.55.0';
+const ADMIN_VERSION = '2.56.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -544,6 +544,35 @@ function logPre(sid, day) {
 }
 const logCount = sid => (V.logN && V.logN[sid]) || logPre(sid).length || 1;
 const logKeys = sid => Array.from({ length: logCount(sid) }, (_, k) => k ? sid + '-' + k : sid);
+// 개념 ↔ 문제풀이 한 줄 슬라이더 (10% 단위). 저장은 lpc(개념)·lpp(문제, 숨김) 값으로
+function cpSlider(key, c, off) {
+  c = +c || 0; return '<div class="cps' + (off ? ' off' : '') + '" style="--v:' + c + '%"><span class="cpl">개념 <b>' + c + '</b>%</span>' +
+    '<input type="range" class="cpr" id="lpc_' + key + '" min="0" max="100" step="10" value="' + c + '"' + (off ? ' disabled' : '') + '>' +
+    '<span class="cpp">문제 <b>' + (100 - c) + '</b>%</span><input type="hidden" id="lpp_' + key + '" value="' + (100 - c) + '"' + (off ? ' disabled' : '') + '></div>';
+}
+function cpPaint(el) { const w = el.closest('.cps'); if (!w) return; const c = +el.value || 0; w.style.setProperty('--v', c + '%'); w.querySelector('.cpl b').textContent = c; w.querySelector('.cpp b').textContent = 100 - c; const h = document.getElementById(el.id.replace('lpc_', 'lpp_')); if (h) h.value = String(100 - c); }
+// 항목 비중: 한 막대를 줄 수만큼 나누고, 경계를 끌어서 10% 단위로 조정 (값은 각 줄의 숨김 lw_ 칸에)
+const CIRC = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧'];
+function wBar(sid, n) { return '<div class="wbar" data-sid="' + sid + '">' + Array.from({ length: n }, (_, i) => '<div class="wseg w' + (i % 4) + '"><b>' + CIRC[i] + '</b> <span class="wnm"></span> <i></i></div>').join('') + Array.from({ length: n - 1 }, (_, i) => '<div class="wh" data-i="' + i + '"></div>').join('') + '</div>'; }
+function wVals(sid) { return logKeys(sid).map(k => +(document.getElementById('lw_' + k) || {}).value || 0); }
+function wPaint(bar) {
+  const sid = bar.dataset.sid; const ks = logKeys(sid); const v = wVals(sid); let acc = 0;
+  bar.querySelectorAll('.wseg').forEach((sg, i) => { sg.style.left = acc + '%'; sg.style.width = v[i] + '%'; const u = document.getElementById('lu_' + ks[i]); const m = document.getElementById('lm_' + ks[i]); sg.querySelector('.wnm').textContent = (u && u.value) || (m && m.value) || ''; sg.querySelector('i').textContent = v[i] + '%'; sg.title = CIRC[i] + ' ' + v[i] + '%'; acc += v[i]; });
+  let a2 = 0; bar.querySelectorAll('.wh').forEach((h, i) => { a2 += v[i]; h.style.left = a2 + '%'; });
+}
+function logPaint() { document.querySelectorAll('.cpr').forEach(cpPaint); document.querySelectorAll('.wbar').forEach(wPaint); }
+document.addEventListener('input', e => { if (e.target && e.target.classList && e.target.classList.contains('cpr')) { cpPaint(e.target); const ck = document.getElementById('lk_' + realSid(e.target.id.slice(4))); if (ck) ck.checked = true; } });
+document.addEventListener('pointerdown', e => {
+  const h = e.target.closest && e.target.closest('.wh'); if (!h) return; e.preventDefault(); const bar = h.parentNode; const sid = bar.dataset.sid; const i = +h.dataset.i; const ks = logKeys(sid);
+  h.setPointerCapture && h.setPointerCapture(e.pointerId); bar.classList.add('drag');
+  const mv = ev => {
+    const r = bar.getBoundingClientRect(); const v = wVals(sid); const lo = v.slice(0, i).reduce((a, b) => a + b, 0); const hi = lo + v[i] + v[i + 1];
+    let x = Math.round(((ev.clientX - r.left) / r.width) * 10) * 10; x = Math.max(lo + 10, Math.min(hi - 10, x));
+    document.getElementById('lw_' + ks[i]).value = String(x - lo); document.getElementById('lw_' + ks[i + 1]).value = String(hi - x); wPaint(bar);
+  };
+  const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); bar.classList.remove('drag'); const ck = document.getElementById('lk_' + sid); if (ck) ck.checked = true; };
+  document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+});
 function pLog() {
   const day = curDay(); const isT = day === off(0) || day === ds(new Date());
   const a = D.att[day] || {};
@@ -554,7 +583,7 @@ function pLog() {
     const done = D.logs.filter(l => l.sid === s.id && l.date === day); const came = a[s.id] && a[s.id].st !== '결석'; const keys = logKeys(s.id);
     const nK = keys.length, wb = Math.floor(100 / nK / 10) * 10;
     return keys.map((key, k) => {
-      const wDef = k === nK - 1 ? 100 - wb * (nK - 1) : wb;
+      const wDef = wb + (k < (100 - wb * nK) / 10 ? 10 : 0); // 고르게 나누고 남는 10%는 앞줄부터
       const kv = id => V.keep && V.keep[id + key] && V.keep[id + key].v;
       const pre = !done.length ? logPre(s.id, day)[k] : null; const kj = kv('lj_') || (pre && pre.subj); const d = defaultsFor(s, SUBJS.includes(kj) ? kj : null);
       if (pre && !kv('lc_') && !kv('lu_')) { d.course = pre.course; d.unit = pre.unit; d.c = 30; d.pp = 70; } const kc = kv('lc_'); if (kc && CUR[kc] !== undefined && kc !== d.course && Object.keys(BY_SUBJ[d.subj]).includes(kc)) { d.course = kc; d.unit = null; }
@@ -563,18 +592,16 @@ function pLog() {
         '<td><select id="lj_' + key + '" data-sid="' + key + '" class="lj" style="min-width:78px">' + SUBJS.map(x => opt(x, d.subj)).join('') + '</select></td>' +
         '<td><select id="lc_' + key + '" data-sid="' + key + '" class="lc">' + courseOpts(d.subj, d.course) + '</select></td>' +
         '<td><select id="lu_' + key + '" data-sid="' + key + '" class="lu">' + unitPick(s.id, d.course).map(u => { const x = lastOf(s.id, d.course, u); return opt(u, d.unit, (x ? '• ' : '') + u); }).join('') + opt('', d.unit === '' ? '' : null, '단원 없이 (메모 필수)') + '</select></td>' +
-        '<td>' + (nK > 1 ? '<select id="lw_' + key + '" data-sid="' + key + '" class="lw" style="min-width:76px">' + [10, 20, 30, 40, 50, 60, 70, 80, 90].map(v => opt(String(v), String(wDef), v + '%')).join('') + '</select>' : '<span class="sub">100%</span>') + '</td>' +
-        '<td><select id="lpc_' + key + '"' + (d.subj === ACT ? ' disabled' : '') + '>' + PCT.map(v => opt(String(v), String(d.c), v + '%')).join('') + '</select></td>' +
-        '<td><select id="lpp_' + key + '"' + (d.subj === ACT ? ' disabled' : '') + '>' + PCT.map(v => opt(String(v), String(d.pp), v + '%')).join('') + '</select></td>' +
+        '<td>' + cpSlider(key, d.c, d.subj === ACT) + (nK > 1 ? '<input type="hidden" class="lw" id="lw_' + key + '" data-sid="' + key + '" value="' + wDef + '">' : '') + '</td>' +
         '<td><input id="lm_' + key + '" value="' + esc(pre && pre.memo && !kv('lm_') ? pre.memo : '') + '" placeholder="' + (first ? '특별한 일만 (단원 없이 기록하면 필수)' : '이 줄 메모 (단원 없이 기록하면 필수)') + '"></td>' +
         '<td>' + (first && done.length ? chip('오늘 ' + done.length + '건 저장됨', 'ok') : '') + '</td>' +
         '<td class="r">' + (first ? '<button class="btn xs" data-a="saveLog" data-id="' + s.id + '">저장</button>' : '') + '</td></tr>';
-    }).join('');
+    }).join('') + (nK > 1 ? '<tr class="sub2 wrow"><td></td><td><span class="sub" style="font-weight:700">항목 비중</span><div class="sub" style="font-size:11px">경계를 끌어서 조정</div></td><td colspan="6">' + wBar(s.id, nK) + '</td><td colspan="2"></td></tr>' : '');
   }).join('');
   return '<h1>수업 기록' + tip((isT ? '오늘' : '그날') + ' 등원한 학생만 보여요. 두 단원·과목 이상 했으면 [+ 단원·과목]. 개념 비중을 고르면 문제풀이는 자동(합 100%). 저장하면 하원 버튼이 열리고 학부모·학생에게 공유돼요. 숨길 기록은 아래 최근 기록에서 [비공개].') + '</h1>' + dayBar(day, isT) +
     '<div class="bar"><button class="btn" data-a="saveChecked">체크한 학생 한꺼번에 저장</button><button class="btn ghost" data-a="modal" data-v="act">🎬 다 같이 특별활동</button>' + (hidden ? '<button class="btn sm ghost" style="margin-left:auto" data-a="logAll">' + (V.logAll ? '오늘 등원한 학생만 보기' : '등원 안 한 학생도 보기 (' + hidden + '명)') + '</button>' : '') + '</div>' +
     (saved.length ? '<p class="sub" style="margin:0 0 8px">✅ 저장 완료 ' + saved.length + '명: ' + saved.map(x => esc(x.name)).join(', ') + ' <button class="btn xs ghost" data-a="logDone">' + (V.logDone ? '저장한 학생 숨기기' : '저장한 학생도 보기 (기록 추가)') + '</button></p>' : '') +
-    '<section class="card scroll"><table class="log"><thead><tr><th></th><th>학생</th><th>과목</th><th>진도 과정</th><th>단원</th><th>항목 비중</th><th>오늘 개념 비중</th><th>문제풀이 비중</th><th>특별 메모</th><th></th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="11" class="empty">' + (saved.length ? '등원한 학생 기록을 모두 저장했어요 👍' : '아직 오늘 등원한 학생이 없어요') + '</td></tr>') + '</tbody></table></section>' +
+    '<section class="card scroll"><table class="log"><thead><tr><th></th><th>학생</th><th>과목</th><th>진도 과정</th><th>단원</th><th>개념 ↔ 문제풀이</th><th>특별 메모</th><th></th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="9" class="empty">' + (saved.length ? '등원한 학생 기록을 모두 저장했어요 👍' : '아직 오늘 등원한 학생이 없어요') + '</td></tr>') + '</tbody></table></section>' +
     testCard(day) + '<section class="card"><h2>최근 기록</h2>' + recentLogs() + '</section>';
 }
 /* ---------- 평가·문제 결과 (단원평가·시험범위평가·모의고사·오늘 푼 문제) → 학부모·학생 앱 학습기록에 보여요 ---------- */
@@ -1323,6 +1350,7 @@ function render() {
   const same = app.dataset.p === V.page + V.screen;
   app.innerHTML = html; app.dataset.p = V.page + V.screen;
   Object.entries(keep).forEach(([id, k]) => { const el = document.getElementById(id); if (!el || el.disabled || id.startsWith('fn_') || id === 'dashD' || id === 'exSel') return; if ('c' in k) { if (id !== 'autoN' && id !== 'hwLateN' && id !== 'lateN') el.checked = k.c; } else { el.value = k.v; if (el.tagName === 'SELECT' && el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0; } });
+  if (document.querySelector('.cps,.wbar')) logPaint();
   app.querySelectorAll('input[name=hwS],input[name=schCk]').forEach(el => { if (el.value in hw) el.checked = hw[el.value]; });
   { const lf = document.getElementById('leadF'); if (lf && V.modal === 'lead' && !V.editId) window.__leadV(lf); }
   if (focusId) { const el = document.getElementById(focusId); if (el) el.focus(); }
@@ -1454,7 +1482,7 @@ async function saveLogFor(sid, b, ovr) {
   const s = stu(sid); const g = id => (document.getElementById(id) || {}).value || '';
   const sh = ovr ? ovr.sh : true; const items = [];
   if (ovr) items.push({ subj: ACT, course: ACT, unit: ovr.unit, c: null, p: null, w: 100, cm: ovr.cm || '' });
-  else { const ks = logKeys(sid); ks.forEach(key => { const subj = g('lj_' + key) || '수학', course = g('lc_' + key), unit = g('lu_' + key), act = subj === ACT, c = act ? null : +g('lpc_' + key), p = act ? null : +g('lpp_' + key), w = ks.length > 1 ? +g('lw_' + key) : 100, cm = g('lm_' + key).trim(); items.push({ subj, course, unit, c, p, w, cm }); }); }
+  else { const ks = logKeys(sid); ks.forEach(key => { const subj = g('lj_' + key) || '수학', course = g('lc_' + key), unit = g('lu_' + key), act = subj === ACT, c = act ? null : +g('lpc_' + key), p = act ? null : 100 - (+g('lpc_' + key) || 0), w = ks.length > 1 ? +g('lw_' + key) : 100, cm = g('lm_' + key).trim(); items.push({ subj, course, unit, c, p, w, cm }); }); }
   items.forEach((it, k) => { if (!it.unit && !it.cm) throw new Error(s.name + (items.length > 1 ? ' ' + (k + 1) + '번째 줄' : '') + ': 단원을 고르지 않았으면 그 줄 메모에 오늘 한 내용을 꼭 적어 주세요'); });
   if (items.length > 1 && items.reduce((a, it) => a + it.w, 0) !== 100) throw new Error(s.name + ': 항목 비중 합이 100%가 되게 맞춰 주세요');
   const r = (D.att[day] || {})[sid]; const open = r && r.st !== '결석' && !r.out && day === off(0); const ts = now();
@@ -1660,7 +1688,7 @@ app.addEventListener('click', async e => {
       if (v === TODAY) await notifyParent(id, '[출결 알림] ' + s.name + ' 학생이 오늘 결석으로 처리되었습니다.');
       return toast(s.name + ' ' + fmtD(v) + ' 결석 처리');
     }
-    if (a === 'logAdd' || a === 'logDelRow') document.querySelectorAll('select.lw').forEach(x => { if (realSid(x.dataset.sid) === id) x.remove(); });
+    if (a === 'logAdd' || a === 'logDelRow') document.querySelectorAll('input.lw').forEach(x => { if (realSid(x.dataset.sid) === id) x.remove(); });
     if (a === 'logAdd') { V.logN = V.logN || {}; V.logN[id] = logCount(id) + 1; const ck = document.getElementById('lk_' + id); if (ck) ck.checked = true; return render(); }
     if (a === 'logDelRow') { V.logN = V.logN || {}; V.logN[id] = Math.max(1, logCount(id) - 1); return render(); }
     if (a === 'saveLog') { const b = writeBatch(db); pendingPush = []; const n = await saveLogFor(id, b); await b.commit(); flushPush(); return toast(n + ' 수업 기록 저장'); }
@@ -1745,19 +1773,18 @@ app.addEventListener('change', async e => {
     }
     if (t.classList.contains('lj')) {
       const sid = t.dataset.sid; const d = defaultsFor(stu(realSid(sid)), t.value); const lc = document.getElementById('lc_' + sid);
-      lc.innerHTML = courseOpts(t.value, d.course); lc.value = d.course; ['lpc_', 'lpp_'].forEach(x => { const e2 = document.getElementById(x + t.dataset.sid); if (e2) e2.disabled = t.value === ACT; }); lc.dispatchEvent(new Event('change', { bubbles: true })); return;
+      lc.innerHTML = courseOpts(t.value, d.course); lc.value = d.course; ['lpc_', 'lpp_'].forEach(x => { const e2 = document.getElementById(x + t.dataset.sid); if (e2) e2.disabled = t.value === ACT; }); { const w = document.getElementById('lpc_' + t.dataset.sid); if (w) w.closest('.cps').classList.toggle('off', t.value === ACT); } lc.dispatchEvent(new Event('change', { bubbles: true })); return;
     }
     if (t.classList.contains('lc')) {
       const sid = t.dataset.sid, rs = realSid(sid); const us = unitPick(rs, t.value); const sel = document.getElementById('lu_' + sid);
       sel.innerHTML = us.map(u => opt(u, '', u)).join('') + opt('', null, '단원 없이 (메모 필수)'); const lt = sortLogs(D.logs.filter(l => l.sid === rs && l.course === t.value && l.unit)).pop(); const nx = lt ? lt.unit : us[0]; if (nx) sel.value = nx;
-      const ck = document.getElementById('lk_' + rs); if (ck) ck.checked = true; return;
+      const ck = document.getElementById('lk_' + rs); if (ck) ck.checked = true; document.querySelectorAll('.wbar').forEach(wPaint); return;
     }
-    if (t.classList.contains('lu')) { const sid = realSid(t.dataset.sid); const ck = document.getElementById('lk_' + sid); if (ck) ck.checked = true; return; }
-    if (/^l(pc|pp)_/.test(t.id)) { const sid = t.id.split('_')[1]; const other = document.getElementById((t.id.startsWith('lpc') ? 'lpp_' : 'lpc_') + sid); if (other) other.value = String(100 - +t.value); }
+    if (t.classList.contains('lu')) { const sid = realSid(t.dataset.sid); document.querySelectorAll('.wbar').forEach(wPaint); const ck = document.getElementById('lk_' + sid); if (ck) ck.checked = true; return; }
     if (/^l(pc|pp|m)_/.test(t.id)) { const ck = document.getElementById('lk_' + realSid(t.id.split('_')[1])); if (ck) ck.checked = true; }
   } catch (err) { fail(err); }
 });
-function setPrev(sid, course, unit) { const x = lastOf(sid, course, unit); document.getElementById('lpc_' + sid).value = String(x ? x.c : 0); document.getElementById('lpp_' + sid).value = String(x ? x.p : 0); }
+function setPrev(sid, course, unit) { const x = lastOf(sid, course, unit); const el = document.getElementById('lpc_' + sid); el.value = String(x ? x.c : 0); cpPaint(el); }
 
 app.addEventListener('submit', async e => {
   e.preventDefault(); const g = id => (document.getElementById(id) || {}).value || ''; const f = e.target.id;
