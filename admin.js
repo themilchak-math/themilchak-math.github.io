@@ -24,7 +24,7 @@ import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.53.2';
+const ADMIN_VERSION = '2.54.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -574,8 +574,8 @@ async function saveTest(t) {
 // 입력 상태: V.tf = { sid, subj, course, units[], kind, v{} } · 학생을 버튼으로 고르면 그 학생이 배우는 과목만 버튼으로 나와요
 // 과목이 여러 개인 학생은 오늘 수업 기록이 있을 때만 그 과목으로 미리 골라 두고, 아니면 직접 고르게 해요 (잘못 들어가는 것 방지)
 function tfState() {
-  const f = V.tf || (V.tf = { sid: '', subj: '', course: '', units: [], kind: TEST_KINDS[0], v: {} });
-  if (!f.v) f.v = {}; if (!f.kind) f.kind = TEST_KINDS[0];
+  const f = V.tf || (V.tf = { sid: '', subj: '', course: '', units: [], kind: '', v: {} });
+  if (!f.v) f.v = {};
   if (!f.subj) { f.course = ''; return f; }
   if (!f.course || !CUR[f.course] || !Object.keys(BY_SUBJ[f.subj] || {}).includes(f.course)) { const s = stu(f.sid); let c = s ? defaultsFor(s, f.subj).course : null; if (!c || !CUR[c] || !Object.keys(BY_SUBJ[f.subj] || {}).includes(c)) c = s ? defCourse(s.grade, f.subj) : null; if (!c || !CUR[c]) c = (GROUPS[f.subj] || GROUPS.수학)[0][1][0]; f.course = c; f.units = []; }
   return f;
@@ -587,6 +587,25 @@ function subjsOfStu(sid) {
   const l = Object.keys(n).sort((a, b) => n[b] - n[a]); return l.length ? l : ['수학'];
 }
 // 칸에 적어 둔 값(날짜·문제 수·범위·메모)은 버튼을 눌러 화면이 다시 그려져도 남아 있게
+// 1→2→3→4 순서대로 빠짐없이: 아직 안 한 것 (앞 단계가 비어 있으면 뒤 단계는 묻지 않아요)
+// g: 칸 값 읽기 (화면을 그릴 땐 저장해 둔 값, 그 뒤엔 실제 입력칸)
+function tfMissing(g) {
+  const f = tfState(); const m = [];
+  if (!f.sid) return ['① 학생'];
+  if (!f.subj) return ['② 과목'];
+  if (!f.kind) m.push('③ 종류'); if (!f.units.length && !String(g('tT') || '').trim()) m.push('③ 단원(또는 범위 직접 입력)');
+  if (m.length) return m;
+  if (!g('tN')) m.push('④ 전체 문제 수'); if (String(g('tW') ?? '') === '') m.push('④ 틀린 개수');
+  return m;
+}
+const tfDom = x => (document.getElementById(x) || {}).value || '';
+// 범위 직접 입력·문제 수를 고를 때마다 4단계 잠금과 저장 버튼을 바로 바꿔요
+function tfLive() {
+  if (!document.getElementById('tN')) return; const m = tfMissing(tfDom); const s4 = document.querySelector('.tstep[data-n="4"]'); const lock4 = m.some(x => /^[①②③]/.test(x));
+  if (s4) { s4.classList.toggle('lock', lock4); const n = s4.querySelector('.tsn'); if (n) { n.classList.toggle('ok', !m.length); n.textContent = m.length ? '4' : '✓'; } }
+  const s3 = document.querySelector('.tstep[data-n="3"] .tsn'); if (s3 && !m.some(x => /^[①②]/.test(x))) { const ok = !m.some(x => /^③/.test(x)); s3.classList.toggle('ok', ok); s3.textContent = ok ? '✓' : '3'; }
+  const b = document.querySelector('[data-a=testSave]'); if (b) b.disabled = !!m.length; const w = document.getElementById('tMiss'); if (w) { w.textContent = m.length ? '아직 안 한 것: ' + m.join(' · ') : ''; }
+}
 function tfKeep() { const f = tfState(); ['tD', 'tN', 'tW', 'tT', 'tM'].forEach(x => { const el = document.getElementById(x); if (el) f.v[x] = el.value; }); }
 function tfPickStu(sid, day) {
   const f = tfState(); f.sid = sid; f.units = []; f.course = '';
@@ -612,9 +631,10 @@ function testCard(day) {
     us.map(u => { const on = f.units.includes(u); return '<button class="btn xs ' + (on ? '' : 'ghost') + '" data-a="tfU" data-v="' + esc(u) + '">' + (on ? '✓ ' : '') + esc(u) + '</button>'; }).join('');
   const kindRow = '<div class="seg">' + TEST_KINDS.map(k => '<button class="' + (k === f.kind ? 'on' : '') + '" data-a="tfK" data-v="' + esc(k) + '">' + esc(k) + '</button>').join('') + '</div>';
   const lbl = 'display:flex;align-items:center;gap:4px;font-size:13px;font-weight:600';
-  const step = (n, t, body, ok) => '<div class="tstep"><div class="tsn' + (ok ? ' ok' : '') + '">' + (ok ? '✓' : n) + '</div><div class="tsl">' + t + '</div><div class="tsc">' + body + '</div></div>';
+  const miss = tfMissing(x => fv[x]); const has = re => miss.some(x => re.test(x));
+  const step = (n, t, body, ok, lock) => '<div class="tstep' + (lock ? ' lock' : '') + '" data-n="' + n + '"><div class="tsn' + (ok ? ' ok' : '') + '">' + (ok ? '✓' : n) + '</div><div class="tsl">' + t + (lock ? '<small>' + (n - 1) + '번 먼저</small>' : '') + '</div><div class="tsc">' + body + '</div></div>';
   // 저장 전 확인 줄: 누구·무슨 과목인지 크게
-  const who = s ? '<b style="font-size:16px">' + esc(s.name) + '</b> <span class="sub">' + esc(s.grade || '') + '</span>' + (f.subj ? ' · <b style="color:var(--pri)">' + esc(f.subj) + '</b>' + (f.course && f.course !== f.subj ? ' <span class="sub">' + esc(f.course) + '</span>' : '') : ' · <b style="color:#c62828">과목 미선택</b>') + ' · ' + esc(f.kind) + (f.units.length ? ' · ' + esc(f.units.join(', ')) : '') : '<b style="color:#c62828">학생을 골라 주세요</b>';
+  const who = s ? '<b style="font-size:16px">' + esc(s.name) + '</b> <span class="sub">' + esc(s.grade || '') + '</span>' + (f.subj ? ' · <b style="color:var(--pri)">' + esc(f.subj) + '</b>' + (f.course && f.course !== f.subj ? ' <span class="sub">' + esc(f.course) + '</span>' : '') : ' · <b style="color:#c62828">과목 미선택</b>') + (f.kind ? ' · ' + esc(f.kind) : '') + (f.units.length ? ' · ' + esc(f.units.join(', ')) : '') : '<b style="color:#c62828">학생을 골라 주세요</b>';
   // 아래 목록: 기본은 그날 결과 · 보기 방식(최신순/학생별/과목별/점수 낮은 순)
   const recent = V.testPast ? D.tests.filter(t => t.date >= off(-30)) : D.tests.filter(t => t.date === day);
   const sort = V.testSort || 'new'; const nm = sid => (stu(sid) || { name: '?' }).name;
@@ -631,10 +651,10 @@ function testCard(day) {
   return '<section class="card"><h2>평가·문제 결과' + tip('① 학생 → ② 과목 → ③ 종류·단원 → ④ 문제 수 순서로 고르고 저장해요. 학생은 그날 등원한 학생이 버튼으로 나오고(✓숫자는 이미 넣은 결과 수), 과목은 그 학생이 배우는 과목만 나와요. 저장하면 학생 선택이 풀려서 다음 학생을 새로 고르게 돼요. 학부모님께 알림이 가고 앱 학습기록에 보여요.') + '</h2>' +
     '<div class="tform">' +
     step(1, '학생', stuRow, !!s) +
-    step(2, '과목', subjRow, !!(s && f.subj)) +
-    step(3, '종류·단원', kindRow + '<div class="ck" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + unitRow + '</div><input id="tT" maxlength="40" value="' + esc(fv.tT || '') + '" placeholder="범위 직접 입력 (선택) 예: 2학기 중간고사 범위, 3월 모의고사" style="margin-top:8px">', !!(s && f.subj)) +
-    step(4, '결과', '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><label style="' + lbl + '">전체' + numPick('tN', 1, fv.tN || '', 'tW') + '문제</label><label style="' + lbl + ';color:#c62828">틀림' + numPick('tW', 0, fv.tW || '', '', +fv.tN || 50) + '개</label><label style="' + lbl + '">날짜<input type="date" id="tD" value="' + esc(fv.tD || day) + '" style="width:auto"></label></div><input id="tM" maxlength="200" value="' + esc(fv.tM || '') + '" placeholder="메모 (선택 · 학부모님도 봐요) 예: 서술형 감점, 계산 실수 주의" style="margin-top:8px">', false) +
-    '<div class="tsave"><div>' + who + '</div><button class="btn" data-a="testSave"' + (s && f.subj ? '' : ' disabled') + '>저장</button></div></div>' +
+    step(2, '과목', subjRow, !!(s && f.subj), !s) +
+    step(3, '종류·단원', kindRow + '<div class="ck" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + unitRow + '</div><input id="tT" maxlength="40" value="' + esc(fv.tT || '') + '" placeholder="단원을 안 골랐으면 범위를 직접 적어 주세요 예: 2학기 중간고사 범위, 3월 모의고사" style="margin-top:8px">', !has(/^[①②③]/), !(s && f.subj)) +
+    step(4, '결과', '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><label style="' + lbl + '">전체' + numPick('tN', 1, fv.tN || '', 'tW') + '문제</label><label style="' + lbl + ';color:#c62828">틀림' + numPick('tW', 0, fv.tW || '', '', +fv.tN || 50) + '개</label><label style="' + lbl + '">날짜<input type="date" id="tD" value="' + esc(fv.tD || day) + '" style="width:auto"></label></div><input id="tM" maxlength="200" value="' + esc(fv.tM || '') + '" placeholder="메모 (선택 · 학부모님도 봐요) 예: 서술형 감점, 계산 실수 주의" style="margin-top:8px">', !miss.length, has(/^[①②③]/)) +
+    '<div class="tsave"><div>' + who + '<div id="tMiss" style="color:#c62828;font-size:13px;font-weight:600;margin-top:3px">' + (miss.length && s && f.subj ? '아직 안 한 것: ' + esc(miss.join(' · ')) : '') + '</div></div><button class="btn" data-a="testSave"' + (miss.length ? ' disabled' : '') + '>저장</button></div></div>' +
     '<div style="display:flex;align-items:center;gap:8px;margin:14px 0 0;flex-wrap:wrap"><p class="sub" style="margin:0">' + (V.testPast ? '최근 30일' : (day === off(0) ? '오늘' : fmtD(day)) + ' 입력한 결과') + (recent.filter(t => !t.of).length ? ' ' + recent.filter(t => !t.of).length + '건' : '') + '</p><button class="btn xs ghost" data-a="testPast">' + (V.testPast ? '오늘 것만 보기' : '지난 30일 보기') + '</button>' + (recent.length ? sortSeg : '') + '</div>' +
     (recent.length ? listHtml : '<p class="empty" style="margin:6px 0 0">' + (V.testPast ? '최근 30일' : day === off(0) ? '오늘' : '이 날') + ' 입력한 결과가 없어요</p>') + '</section>';
 }
@@ -1390,6 +1410,8 @@ const PTH = sid => PREL.map(r => sid + '|' + r);
 const sysP = (sid, t) => Promise.all(PTH(sid).map(th => msg(th, sid, 's', t)));
 // 입력 중 표시 (상대 화면에 ● ● ●): 학부모 대화는 형제 방 이름으로도 같이 써요
 const TY = createTyping({ db, doc, setDoc, onSnapshot, myF: () => 't', writeKeys: k => { const [sid, r] = k.split('|'); return r === 'student' ? [k] : famSids(sid).map(x => x + '|' + r); } });
+document.addEventListener('input', e => { if (e.target && e.target.id === 'tT') tfLive(); });
+document.addEventListener('change', e => { if (e.target && ['tN', 'tW', 'tT'].includes(e.target.id)) tfLive(); });
 document.addEventListener('input', e => { if (e.target && e.target.id === 'msgIn') { if (e.target.value.trim()) TY.ping(); else TY.stop(); } });
 document.addEventListener('focusout', e => { if (e.target && e.target.id === 'msgIn') setTimeout(() => { const x = document.activeElement; if (!x || x.id !== 'msgIn') TY.stop(); }, 300); });
 const notifyParent = (sid, t) => { if (D.cfg && D.cfg.autoNotify === false) return Promise.resolve(); push([sid + '|parent'], t); return sysP(sid, t).catch(e => console.warn(e)); };
@@ -1576,9 +1598,9 @@ app.addEventListener('click', async e => {
     if (a === 'dashT') { V.dashD = null; V.calM = curDay().slice(0, 7); return render(); }
     if (a === 'logAll') { V.logAll = !V.logAll; return render(); }
     if (a === 'logDone') { V.logDone = !V.logDone; return render(); }
-    if (a === 'testSave') { const v = x => ((document.getElementById(x) || {}).value || ''); let t; try { const f = tfState(); t = testData({ sid: f.sid, date: v('tD'), kind: f.kind, subj: f.subj, course: f.course, units: f.units, title: v('tT'), total: v('tN'), wrong: v('tW'), memo: v('tM'), by: TNAME() }); } catch (e) { return toast(e.message); }
+    if (a === 'testSave') { const v = x => ((document.getElementById(x) || {}).value || ''); const miss = tfMissing(tfDom); if (miss.length) { tfLive(); return toast('아직 안 한 것: ' + miss.join(' · ')); } let t; try { const f = tfState(); t = testData({ sid: f.sid, date: v('tD'), kind: f.kind, subj: f.subj, course: f.course, units: f.units, title: v('tT'), total: v('tN'), wrong: v('tW'), memo: v('tM'), by: TNAME() }); } catch (e) { return toast(e.message); }
       const { nm, later } = await saveTest(t);
-      ['tT', 'tN', 'tW', 'tM'].forEach(x => { const el = document.getElementById(x); if (el) el.value = ''; }); V.tf.v = { tD: t.date }; V.tf.units = []; V.tf.sid = ''; V.tf.subj = ''; V.tf.course = ''; render(); return toast(nm + ' ' + t.kind + ' 저장 · ' + (later ? '하원할 때 학부모님께 함께 알려요' : '학부모님께 알렸어요')); }
+      ['tT', 'tN', 'tW', 'tM'].forEach(x => { const el = document.getElementById(x); if (el) el.value = ''; }); V.tf.v = { tD: t.date }; V.tf.units = []; V.tf.sid = ''; V.tf.subj = ''; V.tf.course = ''; V.tf.kind = ''; render(); return toast(nm + ' ' + t.kind + ' 저장 · ' + (later ? '하원할 때 학부모님께 함께 알려요' : '학부모님께 알렸어요')); }
     if (a === 'tfS') { tfKeep(); tfPickStu(id, curDay()); return render(); }
     if (a === 'tfJ') { tfKeep(); const f = tfState(); f.subj = v; f.course = ''; f.units = []; tfState(); return render(); }
     if (a === 'tfK') { tfKeep(); tfState().kind = v; return render(); }
