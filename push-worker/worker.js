@@ -94,6 +94,27 @@ async function requireTeacher(req) {
   if (r.status === 401 || r.status === 403) throw new Error('not teacher');
   tCache.set(u.sub, Date.now()); return u;
 }
+/* ---------- 우리 앱 사용자 확인 (/send 용) ----------
+   Firebase 계정은 누구나 만들 수 있어서, 토큰만 확인하면 모르는 사람도 원장님 폰에 아무 알림이나 보낼 수 있어요.
+   원장·부원장, 연결된 가족(users 문서), 출결 태블릿, 원장님이 등록한 번호로 가입 중인 사람(members·staff)만 보내게 해요. 10분 기억 */
+const kCache = new Map();
+async function requireKnown(req) {
+  const tok = (req.headers.get('Authorization') || '').replace(/^Bearer /, '');
+  const u = await verifyIdToken(tok); const c = kCache.get(u.sub);
+  if (c && Date.now() - c < 600e3) return u;
+  const ok = async () => {
+    if (await fsDoc('users/' + u.sub, tok)) return true;
+    const cfg = await fsDoc('config/main', tok); if (cfg && (cfg.owner === u.sub || (cfg.kiosks || []).includes(u.sub))) return true;
+    const r = await fetch(FSB.replace(/\/$/, '') + '/config/qr', { headers: { Authorization: 'Bearer ' + tok } }); if (r.ok) return true;
+    const ph = String(u.email || '').split('@')[0]; if (!/^01[0-9]{8,9}$/.test(ph)) return false;
+    if (await fsDoc('staff/' + ph, tok)) return true;
+    const q = await fetch(FSB.replace(/documents\/?$/, 'documents:runQuery'), { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'members' }], where: { fieldFilter: { field: { fieldPath: 'phone' }, op: 'EQUAL', value: { stringValue: ph } } }, limit: 1 } }) });
+    if (!q.ok) return false; const j = await q.json(); return Array.isArray(j) && j.some(x => x.document);
+  };
+  if (!(await ok())) throw new Error('not member');
+  kCache.set(u.sub, Date.now()); return u;
+}
 const MAX_FILE = 50 * 1024 * 1024;
 const extOf = n => { const m = /\.([a-z0-9]{1,6})$/i.exec(n || ''); return m ? '.' + m[1].toLowerCase() : ''; };
 const rid = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); return b64u(a); };
@@ -191,7 +212,7 @@ export default {
     try {
       if (url.pathname === '/vapid') { const k = await vapidKeys(env); return json(req, { key: k.pub }); }
       if (url.pathname === '/send' && req.method === 'POST') {
-        await verifyIdToken((req.headers.get('Authorization') || '').replace(/^Bearer /, ''));
+        await requireKnown(req);
         const m = await req.json();
         if (!Array.isArray(m.subs) || !m.subs.length) return json(req, { sent: 0, gone: [] });
         return json(req, await sendAll(env, m.subs, m));
@@ -354,7 +375,7 @@ export default {
       }
       return json(req, { ok: true, service: 'themilchak push', files: !!env.FILES });
     } catch (e) {
-      const m = String(e.message || e); return json(req, { error: m }, /token|kid|alg|invalid|teacher/.test(m) ? 401 : 500);
+      const m = String(e.message || e); return json(req, { error: m }, /token|kid|alg|invalid|teacher|member/.test(m) ? 401 : 500);
     }
   }
 };
