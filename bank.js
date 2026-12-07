@@ -11,7 +11,7 @@ const TK = 'mathBankToken'; // 예전 버전(브라우저 저장) 키 → 계정
 const MAX = 25 * 1024 * 1024; // 파일 하나 최대 25MB
 const OK_EXT = /\.(hwp|hwpx|pdf|jpg|jpeg|png|heic|webp|zip)$/i;
 
-const S = { key: undefined, subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
+const S = { done: {}, key: undefined, subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
 let rerender = () => {}; let FS = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const tok = () => S.key || '';
@@ -43,13 +43,21 @@ async function refresh() {
   if (!tok() || S.loading) return;
   S.loading = true; S.err = '';
   try {
-    const [l, idx] = await Promise.all([gh('inbox?ref=' + BR), gh('index.json', {}, true)]);
+    const [l, idx, pj] = await Promise.all([gh('inbox?ref=' + BR), gh('index.json', {}, true), gh('processed.json', {}, true)]);
+    try { S.done = pj ? (JSON.parse(pj).files || {}) : {}; } catch (e) { S.done = {}; }
     S.list = Array.isArray(l) ? l.filter(f => f.type === 'file' && f.name !== '.gitkeep').sort((a, b) => b.name.localeCompare(a.name)) : [];
     try { const a = idx ? JSON.parse(idx) : []; S.total = a.length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
   } catch (e) { S.err = e.message; }
   S.loading = false; rerender();
 }
 
+// GitHub가 쓰는 파일 지문(git blob SHA-1)과 같은 값 → 업로드함·처리 완료 목록과 비교해 같은 파일이면 안 올림
+async function blobSha(f) {
+  const buf = new Uint8Array(await f.arrayBuffer());
+  const head = new TextEncoder().encode('blob ' + buf.length + '\0');
+  const all = new Uint8Array(head.length + buf.length); all.set(head); all.set(buf, head.length);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-1', all))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
 const b64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => no(new Error('파일을 읽지 못했어요')); r.readAsDataURL(f); });
 const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
 const safeName = n => n.replace(/[\\/:*?"<>|#%]/g, '_').replace(/\s+/g, ' ').trim();
@@ -60,9 +68,16 @@ async function upload(files) {
   S.busy = true; S.err = '';
   S.items = files.map(f => ({ name: f.name, st: !OK_EXT.test(f.name) ? 'skip' : f.size > MAX ? 'big' : 'wait' }));
   rerender();
+  await refresh(); // 다른 PC에서 방금 올린 것까지 반영한 최신 목록으로 비교
+  const inInbox = new Map((S.list || []).map(f => [f.sha, f.name])); const seen = new Set();
   const st = stamp();
   for (let i = 0; i < files.length; i++) {
     const it = S.items[i]; if (it.st !== 'wait') continue;
+    it.st = 'chk'; rerender();
+    let sha = ''; try { sha = await blobSha(files[i]); } catch (e) {}
+    if (sha && (inInbox.has(sha) || seen.has(sha))) { it.st = 'dupIn'; it.msg = inInbox.has(sha) ? '업로드함에 이미 있어요: ' + inInbox.get(sha).replace(/^\d{8}-\d{6}_/, '') : '같은 파일을 두 번 골랐어요'; rerender(); continue; }
+    if (sha && S.done[sha]) { it.st = 'dupDone'; it.msg = '이미 문제은행에 들어간 시험지예요 (' + (S.done[sha].at || '') + ' 처리)'; rerender(); continue; }
+    if (sha) seen.add(sha);
     it.st = 'up'; rerender();
     try {
       const content = await b64(files[i]);
@@ -98,7 +113,7 @@ async function saveTok(v) {
   if (tok()) refresh();
 }
 
-const ST = { wait: ['대기', '#6b6f86'], up: ['올리는 중…', '#2b54d6'], ok: ['완료', '#1a7f4b'], fail: ['실패', '#c62828'], skip: ['지원 안 하는 형식', '#b26a00'], big: ['25MB 초과', '#b26a00'] };
+const ST = { chk: ['확인 중…', '#6b6f86'], dupIn: ['중복 · 안 올림', '#b26a00'], dupDone: ['처리 완료된 파일 · 안 올림', '#b26a00'], wait: ['대기', '#6b6f86'], up: ['올리는 중…', '#2b54d6'], ok: ['완료', '#1a7f4b'], fail: ['실패', '#c62828'], skip: ['지원 안 하는 형식', '#b26a00'], big: ['25MB 초과', '#b26a00'] };
 
 export function bankInit(fn, fs) {
   rerender = fn; FS = fs;
@@ -119,6 +134,9 @@ export function bankInit(fn, fs) {
   document.addEventListener('dragover', e => { const z = e.target.closest && e.target.closest('#bkDrop'); if (z) { e.preventDefault(); z.classList.add('on'); } });
   document.addEventListener('dragleave', e => { const z = e.target.closest && e.target.closest('#bkDrop'); if (z) z.classList.remove('on'); });
   document.addEventListener('drop', e => { const z = e.target.closest && e.target.closest('#bkDrop'); if (z) { e.preventDefault(); z.classList.remove('on'); upload(e.dataTransfer.files); } });
+  const onBank = () => !!document.getElementById('bkDrop');
+  setInterval(() => { if (onBank() && document.visibilityState === 'visible' && !S.busy) refresh(); }, 60000);
+  window.addEventListener('focus', () => { if (onBank() && !S.busy) refresh(); });
   const st = document.createElement('style');
   st.textContent = '#bkDrop{border:2px dashed var(--line);border-radius:16px;padding:34px 16px;text-align:center;background:#fbfcff;cursor:pointer;transition:.15s}#bkDrop.on,#bkDrop:hover{border-color:var(--pri);background:#eef2ff}#bkDrop b{display:block;font-size:17px;margin-bottom:6px}.bksj{display:inline-block;font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 6px;background:#e6eaff;color:#2b54d6}.bksj.sc{background:#e6f4ec;color:#1a7f4b}.bksj.au{background:var(--soft);color:#6b6f86}.bkrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.bkrow:first-child{border-top:0}.bkrow .nm{flex:1;min-width:0;overflow-wrap:anywhere}.bkst{font-weight:700;font-size:13px;white-space:nowrap}.bksteps{margin:6px 0 0 18px;line-height:1.9;font-size:14px}.bksteps code{background:var(--soft);padding:1px 6px;border-radius:6px}';
   document.head.appendChild(st);
@@ -142,6 +160,6 @@ export function pBank() {
     '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap"><b style="font-size:14px">과목</b><div class="seg">' + [['', '자동 판단'], ['수학', '수학'], ['과학', '과학']].map(([k, l]) => '<button data-bk="subj" data-v="' + k + '" class="' + (S.subj === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><span class="sub">고르지 않으면 Claude가 내용을 보고 정해요</span></div>' +
     '<div id="bkDrop" data-bk="pick"><b>' + (S.busy ? '올리는 중…' : (S.subj ? S.subj + ' ' : '') + '시험지 파일을 여기에 끌어다 놓거나 눌러서 고르세요') + '</b><span class="sub">HWP·PDF·사진 · 여러 개 한 번에 · 문제만 있는 파일도 괜찮아요 · HWP가 있으면 HWP가 가장 정확해요</span></div>' +
     (S.err ? '<p class="err">' + esc(S.err) + '</p>' : '') + '</section>' + items +
-    '<section class="card"><h2>업로드함 <span class="sub">처리 대기 ' + (S.list ? S.list.length : '…') + '개</span><button class="btn xs ghost" data-bk="refresh" style="float:right">새로고침</button></h2>' + list + '</section>' +
+    '<section class="card"><h2>업로드함 <span class="sub">처리 대기 ' + (S.list ? S.list.length : '…') + '개 · 어느 PC에서 올린 것이든 같이 보여요 · 매시간 자동 처리</span><button class="btn xs ghost" data-bk="refresh" style="float:right">새로고침</button></h2>' + list + '</section>' +
     '<p class="sub" style="margin-top:8px">접근 키는 원장님 계정에 저장돼 있어요 · <a href="#" data-bk="tokReset">접근 키 다시 설정</a></p>';
 }
