@@ -1,4 +1,4 @@
-// 문제은행 업로드함 (PC 관리자 전용)
+// 문제은행 업로드함 (PC 관리자 전용) · 수학·과학
 // 시험지(HWP·PDF·사진)를 비공개 GitHub 저장소 themilchak-math/math-bank 의 inbox/ 폴더에 올려요.
 // 올린 파일은 Claude에게 "업로드함 처리해"라고 하면 단원·유형 분류 → 중복 판별 → 문제은행 저장 후 originals/로 옮겨져요.
 // 접근 키(GitHub 토큰)는 이 PC 브라우저에만 저장돼요 (코드·서버·Firebase에는 저장 안 함).
@@ -8,7 +8,7 @@ const TK = 'mathBankToken';
 const MAX = 25 * 1024 * 1024; // 파일 하나 최대 25MB
 const OK_EXT = /\.(hwp|hwpx|pdf|jpg|jpeg|png|heic|webp|zip)$/i;
 
-const S = { loading: false, list: null, total: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
+const S = { subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
 let rerender = () => {};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const tok = () => { try { return localStorage.getItem(TK) || ''; } catch (e) { return ''; } };
@@ -30,7 +30,7 @@ async function refresh() {
   try {
     const [l, idx] = await Promise.all([gh('inbox'), gh('index.json', {}, true)]);
     S.list = Array.isArray(l) ? l.filter(f => f.type === 'file' && f.name !== '.gitkeep').sort((a, b) => b.name.localeCompare(a.name)) : [];
-    try { S.total = idx ? JSON.parse(idx).length : 0; } catch (e) { S.total = null; }
+    try { const a = idx ? JSON.parse(idx) : []; S.total = a.length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
   } catch (e) { S.err = e.message; }
   S.loading = false; rerender();
 }
@@ -51,7 +51,7 @@ async function upload(files) {
     it.st = 'up'; rerender();
     try {
       const content = await b64(files[i]);
-      await gh('inbox/' + st + '_' + safeName(files[i].name), { method: 'PUT', body: JSON.stringify({ message: '업로드함: ' + files[i].name, content }) });
+      await gh('inbox/' + st + '_' + (S.subj ? S.subj + '_' : '') + safeName(files[i].name), { method: 'PUT', body: JSON.stringify({ message: '업로드함: ' + (S.subj ? '[' + S.subj + '] ' : '') + files[i].name, content }) });
       it.st = 'ok';
     } catch (e) { it.st = 'fail'; it.msg = e.message; }
     rerender();
@@ -97,6 +97,7 @@ export function bankInit(fn) {
     else if (a === 'delYes') del(v);
     else if (a === 'tokSave') saveTok((document.getElementById('bkTok') || {}).value);
     else if (a === 'tokReset') { try { localStorage.removeItem(TK); } catch (x) {} S.list = null; S.items = []; rerender(); }
+    else if (a === 'subj') { S.subj = v; rerender(); }
     else if (a === 'clearDone') { S.items = []; rerender(); }
   });
   document.addEventListener('change', e => { if (e.target && e.target.id === 'bkFile') { upload(e.target.files); e.target.value = ''; } });
@@ -104,12 +105,12 @@ export function bankInit(fn) {
   document.addEventListener('dragleave', e => { const z = e.target.closest && e.target.closest('#bkDrop'); if (z) z.classList.remove('on'); });
   document.addEventListener('drop', e => { const z = e.target.closest && e.target.closest('#bkDrop'); if (z) { e.preventDefault(); z.classList.remove('on'); upload(e.dataTransfer.files); } });
   const st = document.createElement('style');
-  st.textContent = '#bkDrop{border:2px dashed var(--line);border-radius:16px;padding:34px 16px;text-align:center;background:#fbfcff;cursor:pointer;transition:.15s}#bkDrop.on,#bkDrop:hover{border-color:var(--pri);background:#eef2ff}#bkDrop b{display:block;font-size:17px;margin-bottom:6px}.bkrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.bkrow:first-child{border-top:0}.bkrow .nm{flex:1;min-width:0;overflow-wrap:anywhere}.bkst{font-weight:700;font-size:13px;white-space:nowrap}.bksteps{margin:6px 0 0 18px;line-height:1.9;font-size:14px}.bksteps code{background:var(--soft);padding:1px 6px;border-radius:6px}';
+  st.textContent = '#bkDrop{border:2px dashed var(--line);border-radius:16px;padding:34px 16px;text-align:center;background:#fbfcff;cursor:pointer;transition:.15s}#bkDrop.on,#bkDrop:hover{border-color:var(--pri);background:#eef2ff}#bkDrop b{display:block;font-size:17px;margin-bottom:6px}.bksj{display:inline-block;font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 6px;background:#e6eaff;color:#2b54d6}.bksj.sc{background:#e6f4ec;color:#1a7f4b}.bksj.au{background:var(--soft);color:#6b6f86}.bkrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.bkrow:first-child{border-top:0}.bkrow .nm{flex:1;min-width:0;overflow-wrap:anywhere}.bkst{font-weight:700;font-size:13px;white-space:nowrap}.bksteps{margin:6px 0 0 18px;line-height:1.9;font-size:14px}.bksteps code{background:var(--soft);padding:1px 6px;border-radius:6px}';
   document.head.appendChild(st);
 }
 
 export function pBank() {
-  if (!tok()) return '<h1>문제은행 업로드<span class="sub">시험지를 올리면 Claude가 단원·유형별로 분류해 문제은행에 쌓아요</span></h1>' +
+  if (!tok()) return '<h1>문제은행 업로드<span class="sub">수학·과학 시험지를 올리면 Claude가 단원·유형별로 분류해 문제은행에 쌓아요</span></h1>' +
     '<section class="card"><h2>처음 한 번만: 접근 키 설정</h2><p class="sub">이 PC에서 비공개 문제은행 저장소(math-bank)에 파일을 올리려면 GitHub 접근 키가 필요해요. 키는 이 PC 브라우저에만 저장돼요.</p>' +
     '<ol class="bksteps"><li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank">GitHub 접근 키 만들기</a> 열기 (themilchak-math 로그인)</li><li>Token name: <code>문제은행 업로드</code> · Expiration: 1년</li><li>Repository access: <b>Only select repositories</b> → <code>math-bank</code>만 선택</li><li>Permissions → Repository → <b>Contents: Read and write</b></li><li>[Generate token] → 나온 키(github_pat_…)를 복사해 아래에 붙여넣기</li></ol>' +
     '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input id="bkTok" type="password" placeholder="github_pat_로 시작하는 키 붙여넣기" autocomplete="off" style="flex:1;min-width:260px"><button class="btn" data-bk="tokSave"' + (S.tokBusy ? ' disabled' : '') + '>' + (S.tokBusy ? '확인 중…' : '저장') + '</button></div>' +
@@ -118,11 +119,12 @@ export function pBank() {
   const items = S.items.length ? '<section class="card"><h2>방금 올린 파일 <button class="btn xs ghost" data-bk="clearDone" style="float:right"' + (S.busy ? ' disabled' : '') + '>지우기</button></h2>' +
     S.items.map(it => '<div class="bkrow"><span class="nm">' + esc(it.name) + (it.msg ? '<br><small class="err">' + esc(it.msg) + '</small>' : '') + '</span><span class="bkst" style="color:' + ST[it.st][1] + '">' + ST[it.st][0] + '</span></div>').join('') + '</section>' : '';
   const list = S.list === null ? '<p class="sub">불러오는 중…</p>' : !S.list.length ? '<p class="empty">업로드함이 비어 있어요. 처리된 시험지는 문제은행으로 옮겨져요.</p>' :
-    S.list.map(f => '<div class="bkrow"><span class="nm">' + esc(f.name.replace(/^\d{8}-\d{6}_/, '')) + ' <small class="sub">' + size(f.size) + ' · ' + esc(f.name.slice(0, 4) + '-' + f.name.slice(4, 6) + '-' + f.name.slice(6, 8)) + '</small></span>' +
-      (S.delAsk === f.name ? '<span class="sub">업로드함에서 뺄까요?</span><button class="btn xs" data-bk="delYes" data-v="' + esc(f.name) + '">빼기</button><button class="btn xs ghost" data-bk="delNo">취소</button>' : '<button class="btn xs ghost" data-bk="delAsk" data-v="' + esc(f.name) + '"' + (S.busy ? ' disabled' : '') + '>빼기</button>') + '</div>').join('');
-  return '<h1>문제은행 업로드<span class="sub">시험지를 올려 두고 Claude에게 "업로드함 처리해"라고 하면 분류·중복 확인·저장까지 해요' + (S.total != null ? ' · 현재 문제은행 <b>' + S.total + '문항</b>' : '') + '</span></h1>' +
+    S.list.map(f => { const m = /^\d{8}-\d{6}_(?:(수학|과학)_)?(.*)$/.exec(f.name) || [0, '', f.name]; return '<div class="bkrow"><span class="nm">' + (m[1] ? '<span class="bksj ' + (m[1] === '과학' ? 'sc' : '') + '">' + m[1] + '</span> ' : '<span class="bksj au">자동</span> ') + esc(m[2]) + ' <small class="sub">' + size(f.size) + ' · ' + esc(f.name.slice(0, 4) + '-' + f.name.slice(4, 6) + '-' + f.name.slice(6, 8)) + '</small></span>' +
+      (S.delAsk === f.name ? '<span class="sub">업로드함에서 뺄까요?</span><button class="btn xs" data-bk="delYes" data-v="' + esc(f.name) + '">빼기</button><button class="btn xs ghost" data-bk="delNo">취소</button>' : '<button class="btn xs ghost" data-bk="delAsk" data-v="' + esc(f.name) + '"' + (S.busy ? ' disabled' : '') + '>빼기</button>') + '</div>'; }).join('');
+  return '<h1>문제은행 업로드<span class="sub">수학·과학 시험지를 올려 두고 Claude에게 "업로드함 처리해"라고 하면 분류·중복 확인·저장까지 해요' + (S.total != null ? ' · 현재 문제은행 <b>' + ['수학', '과학'].map(k => k + ' ' + ((S.bySubj || {})[k] || 0)).join(' · ') + '문항</b>' : '') + '</span></h1>' +
     '<section class="card"><input id="bkFile" type="file" multiple accept=".hwp,.hwpx,.pdf,.jpg,.jpeg,.png,.heic,.webp,.zip" hidden>' +
-    '<div id="bkDrop" data-bk="pick"><b>' + (S.busy ? '올리는 중…' : '여기에 시험지 파일을 끌어다 놓거나 눌러서 고르세요') + '</b><span class="sub">HWP·PDF·사진 · 여러 개 한 번에 · 문제만 있는 파일도 괜찮아요 · HWP가 있으면 HWP가 가장 정확해요</span></div>' +
+    '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap"><b style="font-size:14px">과목</b><div class="seg">' + [['', '자동 판단'], ['수학', '수학'], ['과학', '과학']].map(([k, l]) => '<button data-bk="subj" data-v="' + k + '" class="' + (S.subj === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><span class="sub">고르지 않으면 Claude가 내용을 보고 정해요</span></div>' +
+    '<div id="bkDrop" data-bk="pick"><b>' + (S.busy ? '올리는 중…' : (S.subj ? S.subj + ' ' : '') + '시험지 파일을 여기에 끌어다 놓거나 눌러서 고르세요') + '</b><span class="sub">HWP·PDF·사진 · 여러 개 한 번에 · 문제만 있는 파일도 괜찮아요 · HWP가 있으면 HWP가 가장 정확해요</span></div>' +
     (S.err ? '<p class="err">' + esc(S.err) + '</p>' : '') + '</section>' + items +
     '<section class="card"><h2>업로드함 <span class="sub">처리 대기 ' + (S.list ? S.list.length : '…') + '개</span><button class="btn xs ghost" data-bk="refresh" style="float:right">새로고침</button></h2>' + list + '</section>' +
     '<p class="sub" style="margin-top:8px">접근 키는 이 PC에만 저장돼 있어요 · <a href="#" data-bk="tokReset">접근 키 다시 설정</a></p>';
