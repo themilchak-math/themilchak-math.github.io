@@ -11,7 +11,7 @@ const TK = 'mathBankToken'; // 예전 버전(브라우저 저장) 키 → 계정
 const MAX = 25 * 1024 * 1024; // 파일 하나 최대 25MB
 const OK_EXT = /\.(hwp|hwpx|pdf|jpg|jpeg|png|heic|webp|zip)$/i;
 
-const S = { idx: [], tax: null, goal: 60, goalLv: 5, flagged: [], noAns: 0, done: {}, key: undefined, subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
+const S = { idx: [], tax: null, seed: 2, sem: '', openU: '', flagged: [], noAns: 0, done: {}, key: undefined, subj: '', loading: false, list: null, total: null, bySubj: null, busy: false, items: [], err: '', delAsk: '', tokErr: '', tokBusy: false };
 let rerender = () => {}; let FS = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const tok = () => S.key || '';
@@ -22,7 +22,7 @@ async function loadKey() {
   try {
     const d = await FS.getDoc(keyRef());
     S.key = d.exists() ? (d.data().t || '') : '';
-    if (d.exists() && d.data().goal) { S.goal = +d.data().goal.n || 60; S.goalLv = +d.data().goal.lv || 5; }
+    if (d.exists() && d.data().goal && d.data().goal.seed) S.seed = +d.data().goal.seed || 2;
     let old = ''; try { old = localStorage.getItem(TK) || ''; } catch (e) {}
     if (old) { if (!S.key) { await FS.setDoc(keyRef(), { t: old, at: Date.now() }); S.key = old; } try { localStorage.removeItem(TK); } catch (e) {} }
   } catch (e) { S.key = ''; S.tokErr = '접근 키를 불러오지 못했어요: ' + (e.code || e.message); }
@@ -130,7 +130,9 @@ export function bankInit(fn, fs) {
     else if (a === 'tokSave') saveTok((document.getElementById('bkTok') || {}).value);
     else if (a === 'tokReset') { FS.deleteDoc(keyRef()).catch(() => {}); S.key = ''; S.list = null; S.items = []; rerender(); }
     else if (a === 'subj') { S.subj = v; rerender(); }
-    else if (a === 'goalSave') { const n = Math.max(10, +(document.getElementById('bkGoal') || {}).value || 60), lv = Math.max(0, +(document.getElementById('bkGoalLv') || {}).value || 0); S.goal = n; S.goalLv = lv; FS.setDoc(keyRef(), { goal: { n, lv } }, { merge: true }).catch(() => {}); rerender(); }
+    else if (a === 'goalSave') { const n = Math.max(1, Math.min(50, +(document.getElementById('bkSeed') || {}).value || 2)); S.seed = n; FS.setDoc(keyRef(), { goal: { seed: n } }, { merge: true }).catch(() => {}); rerender(); }
+    else if (a === 'sem') { S.sem = v; S.openU = ''; rerender(); }
+    else if (a === 'unit') { S.openU = S.openU === v ? '' : v; rerender(); }
     else if (a === 'clearDone') { S.items = []; rerender(); }
   });
   document.addEventListener('change', e => { if (e.target && e.target.id === 'bkFile') { upload(e.target.files); e.target.value = ''; } });
@@ -145,45 +147,57 @@ export function bankInit(fn, fs) {
   document.head.appendChild(st);
 }
 
-// ── 문제은행 현황: 과목 › 학기 › 단원 × 난이도(1~5) ──
-// '단독 사용 가능' 기준: 단원마다 쓸 수 있는 문항(확인 필요 제외)이 목표 수 이상이고, 난이도 1~5 각각 최소 개수 이상
-function semOf(code) {
-  const sc = code.startsWith('SC.'), c = sc ? code.slice(3) : code;
-  const m = /^M(\d)(?:-(\d))?/.exec(c); if (m) return { subj: sc ? '과학' : '수학', sem: '중' + m[1] + (m[2] ? '-' + m[2] : ''), ord: +m[1] * 10 + (+m[2] || 0) };
-  const h = /^H-([^.]+)/.exec(c); return { subj: sc ? '과학' : '수학', sem: h ? '고 ' + h[1] : c.split('.')[0], ord: 100 };
+// ── 문제은행 현황: 전체 단원(문제 0개 포함) × 유형 커버리지 × 난이도 1~5 ──
+// 유사문항으로 연습량을 채우므로 '단독 사용 가능' = 그 단원의 모든 유형에 씨앗 문항이 기준 개수 이상
+const SEM_ORDER = ['M1-1', 'M1-2', 'M2-1', 'M2-2', 'M3-1', 'M3-2', 'H-공통수학1', 'H-공통수학2', 'H-대수', 'H-미적분I', 'H-확률과통계', 'H-미적분II', 'H-기하'];
+const semName = s => s.startsWith('M') ? '중' + s.slice(1) : s.startsWith('H-') ? '고 ' + s.slice(2) : s;
+const semOfCode = code => { const c = code.startsWith('SC.') ? code.slice(3) : code; return c.split('.')[0]; };
+function bankModel() {
+  const units = (S.tax && S.tax.units) || {}; const M = {};
+  const ensure = (code) => { if (M[code]) return M[code]; const u = units[code] || { name: code, types: [] }; const subj = code.startsWith('SC.') ? '과학' : '수학';
+    return (M[code] = { code, subj, sem: u.sem || semOfCode(code), big: u.big || '', name: u.name, types: Object.fromEntries((u.types || []).map(t => [t, { n: 0, qs: [] }])), lv: [0, 0, 0, 0, 0], n: 0, bad: 0 }); };
+  Object.keys(units).forEach(ensure);
+  S.idx.forEach(q => { const m = ensure(q.unit || '?'); if (q.status === '확인 필요') { m.bad++; return; } m.n++; m.lv[Math.min(5, Math.max(1, +q.level || 3)) - 1]++; const t = m.types[q.type] || (m.types[q.type] = { n: 0, qs: [] }); t.n++; t.qs.push(q); });
+  Object.values(M).forEach(m => { const ts = Object.values(m.types); m.tTot = ts.length; m.tHave = ts.filter(t => t.n > 0).length; m.ready = m.tTot > 0 && ts.every(t => t.n >= S.seed); });
+  return M;
 }
 function kpiHtml() {
   if (S.total == null) return '<div class="kpis"><div><b>…</b><span>문제은행 불러오는 중</span></div></div>';
-  const rows = {}; S.idx.forEach(q => { if (q.status === '확인 필요') return; const r = rows[q.unit] || (rows[q.unit] = { n: 0, lv: [0, 0, 0, 0, 0] }); r.n++; r.lv[Math.min(5, Math.max(1, +q.level || 3)) - 1]++; });
-  const us = Object.values(rows); const rd = us.filter(r => r.n >= S.goal && r.lv.every(x => x >= S.goalLv)).length;
+  const M = Object.values(bankModel()).filter(m => m.subj === '수학');
+  const tT = M.reduce((a, m) => a + m.tTot, 0), tH = M.reduce((a, m) => a + m.tHave, 0), rd = M.filter(m => m.ready).length;
   const t = (n, l, sub, col) => '<div><b' + (col ? ' style="color:' + col + '"' : '') + '>' + n + (sub ? '<small style="font-size:14px;font-weight:600;color:var(--sub);margin-left:6px">' + sub + '</small>' : '') + '</b><span>' + l + '</span></div>';
   return '<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">' +
     t(S.total, '전체 문항') + t((S.bySubj || {})['수학'] || 0, '수학') + t((S.bySubj || {})['과학'] || 0, '과학') +
-    t(rd, '단독 사용 가능 단원', '/ ' + us.length) + t(S.list ? S.list.length : '…', '처리 대기 파일') + t(S.flagged.length, '오류 확인 필요', '', S.flagged.length ? '#c62828' : '') + '</div>';
+    t(tH, '수학 유형 커버', '/ ' + tT) + t(rd, '단독 사용 가능 단원', '/ ' + M.length) + t(S.list ? S.list.length : '…', '처리 대기 파일') + t(S.flagged.length, '오류 확인 필요', '', S.flagged.length ? '#c62828' : '') + '</div>';
 }
 function statsHtml() {
-  const units = (S.tax && S.tax.units) || {}; const rows = {};
-  S.idx.forEach(q => { const u = q.unit || '?'; const r = rows[u] || (rows[u] = { lv: [0, 0, 0, 0, 0], n: 0, bad: 0 }); if (q.status === '확인 필요') { r.bad++; return; } r.n++; const l = Math.min(5, Math.max(1, +q.level || 3)); r.lv[l - 1]++; });
-  const tree = {};
-  Object.keys(rows).forEach(u => { const g = semOf(u); ((tree[g.subj] || (tree[g.subj] = {}))[g.sem] || (tree[g.subj][g.sem] = { ord: g.ord, us: [] })).us.push(u); });
-  const ready = r => r.n >= S.goal && r.lv.every(x => x >= S.goalLv);
-  const cell = (x, lo) => '<td style="text-align:center' + (x < lo ? ';color:#c62828;font-weight:700' : '') + '">' + x + '</td>';
-  const th = '<tr><th style="text-align:left">단원</th>' + [1, 2, 3, 4, 5].map(i => '<th title="' + esc(((S.tax || {}).difficulty || {})[i] || '') + '">' + i + '</th>').join('') + '<th>합계</th><th>단독 사용</th></tr>';
-  let out = '';
-  ['수학', '과학'].forEach(sj => {
-    const sems = tree[sj] || {}; const keys = Object.keys(sems).sort((a, b) => sems[a].ord - sems[b].ord || a.localeCompare(b));
-    const tot = keys.reduce((k, s) => k + sems[s].us.reduce((a, u) => a + rows[u].n, 0), 0);
-    out += '<h3 style="margin:14px 0 6px;font-size:15px"><span class="bksj' + (sj === '과학' ? ' sc' : '') + '">' + sj + '</span> ' + tot + '문항</h3>';
-    if (!keys.length) { out += '<p class="sub">아직 없어요</p>'; return; }
-    keys.forEach(sem => {
-      const ord = Object.keys(units); const us = sems[sem].us.sort((a, b) => ((ord.indexOf(a) + 1) || 999) - ((ord.indexOf(b) + 1) || 999) || a.localeCompare(b)); const rd = us.filter(u => ready(rows[u])).length; const n = us.reduce((a, u) => a + rows[u].n, 0);
-      out += '<div style="overflow-x:auto;margin-bottom:10px"><table class="kv" style="width:100%;font-size:13px;border-collapse:collapse"><caption style="text-align:left;font-weight:700;padding:4px 0">' + esc(sem) + ' · ' + n + '문항 · 단원 ' + us.length + '개 중 ' + rd + '개 준비됨</caption>' + th +
-        us.map(u => { const r = rows[u]; const nm = (units[u] || {}).name || u; const pct = Math.min(100, Math.round(r.n / S.goal * 100));
-          return '<tr><td>' + esc(nm) + (r.bad ? ' <small class="err">확인 필요 ' + r.bad + '</small>' : '') + '</td>' + r.lv.map(x => cell(x, S.goalLv)).join('') + '<td style="text-align:center;font-weight:700">' + r.n + '</td><td style="min-width:120px">' + (ready(r) ? '<b style="color:#1a7f4b">✓ 가능</b>' : '<div style="background:var(--soft);border-radius:6px;height:8px;overflow:hidden"><div style="width:' + pct + '%;height:8px;background:var(--pri)"></div></div><small class="sub">' + r.n + '/' + S.goal + '</small>') + '</td></tr>'; }).join('') + '</table></div>';
-    });
+  const M = bankModel(); const all = Object.values(M);
+  const sems = [...new Set(all.map(m => m.subj + '|' + m.sem))].sort((a, b) => { const [sa, xa] = a.split('|'), [sb, xb] = b.split('|'); return (sa === sb ? 0 : sa === '수학' ? -1 : 1) || (((SEM_ORDER.indexOf(xa) + 1) || 99) - ((SEM_ORDER.indexOf(xb) + 1) || 99)) || xa.localeCompare(xb); });
+  if (!S.sem || !sems.includes(S.sem)) { const best = sems.map(k => [k, all.filter(m => m.subj + '|' + m.sem === k).reduce((a, m) => a + m.n, 0)]).sort((a, b) => b[1] - a[1])[0]; S.sem = best ? best[0] : sems[0]; }
+  const semStat = k => { const us = all.filter(m => m.subj + '|' + m.sem === k); const tT = us.reduce((a, m) => a + m.tTot, 0), tH = us.reduce((a, m) => a + m.tHave, 0); return { us, n: us.reduce((a, m) => a + m.n, 0), pct: tT ? Math.round(tH / tT * 100) : 0, tT, tH, rd: us.filter(m => m.ready).length }; };
+  const tabs = '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px">' + sems.map(k => { const st = semStat(k); const [sj, sm] = k.split('|');
+    return '<button class="tsb' + (S.sem === k ? ' on' : '') + '" data-bk="sem" data-v="' + esc(k) + '">' + (sj === '과학' ? '과학 ' : '') + esc(semName(sm)) + ' <small>' + st.n + '문항 · 유형 ' + st.pct + '%</small></button>'; }).join('') + '</div>';
+  const cur = semStat(S.sem); const [sj] = S.sem.split('|');
+  const lvc = (x) => '<td style="text-align:center;color:' + (x ? 'inherit' : '#b8bccb') + '">' + x + '</td>';
+  let body = '';
+  if (sj === '과학' && !cur.us.some(m => m.tTot)) body = '<p class="sub">과학 단원·유형 목록은 첫 과학 시험지가 들어올 때 만들어져요.</p>';
+  let lastBig = null;
+  cur.us.forEach(m => {
+    if (m.big !== lastBig) { body += '<tr><td colspan="9" style="background:var(--soft);font-weight:800;padding:6px 8px">' + esc(m.big || '기타') + '</td></tr>'; lastBig = m.big; }
+    const open = S.openU === m.code; const pct = m.tTot ? Math.round(m.tHave / m.tTot * 100) : 0;
+    body += '<tr data-bk="unit" data-v="' + esc(m.code) + '" style="cursor:pointer' + (open ? ';background:#f5f7ff' : '') + '"><td>' + (open ? '▾ ' : '▸ ') + esc(m.name) + (m.bad ? ' <small class="err">확인 필요 ' + m.bad + '</small>' : '') + '</td>' +
+      '<td style="text-align:center;white-space:nowrap">' + m.tHave + '/' + m.tTot + '</td>' + m.lv.map(lvc).join('') + '<td style="text-align:center;font-weight:700">' + m.n + '</td>' +
+      '<td style="min-width:110px">' + (m.ready ? '<b style="color:#1a7f4b">✓ 가능</b>' : '<div style="background:var(--soft);border-radius:6px;height:8px;overflow:hidden"><div style="width:' + pct + '%;height:8px;background:var(--pri)"></div></div><small class="sub">유형 ' + pct + '%</small>') + '</td></tr>';
+    if (open) {
+      body += '<tr><td colspan="9" style="padding:8px 8px 12px 22px;background:#fbfcff">' + Object.entries(m.types).map(([tn, t]) =>
+        '<div style="display:flex;gap:8px;align-items:baseline;padding:3px 0;border-bottom:1px dashed var(--line)"><span style="flex:1">' + esc(tn) + '</span><b style="color:' + (t.n >= S.seed ? '#1a7f4b' : t.n ? '#b26a00' : '#c62828') + '">' + t.n + '</b>' +
+        (t.qs.length ? '<small class="sub" style="flex:2">' + t.qs.map(q => esc(q.source) + ' ' + q.no + '번 · Lv' + (q.level || '?')).join(' / ') + '</small>' : '<small class="sub" style="flex:2">아직 없음 — 이 유형이 있는 시험지가 필요해요</small>') + '</div>').join('') + '</td></tr>';
+    }
   });
-  return '<section class="card"><h2>문제은행 현황 <span class="sub">과목 › 학기 › 단원별, 난이도 1(기초)~5(최상) · 확인 필요 문항은 빼고 셈</span></h2>' +
-    '<p class="sub" style="margin:4px 0 8px">단독 사용 기준: 단원마다 <input id="bkGoal" type="number" min="10" max="2000" value="' + S.goal + '" style="width:70px;min-height:30px;padding:2px 6px"> 문항 이상, 난이도마다 <input id="bkGoalLv" type="number" min="0" max="200" value="' + S.goalLv + '" style="width:56px;min-height:30px;padding:2px 6px"> 문항 이상 <button class="btn xs ghost" data-bk="goalSave">기준 저장</button> · 빨간 숫자 = 그 난이도가 부족</p>' + out + '</section>';
+  return '<section class="card"><h2>문제은행 현황 <span class="sub">전체 단원 · 유형 커버리지 · 난이도 1(기초)~5(최상) · 단원을 누르면 유형별 문제가 보여요</span></h2>' +
+    '<p class="sub" style="margin:4px 0 0">단독 사용 기준: 단원의 <b>모든 유형</b>에 원본(씨앗) 문항이 <input id="bkSeed" type="number" min="1" max="50" value="' + S.seed + '" style="width:56px;min-height:30px;padding:2px 6px"> 개 이상 — 연습량은 유사문항으로 채워요 <button class="btn xs ghost" data-bk="goalSave">기준 저장</button></p>' + tabs +
+    '<div style="font-weight:700;margin-bottom:6px">' + (sj === '과학' ? '과학 ' : '') + esc(semName(S.sem.split('|')[1])) + ' · ' + cur.n + '문항 · 유형 ' + cur.tH + '/' + cur.tT + ' (' + cur.pct + '%) · 단원 ' + cur.us.length + '개 중 ' + cur.rd + '개 준비됨</div>' +
+    '<div style="overflow-x:auto"><table class="kv" style="width:100%;font-size:13px;border-collapse:collapse"><tr><th style="text-align:left">단원</th><th>유형</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>합계</th><th>단독 사용</th></tr>' + body + '</table></div></section>';
 }
 
 export function pBank() {
