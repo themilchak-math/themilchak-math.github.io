@@ -288,8 +288,14 @@ export function pBank() {
     '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input id="bkTok" type="password" placeholder="github_pat_로 시작하는 키 붙여넣기" autocomplete="off" style="flex:1;min-width:260px"><button class="btn" data-bk="tokSave"' + (S.tokBusy ? ' disabled' : '') + '>' + (S.tokBusy ? '확인 중…' : '저장') + '</button></div>' +
     (S.tokErr ? '<p class="err">' + esc(S.tokErr) + '</p>' : '') + '</section>';
   if (S.list === null && !S.err) setTimeout(refresh, 0);
-  const items = S.items.length ? '<section class="card"><h2>방금 올린 파일 <button class="btn xs ghost" data-bk="clearDone" style="float:right"' + (S.busy ? ' disabled' : '') + '>지우기</button></h2>' +
-    S.items.map(it => '<div class="bkrow"><span class="nm">' + esc(it.name) + (it.msg ? '<br><small class="err">' + esc(it.msg) + '</small>' : '') + '</span><span class="bkst" style="color:' + ST[it.st][1] + '">' + ST[it.st][0] + '</span></div>').join('') + '</section>' : '';
+  // 방금 올린 파일: 이름 없이 진행 막대 + 퍼센트 + 결과 개수만
+  const it = S.items, nAll = it.length;
+  const cnt = k => it.filter(x => k.includes(x.st)).length;
+  const nOk = cnt(['ok']), nDup = cnt(['dupIn', 'dupDone']), nBad = cnt(['fail', 'skip', 'big']), nDone = nOk + nDup + nBad;
+  const pct = nAll ? Math.round(nDone / nAll * 100) : 0;
+  const items = nAll ? '<section class="card"><h2>' + (S.busy ? '올리는 중' : '올리기 완료') + ' <span class="sub">파일 ' + nAll + '개</span>' + (S.busy ? '' : '<button class="btn xs ghost" data-bk="clearDone" style="float:right">닫기</button>') + '</h2>' +
+    '<div style="display:flex;align-items:center;gap:12px;margin-top:8px"><div style="flex:1;background:var(--soft);border-radius:10px;height:18px;overflow:hidden"><div style="width:' + pct + '%;height:18px;background:' + (S.busy ? 'var(--pri)' : '#1a7f4b') + ';transition:width .3s"></div></div><b style="font-size:20px;min-width:56px;text-align:right">' + pct + '%</b></div>' +
+    '<p class="sub" style="margin:8px 0 0">' + [nOk ? '올림 ' + nOk + '개' : '', nDup ? '중복이라 건너뜀 ' + nDup + '개' : '', nBad ? '<span class="err">못 올림 ' + nBad + '개</span>' : '', S.busy ? '남은 파일 ' + (nAll - nDone) + '개' : ''].filter(Boolean).join(' · ') + '</p></section>' : '';
   return '<h1>문제은행 업로드<span class="sub">수학·과학 시험지를 올려 두고 Claude에게 "업로드함 처리해"라고 하면 분류·중복 확인·저장까지 해요' + (S.total != null ? ' · 현재 문제은행 <b>' + ['수학', '과학'].map(k => k + ' ' + ((S.bySubj || {})[k] || 0)).join(' · ') + '문항</b>' : '') + '</span></h1>' +
     kpiHtml() +
     '<section class="card"><input id="bkFile" type="file" multiple accept=".hwp,.hwpx,.pdf,.jpg,.jpeg,.png,.heic,.webp,.zip" hidden>' +
