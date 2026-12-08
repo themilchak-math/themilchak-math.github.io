@@ -26,7 +26,7 @@ const fileB64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onl
 /* ---------- GitHub (문제은행 저장소) ---------- */
 const tok = () => X.bankTok();
 async function ghf(path, opt = {}, raw) {
-  const r = await fetch(path.startsWith('http') ? path : GH + path, { ...opt, headers: { Authorization: 'Bearer ' + tok(), Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.headers || {}) } });
+  const r = await fetch(path.startsWith('http') ? path : GH + path, { cache: 'no-store', ...opt, headers: { Authorization: 'Bearer ' + tok(), Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.headers || {}) } });
   if (r.status === 404 && (!opt.method || opt.method === 'GET')) return null;
   if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch (e) { } const er = new Error('GitHub 오류 ' + r.status + (m ? ' · ' + m : '')); er.status = r.status; throw er; }
   return raw === 'blob' ? r.blob() : raw ? r.text() : r.json();
@@ -431,7 +431,7 @@ const WD = '일월화수목금토';
 async function printSet(setId, withAns, sid) {
   const st = S.sets.find(x => x.id === setId); const w = window.open('', '_blank'); if (!w) return X.toast('팝업이 막혀 있어요. 주소창 오른쪽에서 팝업을 허용해 주세요');
   w.document.write('<p style="font:16px sans-serif;padding:20px">시험지를 만드는 중…</p>');
-  await loadBank();
+  S.cache = {}; Object.keys(imgCache).forEach(k => delete imgCache[k]); await loadBank(true); // 인쇄할 때마다 최신 문제은행(그사이 채워진 해설·고친 문항 반영)
   const B = []; for (let i = 0; i < st.qids.length; i++) B.push(await qBlock(st.qids[i], i + 1));
   const stu = sid ? X.stu(sid) || {} : {}; const nm = stu.name || '';
   const dt = st.date ? new Date(st.date + 'T00:00') : new Date();
