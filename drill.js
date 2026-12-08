@@ -237,8 +237,25 @@ async function saveMP() {
   await saveSet({ src: '시험지', title: f.title, date: f.date, subj: f.subj, course: f.course, units: f.units, qids: recs.map(r => r.id), sids: f.sids });
 }
 // HWP 시험지: 업로드함(inbox 브랜치)에 SET-<세트> 표시를 붙여 올리고, 처리되면 sets/<세트>.json 에 문항 id 순서가 생겨요
+// 이미 문제은행에 있는 시험지면(같은 파일 지문 또는 같은 원래 파일 이름) 업로드함을 거치지 않고 바로 출제
+async function blobSha(f) {
+  const buf = new Uint8Array(await f.arrayBuffer()); const head = new TextEncoder().encode('blob ' + buf.length + '\0');
+  const all = new Uint8Array(head.length + buf.length); all.set(head); all.set(buf, head.length);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-1', all))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function knownExam(file) {
+  try {
+    const pj = JSON.parse(await rawText('processed.json') || '{}').files || {}; const sha = await blobSha(file);
+    let hit = pj[sha]; if (!hit) hit = Object.values(pj).find(v => v.name === file.name && v.source && !/^MP-/.test(v.source));
+    if (!hit || !hit.source) return null; await loadBank(true); const src = hit.source, m = new Map();
+    S.idx.forEach(q => { if (q.source === src) m.set(+q.no, q.id); (q.also_in || []).forEach(a => { if (a.startsWith(src + '-')) { const n = +a.slice(src.length + 1); if (n && !m.has(n)) m.set(n, q.dup_of || q.id); } }); });
+    const qids = [...m.keys()].sort((a, b) => a - b).map(n => m.get(n)); return qids.length ? { src, qids } : null;
+  } catch (e) { console.warn('기존 시험지 확인', e); return null; }
+}
 async function saveHwpSet() {
-  const f = S.f; S.busy = '업로드함에 올리는 중…'; rr();
+  const f = S.f; S.busy = '문제은행에 있는 시험지인지 확인 중…'; rr();
+  const k = await knownExam(f.q);
+  if (k) { const id = await saveSet({ src: '시험지', title: f.title || f.q.name.replace(/\.[^.]+$/, ''), date: f.date, subj: f.subj, course: f.course, units: f.units, qids: k.qids, sids: f.sids, file: f.q.name, from: k.src }); S.sets.find(x => x.id === id).instant = true; return id; } S.busy = '업로드함에 올리는 중…'; rr();
   const key = Date.now().toString(36); const id = 'dr_set_' + key;
   const name = stamp() + '_' + f.subj + '_SET-' + key + '_' + f.q.name.replace(/[\\/:*?"<>|#%]/g, '_');
   await ghf('/contents/inbox/' + encodeURIComponent(name), { method: 'PUT', body: JSON.stringify({ message: '출제용 시험지: ' + f.q.name, content: await fileB64(f.q), branch: 'inbox' }) });
@@ -530,7 +547,7 @@ export function drillInit(fn, ctx) {
       else if (a === 'sid') { const u = S.f.sids; S.f.sids = u.includes(v) ? u.filter(x => x !== v) : u.concat([v]); }
       else if (a === 'extract') { S.err = ''; S.ex = null; try { S.ex = await extract(S.f); S.exAns = Object.assign({}, S.ex.ans); } catch (er) { S.err = er.message; if (er.inbox) S.f.q.inbox = true; } S.busy = ''; }
       else if (a === 'exCancel') { S.ex = null; }
-      else if (a === 'hwpSet') { S.err = ''; await loadFS(); await saveHwpSet(); S.busy = ''; const t = S.sets[0].title; S.f = null; S.tab = 'list'; X.toast(t + ' 업로드함에 올렸어요 · 처리되면 출제 목록에 문항이 채워져요'); }
+      else if (a === 'hwpSet') { S.err = ''; await loadFS(); await saveHwpSet(); S.busy = ''; const t = S.sets[0].title; S.f = null; S.tab = 'list'; X.toast(S.sets[0].instant ? t + ' — 문제은행에 있는 시험지라 바로 출제했어요 (' + S.sets[0].qids.length + '문항)' : t + ' 업로드함에 올렸어요 · 처리되면 출제 목록에 문항이 채워져요'); }
       else if (a === 'refresh') { S.busy = '확인 중'; rr(); await loadFS(true); await fillPending(); await loadBank(true); S.busy = ''; }
       else if (a === 'saveMP') { if (!S.f.sids.length && !confirm('학생을 고르지 않았어요. 출제 학생 없이 문제은행에만 저장할까요?')) return; await loadFS(); await saveMP(); S.busy = ''; S.ex = null; const t = S.f.title; S.f = null; S.tab = 'list'; S.open = S.sets[0].id; X.toast(t + ' 저장했어요 · [학생용 시험지]로 인쇄하세요'); }
       else if (a === 'print') return printSet(v, false);
