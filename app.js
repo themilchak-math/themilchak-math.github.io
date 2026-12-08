@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.23.3';
+const APP_VERSION = '2.23.4';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -435,7 +435,7 @@ function tAtt(){
     const ab=absOf(s.id,curDay());const line=!r&&ab?(ab.grp?'미등원 일정 · ':'결석 통보 · ')+ab.reason+(ab.ok?'':' (확인 전)'):!r?'등원 전':r.st==='결석'?'결석 처리됨':'등원 '+r.at+(r.out?' · 하원 '+lateLabel(r.out):lg?' · 학습 정리 완료, 하원 대기':' · 수업 중');
     // 버튼은 꼭 필요한 하나만, 나머지(결석 처리·기록 삭제)는 ⋯ 눌러서
     let act='',more='';
-    if(r&&r.st!=='결석'&&!r.out&&!lg&&isT)act='<button class="btn sm" data-act="logFor" data-id="'+s.id+'">학습 정리</button>';
+    if(r&&r.st!=='결석'&&!r.out&&!lg&&isT)act='<button class="btn sm" data-act="logFor" data-id="'+s.id+'">학습 정리</button> <button class="btn sm ghost" data-act="selfOut" data-id="'+s.id+'" title="자습만 하고 가는 학생: 하원 알림만">자습 하원</button>';
     else if(!r){act='<button class="btn sm" data-act="forceIn" data-id="'+s.id+'">등원</button>';more='<button class="btn sm ghost" data-act="absent" data-id="'+s.id+'">결석 처리</button>'}
     else if(r.st==='결석')act='<button class="btn sm ghost" data-act="unabsent" data-id="'+s.id+'">결석 취소</button>';
     if(r&&r.st!=='결석')more+='<button class="btn sm ghost" style="color:var(--acc)" data-act="attDel" data-id="'+s.id+'">'+(U.attDelArm===s.id?'한 번 더 누르면 삭제':'기록 삭제')+'</button>';
@@ -1257,6 +1257,8 @@ app.addEventListener('click',async e=>{
     if(wifiOn()&&!U.wifiBusy){U.wifiBusy=true;U.wifiState='checking';render();let ok=false;try{const ip=await myIp();ok=!!(ip&&(D.cfg.wifiIps||[]).includes(ip))}catch(e){}U.wifiBusy=false;if(ok){try{await wifiIn(s)}catch(e){U.wifiState='err';toast('등원 기록에 실패했어요. 다시 눌러 주세요')}return render()}U.wifiState='no'}
     if(myReq(s.id))return toast('이미 요청했어요');const t=hm();await addDoc(collection(db,'reqs'),{sid:s.id,uid:ME.uid,at:t,date:TODAY,st:'pending',ts:now()});push(['teacher'],'[등원 요청] '+s.name+' 학생 '+t+' 등원'+(plannedToday(s.id)?'':' · 오늘 수업 예정 아님')+' · 승인해 주세요',{tag:'req'});return toast('원장님께 등원 승인 요청을 보냈어요')}
   if(a==='forceIn'){const s=stu(id);const pq=(D.req||[]).find(x=>x.sid===id&&x.st==='pending'&&x.date===curDay());const t=pq&&pq.at?pq.at:curDay()===TODAY?hm():(s.time||'16:00');await setDoc(doc(db,'att',curDay()+'_'+id),{sid:id,date:curDay(),st:'출석',at:t,by:'teacher',logged:loggedOn(id,curDay())});const q=(D.req||[]).find(x=>x.sid===id&&x.st==='pending');if(q)updateDoc(doc(db,'reqs',q.id),{st:'ok'}).catch(()=>{});const noti=curDay()===TODAY&&confirm(s.name+' 학생 등원 처리했어요.\n학부모님께 등원 알림을 보낼까요?');if(noti){const tx='[등원 알림] '+s.name+' 학생이 '+t+'에 등원했습니다.';push([id+'|parent'],tx);await msg(id+'|parent',id,'s',tx).catch(()=>{})}return toast(s.name+' 등원 처리 '+t+(noti?' · 학부모 알림 발송':''))}
+  // 자습 하원: 수업 기록 없이 하원 → 하원 알림만 (수업 내용·평가 결과 없이), 수업 기록 목록에서 빠져요
+  if(a==='selfOut'){const s=stu(id);const d=curDay();const r=(D.att[d]||{})[id];if(!r||r.st==='결석'||r.out)return;if(loggedOn(id,d))return toast('수업 기록이 있어요 · 학생 앱에서 하원하거나 PC에서 하원 처리해 주세요');const t=hm();await updateDoc(doc(db,'att',d+'_'+id),{out:t,self:true});const on=!(D.cfg&&D.cfg.autoNotify===false);if(on)await notifyParent(id,'[하원 알림] '+s.name+' 학생이 '+lateLabel(t)+'에 하원했습니다.');return toast(s.name+' 자습 하원 '+t+(on?' · 하원 알림 발송':''))}
   if(a==='cancelReq'){await deleteDoc(doc(db,'reqs',id));return toast('요청을 취소했어요')}
   if(a==='checkout'){
     const s=stu(U.me);const r=(D.att[TODAY]||{})[s.id];if(!r||!r.logged)return toast('아직 하원할 수 없어요');
