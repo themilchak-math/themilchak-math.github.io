@@ -26,7 +26,7 @@ import { drillInit, pDrill } from './drill.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.75.1';
+const ADMIN_VERSION = '2.76.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -1348,7 +1348,7 @@ function loginView() {
   return '<div class="login"><form id="loginF" class="card"><h1>더밀착수학 관리자</h1><p class="sub">원장님 계정(폰 앱과 같은 번호·비밀번호)으로 로그인하세요</p>' + (V.msg ? '<p class="err">' + esc(V.msg) + '</p>' : '') + '<label>휴대폰번호<input id="lP" inputmode="numeric" autocomplete="username"></label><label>비밀번호<input id="lW" type="password" autocomplete="current-password"></label><button class="btn" type="submit"' + (V.busy ? ' disabled' : '') + '>로그인</button><p class="sub">관리자 v' + ADMIN_VERSION + ' · <a href="./">폰 앱으로 가기</a></p></form></div>';
 }
 bankInit(() => render(), { db, doc, getDoc, setDoc, deleteDoc });
-drillInit(() => render(), { db, doc, setDoc, updateDoc, deleteDoc, getDocs, collection, query, where, D: () => D, stu, active, TNAME, testData, saveTest: t => saveTest(t), today: () => off(0), CUR, BY_SUBJ, bankTok, bankLoadKey, toast: m => toast(m) });
+drillInit(() => render(), { db, doc, setDoc, updateDoc, deleteDoc, getDocs, collection, query, where, D: () => D, stu, active, TNAME, testData, saveTest: t => saveTest(t), reData, curOf: s => (s ? defaultsFor(s, '수학').course : ''), evKind: e => evKind(e), today: () => off(0), CUR, BY_SUBJ, bankTok, bankLoadKey, toast: m => toast(m) });
 function render() {
   const keep = {}; let focusId = null;
   app.querySelectorAll('input[id],textarea[id],select[id]').forEach(el => { keep[el.id] = el.type === 'checkbox' ? { c: el.checked } : { v: el.value }; });

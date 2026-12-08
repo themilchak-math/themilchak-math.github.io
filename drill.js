@@ -262,7 +262,24 @@ async function pruneSets() {
 async function saveSet(o) {
   const id = 'dr_set_' + Date.now().toString(36);
   const v = Object.assign({ k: 'drset', ts: Date.now() }, o);
-  await X.setDoc(X.doc(X.db, 'fin', id), v); S.sets.unshift(Object.assign({ id }, v)); return id;
+  await X.setDoc(X.doc(X.db, 'fin', id), v); S.sets.unshift(Object.assign({ id }, v));
+  if (v.qids && v.qids.length) putReq('sol_' + id.slice(7), { qids: v.qids, title: v.title }); // ③ 해설 준비 요청
+  return id;
+}
+// 매시간 처리(Claude)에게 일을 맡기는 요청 파일: math-bank main의 req/<이름>.json (처리하면 지워져요)
+async function putReq(name, obj) {
+  try { await ghf('/contents/req/' + name + '.json', { method: 'PUT', body: JSON.stringify({ message: '요청: ' + name, content: btoa(unescape(encodeURIComponent(JSON.stringify(Object.assign({ at: new Date().toISOString() }, obj))))), branch: 'main' }) }); } catch (e) { console.warn('요청 파일', e); }
+}
+// ⑤ 문항별 실제 오답률(채점 3회 이상)을 stats/qstats.json 으로 → 매시간 처리에서 난이도 보정·정답 오류 의심 표시
+async function syncStats() {
+  try {
+    const m = {}; S.res.forEach(r => { const st = S.sets.find(x => x.id === r.set); if (!st) return; st.qids.forEach((q, i) => { const o = m[q] || (m[q] = { n: 0, w: 0 }); o.n++; if (r.wrong.includes(i + 1)) o.w++; }); });
+    const out = {}; Object.entries(m).forEach(([k, v]) => { if (v.n >= 3) out[k] = v; }); if (!Object.keys(out).length) return;
+    const body = JSON.stringify(out); if (S.statsSent === body) return;
+    const cur = await ghf('/contents/stats/qstats.json?ref=main'); if (cur && cur.content && decodeURIComponent(escape(atob(cur.content.replace(/\s/g, '')))) === body) { S.statsSent = body; return; }
+    await ghf('/contents/stats/qstats.json', { method: 'PUT', body: JSON.stringify({ message: '문항별 채점 통계', content: btoa(unescape(encodeURIComponent(body))), sha: cur ? cur.sha : undefined, branch: 'main' }) });
+    S.statsSent = body;
+  } catch (e) { console.warn('통계', e); }
 }
 
 /* ---------- 채점 → 평가·문제 결과 ---------- */
@@ -270,9 +287,11 @@ async function saveGrade(setId, sid) {
   const st = S.sets.find(x => x.id === setId); const g = S.grade; const n = st.qids.length;
   const wrong = [...g.w].sort((a, b) => a - b);
   const rid = 'dr_res_' + setId.slice(7) + '_' + sid; const old = S.res.find(r => r.id === rid);
-  const memo = (wrong.length ? '틀린 번호: ' + wrong.join(', ') : '모두 맞음') + (st.src === '취약공략' ? ' · 취약 유형 맞춤 문제' : '');
+  const memo = (wrong.length ? '틀린 번호: ' + wrong.join(', ') : '모두 맞음') + (st.src === '취약공략' ? ' · 취약 유형 맞춤 문제' : st.src === '오답 다시' ? ' · 오답 다시 풀기' : '');
   let testId = old && old.testId;
+  const parent = st.of ? X.D().tests.find(t => t.id === st.of) : null;
   if (testId && X.D().tests.some(t => t.id === testId)) await X.updateDoc(X.doc(X.db, 'tests', testId), { total: n, wrong: wrong.length, memo });
+  else if (parent) { const r = await X.saveTest(X.reData(parent, X.D().tests, { date: g.date || today(), total: n, wrong: wrong.length, memo, by: X.TNAME() })); testId = r.id; }
   else {
     const t = X.testData({ sid, date: g.date || today(), kind: st.src === '취약공략' ? '클리닉문제' : '오늘 푼 문제', subj: st.subj || '수학', course: st.course || '', units: st.units || [], title: st.title, total: n, wrong: wrong.length, memo, by: X.TNAME() });
     const r = await X.saveTest(t); testId = r.id;
@@ -280,6 +299,43 @@ async function saveGrade(setId, sid) {
   const v = { k: 'drres', set: setId, sid, wrong, total: n, date: g.date || today(), testId: testId || '', ts: Date.now() };
   await X.setDoc(X.doc(X.db, 'fin', rid), v);
   S.res = S.res.filter(r => r.id !== rid).concat([Object.assign({ id: rid }, v)]);
+  if (wrong.length) putReq('var_' + setId.slice(7) + '_' + sid, { qids: wrong.map(i => st.qids[i - 1]) }); // ④ 틀린 문제 → 숫자 바꾼 유사문항 요청
+  syncStats();
+}
+
+/* ---------- 문제은행에서 고르기 (①·②·⑥ 공통) ---------- */
+const seenBy = sids => { const s = new Set(); S.res.filter(r => sids.includes(r.sid)).forEach(r => { const st = S.sets.find(x => x.id === r.set); if (st) st.qids.forEach(q => s.add(q)); }); S.sets.filter(st => st.sids.some(x => sids.includes(x))).forEach(st => st.qids.forEach(q => s.add(q))); return s; };
+const shuf = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(x => x[1]);
+const uOf = q => (S.tax && S.tax.units[q.unit]) || null;
+const schoolOf = sids => [...new Set(sids.map(id => ((X.stu(id) || {}).school || '').replace(/학교$/, '')).filter(Boolean))];
+// 조건(과정·대단원·유형·난이도)에 맞는 문제를 그룹(유형 또는 대단원)별로 고루, 학교 기출 먼저, 이미 푼 문제·숫자만 바꾼 쌍둥이는 빼고
+function pickBank(o) {
+  const seen = seenBy(o.sids); const schools = o.schoolFirst ? schoolOf(o.sids) : [];
+  const pool = (S.idx || []).filter(q => !q.dup_of && q.status === '정상' && (q.subject || '수학') === '수학' && !seen.has(q.id) && !(q.similar_to || []).some(x => seen.has(x)) && (() => { const u = uOf(q); return u && semLabel(u.sem) === o.course && (!o.units.length || o.units.includes(u.big)) && (!o.types.length || o.types.includes(q.type)) && (!o.levels.length || o.levels.includes(q.level || 3)); })());
+  const key = q => o.types.length ? q.type : uOf(q).big;
+  const groups = {}; pool.forEach(q => (groups[key(q)] = groups[key(q)] || []).push(q));
+  const rank = q => schools.some(sc => q.source.includes(sc)) ? 0 : 1;
+  Object.keys(groups).forEach(k => { groups[k] = shuf(groups[k]).sort((a, b) => rank(a) - rank(b)); });
+  const out = [], used = new Set(), twin = new Set(); const ks = shuf(Object.keys(groups));
+  for (let round = 0; out.length < o.n && ks.some(k => groups[k].length); round++) {
+    for (const k of ks) { if (out.length >= o.n) break; while (groups[k].length) { const q = groups[k].shift(); if (used.has(q.id) || twin.has(q.id)) continue; used.add(q.id); (q.similar_to || []).forEach(x => twin.add(x)); out.push({ id: q.id, why: (rank(q) === 0 ? '학교 기출 · ' : '') + (uOf(q).name) + ' · ' + (q.type || '') }); break; } }
+  }
+  // 단원 순서대로 정렬(쉬운 것 먼저)
+  const ord = q => Object.keys(S.tax.units).indexOf(q.unit) * 10 + (q.level || 3);
+  out.sort((a, b) => ord(S.idx.find(x => x.id === a.id)) - ord(S.idx.find(x => x.id === b.id)));
+  return { out, pool: pool.length };
+}
+// ② 오답 다시 풀기 세트: 틀린 문제 + 문제마다 같은 유형·비슷한 난이도의 안 푼 문제 하나
+function retryPick(st, r) {
+  const seen = seenBy([r.sid]); const out = [], used = new Set();
+  r.wrong.forEach(i => { const qid = st.qids[i - 1]; out.push(qid); used.add(qid); });
+  r.wrong.forEach(i => {
+    const q = S.idx.find(x => x.id === st.qids[i - 1]); if (!q || !q.unit) return;
+    const c = shuf(S.idx.filter(x => !x.dup_of && x.status === '정상' && !seen.has(x.id) && !used.has(x.id) && x.unit === q.unit && (!q.type || x.type === q.type) && Math.abs((x.level || 3) - (q.level || 3)) <= 1))
+      .sort((a, b) => ((q.similar_to || []).includes(b.id) ? 1 : 0) - ((q.similar_to || []).includes(a.id) ? 1 : 0));
+    if (c[0]) { out.push(c[0].id); used.add(c[0].id); }
+  });
+  return out;
 }
 
 /* ---------- 취약점 ---------- */
@@ -389,7 +445,7 @@ function listHtml() {
   return S.sets.map(st => {
     const rs = S.res.filter(r => r.set === st.id); const on = S.open === st.id;
     if (st.pending) return '<section class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15.5px">' + esc(st.title) + '</b><span class="chip warn">처리 대기</span><span class="sub">' + esc(st.file || '') + ' · 매시간 문제은행 처리 후 문항이 채워져요 · 학생 ' + st.sids.length + '명</span><span style="margin-left:auto;display:flex;gap:6px"><button class="btn xs ghost" data-dr="refresh">다시 확인</button><button class="btn xs ghost" data-dr="delSet" data-v="' + st.id + '">✕</button></span></div></section>';
-    return '<section class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15.5px">' + esc(st.title) + '</b><span class="chip ' + (st.src === '취약공략' ? 'warn' : 'pri') + '">' + esc(st.src) + '</span><span class="sub">' + esc(st.date || '') + ' · ' + st.qids.length + '문항 · ' + esc([st.course, (st.units || []).join(', ')].filter(Boolean).join(' ')) + ' · 채점 ' + rs.length + '/' + st.sids.length + '명</span>' +
+    return '<section class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15.5px">' + esc(st.title) + '</b><span class="chip ' + (st.src === '취약공략' ? 'warn' : 'pri') + '">' + esc(st.src) + '</span><span class="sub">' + esc(st.date || '') + ' · ' + st.qids.length + '문항 · ' + esc([st.course, (st.units || []).join(', ')].filter(Boolean).join(' ')) + ' · 채점 ' + rs.length + '/' + st.sids.length + '명' + (() => { if (!S.idx) return ''; const qs = st.qids.map(id => S.idx.find(x => x.id === id)).filter(Boolean); const ok = qs.filter(q => q.solution_source).length; const bad = qs.filter(q => (q.flags || []).some(f => f.startsWith('정답 불일치'))).length; return ' · 해설 ' + ok + '/' + st.qids.length + (ok < st.qids.length ? '(매시간 준비 중)' : ' ✓') + (bad ? ' · <b style="color:#c62828">정답 확인 필요 ' + bad + '</b>' : ''); })() + '</span>' +
       '<span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><button class="btn xs" data-dr="print" data-v="' + st.id + '">학생용 시험지</button><button class="btn xs ghost" data-dr="printAns" data-v="' + st.id + '">정답·해설</button><button class="btn xs ' + (on ? '' : 'ghost') + '" data-dr="open" data-v="' + st.id + '">채점</button><button class="btn xs ghost" data-dr="delSet" data-v="' + st.id + '" title="출제 기록만 지워요(문제은행 문항·평가 결과는 남아요)">✕</button></span></div>' +
       (on ? gradeHtml(st, rs) : '') + '</section>';
   }).join('');
@@ -398,12 +454,35 @@ function gradeHtml(st, rs) {
   const n = st.qids.length;
   return '<div style="margin-top:10px">' + st.sids.map(sid => {
     const s = X.stu(sid) || { name: '(퇴원)' }; const r = rs.find(x => x.sid === sid); const act = S.grade && S.grade.set === st.id && S.grade.sid === sid;
-    if (!act) return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed var(--line)"><b style="min-width:70px">' + esc(s.name) + '</b>' + (r ? '<span class="chip ' + (r.wrong.length ? 'bad' : 'ok') + '">' + (n - r.wrong.length) + '/' + n + '</span><span class="sub">' + (r.wrong.length ? '틀림 ' + r.wrong.join(', ') : '모두 맞음') + ' · ' + esc(r.date) + '</span>' : '<span class="sub">아직 채점 안 함</span>') + '<button class="btn xs ' + (r ? 'ghost' : '') + '" style="margin-left:auto" data-dr="gOpen" data-v="' + sid + '" data-s="' + st.id + '">' + (r ? '고치기' : '채점') + '</button><button class="btn xs ghost" data-dr="printFor" data-v="' + sid + '" data-s="' + st.id + '">이름 넣어 인쇄</button></div>';
+    if (!act) return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed var(--line)"><b style="min-width:70px">' + esc(s.name) + '</b>' + (r ? '<span class="chip ' + (r.wrong.length ? 'bad' : 'ok') + '">' + (n - r.wrong.length) + '/' + n + '</span><span class="sub">' + (r.wrong.length ? '틀림 ' + r.wrong.join(', ') : '모두 맞음') + ' · ' + esc(r.date) + '</span>' : '<span class="sub">아직 채점 안 함</span>') + (r && r.wrong.length ? '<button class="btn xs" style="margin-left:auto;background:#7a3fd1" data-dr="retry" data-v="' + sid + '" data-s="' + st.id + '" title="틀린 문제 + 같은 유형 새 문제로 다시 풀기 시험지">오답 다시 풀기 세트</button>' : '') + '<button class="btn xs ' + (r ? 'ghost' : '') + '" style="' + (r && r.wrong.length ? '' : 'margin-left:auto') + '" data-dr="gOpen" data-v="' + sid + '" data-s="' + st.id + '">' + (r ? '고치기' : '채점') + '</button><button class="btn xs ghost" data-dr="printFor" data-v="' + sid + '" data-s="' + st.id + '">이름 넣어 인쇄</button></div>';
     const g = S.grade;
     return '<div style="padding:10px;border:1.5px solid var(--pri);border-radius:12px;margin:8px 0"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><b>' + esc(s.name) + '</b><span class="sub">틀린 번호를 누르세요 (빨강 = 틀림)</span><input id="drGD" type="date" value="' + esc(g.date) + '" style="margin-left:auto;width:150px"></div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:6px">' + Array.from({ length: n }, (_, i) => '<button data-dr="gT" data-v="' + (i + 1) + '" style="width:44px;height:40px;border-radius:9px;font-weight:800;font-size:15px;cursor:pointer;border:1.5px solid ' + (g.w.has(i + 1) ? '#c62828;background:#fde6e0;color:#c62828' : 'var(--line);background:#fff;color:inherit') + '">' + (i + 1) + '</button>').join('') + '</div>' +
       '<div class="tsave"><span class="sub">' + (n - g.w.size) + '/' + n + ' 맞음 · 저장하면 수업 기록의 [평가·문제 결과]에 들어가고 학부모님께 알림이 가요</span><button class="btn ghost" data-dr="gCancel">취소</button><button class="btn" data-dr="gSave"' + (S.busy ? ' disabled' : '') + '>저장</button></div></div>';
   }).join('') + '</div>';
+}
+function bankHtml() {
+  if (!S.idx || !S.sets) return '<section class="card"><p class="sub">불러오는 중…</p></section>';
+  const b = S.b || (S.b = { sids: [], course: '', units: [], types: [], levels: [2, 3, 4], n: 20, schoolFirst: true, title: '' });
+  const courses = Object.keys(X.BY_SUBJ.수학 || {}).filter(c => Object.values(S.tax.units).some(u => semLabel(u.sem) === c));
+  if (!b.course) { const s0 = X.stu(b.sids[0]); b.course = (s0 && X.curOf(s0)) || courses[2] || courses[0]; if (!courses.includes(b.course)) b.course = courses[0]; }
+  const bigs = [...new Set(Object.values(S.tax.units).filter(u => semLabel(u.sem) === b.course).map(u => u.big))];
+  const types = [...new Set(Object.values(S.tax.units).filter(u => semLabel(u.sem) === b.course && (!b.units.length || b.units.includes(u.big))).flatMap(u => u.types))];
+  const cnt = k => S.idx.filter(q => { const u = uOf(q); return u && !q.dup_of && q.status === '정상' && semLabel(u.sem) === b.course && k(q, u); }).length;
+  // ⑥ 다가오는 학교 시험 (35일 안)
+  const ex = (X.D().exams || []).filter(e => X.evKind(e) === 'exam' && e.start >= today() && (new Date(e.start) - new Date(today())) / 864e5 <= 35).sort((a, b) => a.start.localeCompare(b.start));
+  const exBtns = ex.map(e => { const st = X.active().filter(s => (s.school || '').replace(/학교$/, '') && (e.school || '').includes((s.school || '').replace(/학교$/, ''))); if (!st.length) return ''; const dd = Math.round((new Date(e.start) - new Date(today())) / 864e5); return '<button class="tsb" data-dr="exPick" data-v="' + esc(e.id) + '">' + esc(e.school) + ' ' + esc(e.title || '시험') + ' <small>D-' + dd + ' · ' + st.map(s => esc(s.name)).join(', ') + '</small></button>'; }).filter(Boolean);
+  const P = S.bp;
+  return (exBtns.length ? '<section class="card"><h2>📅 다가오는 학교 시험 <span class="sub">누르면 그 학교 학생·현재 과정·학교 기출 우선으로 채워져요 (단원만 시험 범위로 고르세요)</span></h2><div class="tsc">' + exBtns.join('') + '</div></section>' : '') +
+    '<section class="card"><h2>문제은행에서 출제 <span class="sub">단원·유형·난이도를 고르면 학생이 안 푼 문제로 고루 골라요</span></h2><div class="tform">' +
+    '<div class="tstep"><div class="tsn' + (b.sids.length ? ' ok' : '') + '">1</div><div class="tsl">학생</div><div class="tsc">' + X.active().map(s => chip(b.sids.includes(s.id), 'bSid', s.id, esc(s.name) + ' <small>' + esc(s.grade || '') + '</small>')).join('') + '</div></div>' +
+    '<div class="tstep"><div class="tsn ok">2</div><div class="tsl">과정</div><div class="tsc">' + courses.map(c => chip(b.course === c, 'bCourse', c, esc(c))).join('') + '</div></div>' +
+    '<div class="tstep"><div class="tsn ok">3</div><div class="tsl">단원<small>' + (b.units.length ? '' : '안 고르면 전체') + '</small></div><div class="tsc">' + bigs.map(u => chip(b.units.includes(u), 'bUnit', u, esc(u) + ' <small>' + cnt((q, x) => x.big === u) + '</small>')).join('') + '</div></div>' +
+    '<div class="tstep"><div class="tsn ok">4</div><div class="tsl">유형<small>' + (b.types.length ? '' : '안 고르면 고루') + '</small></div><div class="tsc">' + types.map(t => chip(b.types.includes(t), 'bType', t, esc(t) + ' <small>' + cnt(q => q.type === t) + '</small>')).join('') + '</div></div>' +
+    '<div class="tstep"><div class="tsn ok">5</div><div class="tsl">난이도·수</div><div class="tsc">' + [1, 2, 3, 4, 5].map(l => chip(b.levels.includes(l), 'bLv', l, '난이도 ' + l)).join('') + '<span style="width:14px"></span>' + [10, 15, 20, 25, 30].map(k => chip(b.n === k, 'bN', k, k + '문항')).join('') + chip(b.schoolFirst, 'bSchool', '1', '학교 기출 먼저') + '</div></div>' +
+    '<div class="tsave"><span class="sub">이미 낸 문제·채점한 문제와 숫자만 바꾼 쌍둥이 문제는 빼요</span><button class="btn" data-dr="bPick"' + (b.sids.length ? '' : ' disabled') + '>문제 고르기</button></div></div></section>' +
+    (P ? '<section class="card"><h2>고른 문제 ' + P.out.length + '개 <span class="sub">조건에 맞는 안 푼 문제 ' + P.pool + '개 중</span></h2>' + (P.out.length ? '<table><thead><tr><th>#</th><th>단원·유형</th><th>난이도</th><th>출처</th></tr></thead><tbody>' + P.out.map((o, i) => { const q = S.idx.find(x => x.id === o.id) || {}; return '<tr><td>' + (i + 1) + '</td><td>' + esc(o.why) + '</td><td>' + (q.level || '') + '</td><td class="sub">' + esc(q.source || '') + '</td></tr>'; }).join('') + '</tbody></table>' +
+      '<div class="tsave"><input id="drBT" placeholder="제목 (비우면 자동)" value="' + esc(b.title) + '" style="flex:1;min-width:200px"><button class="btn ghost" data-dr="bPick">다시 고르기</button><button class="btn" data-dr="bSave"' + (S.busy ? ' disabled' : '') + '>출제하고 시험지 인쇄</button></div>' : '<p class="sub">조건에 맞는 안 푼 문제가 없어요. 단원·난이도를 넓혀 보세요.</p>') + '</section>' : '');
 }
 function weakHtml() {
   if (!S.idx || !S.sets) return '<section class="card"><p class="sub">불러오는 중…</p></section>';
@@ -426,12 +505,12 @@ function weakHtml() {
 }
 export function pDrill() {
   if (!X.bankTok()) { X.bankLoadKey(); return '<h1>문제 출제·채점</h1><section class="card"><p class="sub">문제은행 접근 키를 불러오는 중이에요. 처음이면 [문제은행] 메뉴에서 접근 키를 먼저 설정해 주세요.</p></section>'; }
-  if (!S.sets && !S.loading) { S.loading = true; Promise.all([loadFS(), loadBank()]).then(() => fillPending()).then(() => pruneSets()).catch(e => { S.err = e.message; }).finally(() => { S.loading = false; rr(); }); }
-  const tabs = [['list', '출제·채점'], ['mp', '시험지로 출제'], ['weak', '취약점·맞춤 문제']];
+  if (!S.sets && !S.loading) { S.loading = true; Promise.all([loadFS(), loadBank()]).then(() => fillPending()).then(() => pruneSets()).then(() => syncStats()).catch(e => { S.err = e.message; }).finally(() => { S.loading = false; rr(); }); }
+  const tabs = [['list', '출제·채점'], ['bank', '문제은행에서 출제'], ['mp', '시험지로 출제'], ['weak', '취약점·맞춤 문제']];
   return '<h1>문제 출제·채점<span class="sub">시험지(PDF·HWP) 출제 → 학생별 채점 → 평가·문제 결과 · 학생별 취약 유형 맞춤 문제</span></h1>' +
     '<div class="seg" style="margin-bottom:12px">' + tabs.map(([k, l]) => '<button data-dr="tab" data-v="' + k + '" class="' + (S.tab === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
     (S.err && S.tab !== 'mp' ? '<p class="err">' + esc(S.err) + '</p>' : '') +
-    (S.tab === 'mp' ? formHtml() : S.tab === 'weak' ? weakHtml() : listHtml());
+    (S.tab === 'mp' ? formHtml() : S.tab === 'weak' ? weakHtml() : S.tab === 'bank' ? bankHtml() : listHtml());
 }
 export function drillInit(fn, ctx) {
   rr = fn; X = ctx;
@@ -440,7 +519,7 @@ export function drillInit(fn, ctx) {
   });
   document.addEventListener('input', e => {
     const t = e.target; if (t.dataset && t.dataset.dra) S.exAns[t.dataset.dra] = t.value;
-    if (t.id === 'drT' && S.f) S.f.title = t.value; if (t.id === 'drD' && S.f) S.f.date = t.value; if (t.id === 'drGD' && S.grade) S.grade.date = t.value;
+    if (t.id === 'drT' && S.f) S.f.title = t.value; if (t.id === 'drBT' && S.b) S.b.title = t.value; if (t.id === 'drD' && S.f) S.f.date = t.value; if (t.id === 'drGD' && S.grade) S.grade.date = t.value;
   });
   document.addEventListener('click', async e => {
     const b = e.target.closest && e.target.closest('[data-dr]'); if (!b) return; const a = b.dataset.dr, v = b.dataset.v;
@@ -466,6 +545,28 @@ export function drillInit(fn, ctx) {
       else if (a === 'stu') { S.stu = v; S.pick = null; }
       else if (a === 'n') { S.n = +v; S.pick = null; }
       else if (a === 'pick') { const p = pickFor(S.stu, S.n); S.pick = { sid: S.stu, out: p.out }; }
+      else if (a === 'bSid') { const u = S.b.sids; S.b.sids = u.includes(v) ? u.filter(x => x !== v) : u.concat([v]); S.bp = null; }
+      else if (a === 'bCourse') { S.b.course = v; S.b.units = []; S.b.types = []; S.bp = null; }
+      else if (a === 'bUnit') { const u = S.b.units; S.b.units = u.includes(v) ? u.filter(x => x !== v) : u.concat([v]); S.b.types = []; S.bp = null; }
+      else if (a === 'bType') { const u = S.b.types; S.b.types = u.includes(v) ? u.filter(x => x !== v) : u.concat([v]); S.bp = null; }
+      else if (a === 'bLv') { const l = +v, u = S.b.levels; S.b.levels = u.includes(l) ? u.filter(x => x !== l) : u.concat([l]).sort(); S.bp = null; }
+      else if (a === 'bN') { S.b.n = +v; S.bp = null; }
+      else if (a === 'bSchool') { S.b.schoolFirst = !S.b.schoolFirst; S.bp = null; }
+      else if (a === 'bPick') { S.bp = pickBank(S.b); }
+      else if (a === 'exPick') { const e = (X.D().exams || []).find(x => x.id === v); const st = X.active().filter(s => (s.school || '').replace(/학교$/, '') && (e.school || '').includes((s.school || '').replace(/학교$/, ''))); S.b = { sids: st.map(s => s.id), course: X.curOf(st[0]) || '', units: [], types: [], levels: [2, 3, 4, 5], n: 25, schoolFirst: true, title: e.school + ' ' + (e.title || '시험') + ' 대비' }; S.bp = null; S.tab = 'bank'; X.toast('시험 범위 단원을 고른 뒤 [문제 고르기]를 누르세요'); }
+      else if (a === 'bSave') {
+        const b = S.b; S.busy = '저장 중'; rr(); const qs = S.bp.out.map(o => S.idx.find(x => x.id === o.id)).filter(Boolean);
+        const us = [...new Set(qs.map(q => uOf(q) && uOf(q).big).filter(Boolean))];
+        const ttl = (document.getElementById('drBT') || {}).value || b.title || (b.course + ' ' + (us.length <= 2 ? us.join('·') : us.length + '개 단원') + ' ' + today().slice(5).replace('-', '/'));
+        const id = await saveSet({ src: '문제은행', title: ttl, date: today(), subj: '수학', course: b.course, units: us.slice(0, 6), qids: qs.map(q => q.id), sids: b.sids });
+        S.busy = ''; S.bp = null; S.b = null; S.tab = 'list'; S.open = id; rr(); return printSet(id, false);
+      }
+      else if (a === 'retry') {
+        const st = S.sets.find(x => x.id === b.dataset.s); const r = S.res.find(x => x.set === st.id && x.sid === v); const qids = retryPick(st, r); const s = X.stu(v) || {};
+        S.busy = '저장 중'; rr();
+        const id = await saveSet({ src: '오답 다시', title: st.title + ' 오답 다시', date: today(), subj: st.subj || '수학', course: st.course || '', units: st.units || [], qids, sids: [v], of: r.testId || '', parent: st.id });
+        S.busy = ''; S.open = id; X.toast(s.name + ' 오답 ' + r.wrong.length + '문제 + 같은 유형 새 문제 ' + (qids.length - r.wrong.length) + '문제로 만들었어요'); rr(); return printSet(id, false, v);
+      }
       else if (a === 'pickSave') {
         S.busy = '저장 중'; rr(); const s = X.stu(S.stu); const qs = S.pick.out.map(o => S.idx.find(x => x.id === o.id)).filter(Boolean);
         const cs = [...new Set(qs.map(q => S.tax.units[q.unit] && semLabel(S.tax.units[q.unit].sem)).filter(Boolean))], us = [...new Set(qs.map(q => S.tax.units[q.unit] && S.tax.units[q.unit].big).filter(Boolean))];
