@@ -328,7 +328,7 @@ const schoolOf = sids => [...new Set(sids.map(id => ((X.stu(id) || {}).school ||
 // 조건(과정·대단원·유형·난이도)에 맞는 문제를 그룹(유형 또는 대단원)별로 고루, 학교 기출 먼저, 이미 푼 문제·숫자만 바꾼 쌍둥이는 빼고
 function pickBank(o) {
   const seen = seenBy(o.sids); const schools = o.schoolFirst ? schoolOf(o.sids) : [];
-  const pool = (S.idx || []).filter(q => !q.dup_of && q.status === '정상' && (q.subject || '수학') === '수학' && !seen.has(q.id) && !(q.similar_to || []).some(x => seen.has(x)) && (() => { const u = uOf(q); return u && semLabel(u.sem) === o.course && (!o.units.length || o.units.includes(u.big)) && (!o.types.length || o.types.includes(q.type)) && (!o.levels.length || o.levels.includes(q.level || 3)); })());
+  const pool = (S.idx || []).filter(q => !q.dup_of && q.status === '정상' && (o.solOnly === false || q.solution_source) && (q.subject || '수학') === '수학' && !seen.has(q.id) && !(q.similar_to || []).some(x => seen.has(x)) && (() => { const u = uOf(q); return u && semLabel(u.sem) === o.course && (!o.units.length || o.units.includes(u.big)) && (!o.types.length || o.types.includes(q.type)) && (!o.levels.length || o.levels.includes(q.level || 3)); })());
   const key = q => o.types.length ? q.type : uOf(q).big;
   const groups = {}; pool.forEach(q => (groups[key(q)] = groups[key(q)] || []).push(q));
   const sch = q => schools.some(sc => q.source.includes(sc)) ? 0 : 1;
@@ -549,9 +549,9 @@ function bankHtml() {
     '<div class="tstep"><div class="tsn ok">2</div><div class="tsl">과정</div><div class="tsc">' + courses.map(c => chip(b.course === c, 'bCourse', c, esc(c))).join('') + '</div></div>' +
     '<div class="tstep"><div class="tsn ok">3</div><div class="tsl">단원<small>' + (b.units.length ? '' : '안 고르면 전체') + '</small></div><div class="tsc">' + bigs.map(u => chip(b.units.includes(u), 'bUnit', u, esc(u) + ' <small>' + cnt((q, x) => x.big === u) + '</small>')).join('') + '</div></div>' +
     '<div class="tstep"><div class="tsn ok">4</div><div class="tsl">유형<small>' + (b.types.length ? '' : '안 고르면 고루') + '</small></div><div class="tsc">' + types.map(t => chip(b.types.includes(t), 'bType', t, esc(t) + ' <small>' + cnt(q => q.type === t) + '</small>')).join('') + '</div></div>' +
-    '<div class="tstep"><div class="tsn ok">5</div><div class="tsl">난이도·수</div><div class="tsc">' + [1, 2, 3, 4, 5].map(l => chip(b.levels.includes(l), 'bLv', l, '난이도 ' + l)).join('') + '<span style="width:14px"></span>' + [10, 15, 20, 25, 30].map(k => chip(b.n === k, 'bN', k, k + '문항')).join('') + chip(b.schoolFirst, 'bSchool', '1', '학교 기출 먼저') + '</div></div>' +
+    '<div class="tstep"><div class="tsn ok">5</div><div class="tsl">난이도·수</div><div class="tsc">' + [1, 2, 3, 4, 5].map(l => chip(b.levels.includes(l), 'bLv', l, '난이도 ' + l)).join('') + '<span style="width:14px"></span>' + [10, 15, 20, 25, 30].map(k => chip(b.n === k, 'bN', k, k + '문항')).join('') + chip(b.schoolFirst, 'bSchool', '1', '학교 기출 먼저') + chip(b.solOnly !== false, 'bSol', '1', '해설 있는 문항만') + '</div></div>' +
     '<div class="tsave"><span class="sub">이미 낸 문제·채점한 문제와 숫자만 바꾼 쌍둥이 문제는 빼요</span><button class="btn" data-dr="bPick"' + (b.sids.length ? '' : ' disabled') + '>문제 고르기</button></div></div></section>' +
-    (P ? '<section class="card"><h2>고른 문제 ' + P.out.length + '개 <span class="sub">조건에 맞는 안 푼 문제 ' + P.pool + '개 중</span></h2>' + (P.out.length ? '<table><thead><tr><th>#</th><th>단원·유형</th><th>난이도</th><th>출처</th></tr></thead><tbody>' + P.out.map((o, i) => { const q = S.idx.find(x => x.id === o.id) || {}; return '<tr><td>' + (i + 1) + '</td><td>' + esc(o.why) + '</td><td>' + (q.level || '') + '</td><td class="sub">' + esc(q.source || '') + '</td></tr>'; }).join('') + '</tbody></table>' +
+    (P ? '<section class="card"><h2>고른 문제 ' + P.out.length + '개 <span class="sub">조건에 맞는 안 푼 문제 ' + P.pool + '개 중' + (P.out.length < b.n && b.solOnly !== false ? ' · <b style="color:#b26a00">해설 있는 문항이 아직 부족해요 — [해설 있는 문항만]을 끄면 더 고를 수 있어요(해설은 매시간 채워져요)</b>' : '') + '</span></h2>' + (P.out.length ? '<table><thead><tr><th>#</th><th>단원·유형</th><th>난이도</th><th>출처</th></tr></thead><tbody>' + P.out.map((o, i) => { const q = S.idx.find(x => x.id === o.id) || {}; return '<tr><td>' + (i + 1) + '</td><td>' + esc(o.why) + '</td><td>' + (q.level || '') + '</td><td class="sub">' + esc(q.source || '') + '</td></tr>'; }).join('') + '</tbody></table>' +
       '<div class="tsave"><input id="drBT" placeholder="제목 (비우면 자동)" value="' + esc(b.title) + '" style="flex:1;min-width:200px"><button class="btn ghost" data-dr="bPick">다시 고르기</button><button class="btn" data-dr="bSave"' + (S.busy ? ' disabled' : '') + '>출제하고 시험지 인쇄</button></div>' : '<p class="sub">조건에 맞는 안 푼 문제가 없어요. 단원·난이도를 넓혀 보세요.</p>') + '</section>' : '');
 }
 function weakHtml() {
@@ -622,6 +622,7 @@ export function drillInit(fn, ctx) {
       else if (a === 'bLv') { const l = +v, u = S.b.levels; S.b.levels = u.includes(l) ? u.filter(x => x !== l) : u.concat([l]).sort(); S.bp = null; }
       else if (a === 'bN') { S.b.n = +v; S.bp = null; }
       else if (a === 'bSchool') { S.b.schoolFirst = !S.b.schoolFirst; S.bp = null; }
+      else if (a === 'bSol') { S.b.solOnly = S.b.solOnly === false; S.bp = null; }
       else if (a === 'bPick') { S.bp = pickBank(S.b); }
       else if (a === 'exPick') { const e = (X.D().exams || []).find(x => x.id === v); const st = X.active().filter(s => (s.school || '').replace(/학교$/, '') && (e.school || '').includes((s.school || '').replace(/학교$/, ''))); S.b = { sids: st.map(s => s.id), course: X.curOf(st[0]) || '', units: [], types: [], levels: [2, 3, 4, 5], n: 25, schoolFirst: true, title: e.school + ' ' + (e.title || '시험') + ' 대비' }; S.bp = null; S.tab = 'bank'; X.toast('시험 범위 단원을 고른 뒤 [문제 고르기]를 누르세요'); }
       else if (a === 'bSave') {
