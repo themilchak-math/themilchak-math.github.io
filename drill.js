@@ -215,7 +215,7 @@ async function saveMP() {
     const a = (S.exAns[q.n] || '').trim();
     recs.push({ id: qid, subject: f.subj, source: id, no, unit: unitFor(f.course, f.units), type: '', level: 3, points: null, format: /^[①②③④⑤,]+$/.test(a) || /[①⑤]/.test(q.text) ? '선택형' : '서술형',
       stem: '[그림1]', choices: /[①⑤]/.test(q.text) || /^[①②③④⑤,]+$/.test(a) ? CIRC.split('') : [], answer: a, solution: sol, solution_source: solsrc, reviewed: false, figures: figs,
-      fp_exact: 'MP' + qid, fp_template: 'MP' + qid, similar_to: [], also_in: [], image_only: true, pdf_text: q.text.slice(0, 1500), cls_pending: true,
+      fp_exact: 'MP' + qid, fp_template: 'MP' + qid, similar_to: [], also_in: [], image_only: true, to_text: true, orig_img: figs[0], pdf_text: q.text.slice(0, 1500), cls_pending: true,
       unit_hint: f.course + ' ' + f.units.join(', '), status: a ? '정상' : '정답 미확인', flags: a ? [] : ['정답 없음(정답 미확인)'], fixes: [] });
   });
   const src = { id, title: f.title, kind: '매쓰프로', subject: f.subj, course: f.course, units: f.units, date: f.date };
@@ -299,7 +299,7 @@ function mdHtml(t, figs) {
 async function qBlock(qid, no, withAns) {
   const q = (S.idx || []).find(x => x.id === qid); if (!q) return '<div class="q"><b>' + no + '.</b> (문항을 찾지 못했어요)</div>';
   const d = await srcData(q.source); const t = d.questions.find(x => x.id === qid) || {};
-  const figs = await Promise.all((t.figures || []).filter(f => !/-sol\d/.test(f)).map(imgURL));
+  const figs = await Promise.all((t.figures || []).filter(f => !/-sol\d/.test(f) && (t.image_only || f !== t.orig_img)).map(imgURL));
   let h = '<div class="q"><div class="qn">' + no + '.</div><div class="qb">';
   if (t.image_only) h += '<img class="qi" src="' + figs[0] + '">';
   else {
