@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.24.0';
+const APP_VERSION = '2.24.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -603,7 +603,7 @@ function chatView(){
   const mine=U.role==='teacher'?'t':'o';
   const title=U.role==='teacher'?(r!=='student'?famLabel(sid,REL[r]):s.name+' 학생'):TNAME();
   const T=U.role==='teacher';const canDel=m=>T||(m.f===mine&&!m.r&&!/[|]parent$/.test(m.th||''));const sel=m=>canDel(m)&&m.id?' data-act="msgSel" data-id="'+m.id+'"':'';const delB=m=>canDel(m)&&U.msgSel===m.id?'<button class="btn sm ghost" style="align-self:'+(m.f===mine?'flex-end':'flex-start')+';color:var(--acc);margin-top:-4px" data-act="msgDel" data-id="'+m.id+'">'+(T?'이 메시지 삭제':'삭제')+'</button>':'';
-  const body=(T&&t.length?'<div style="text-align:right;margin-bottom:6px"><button class="btn sm ghost" style="color:var(--acc)" data-act="chatDel">대화 전체 삭제</button></div><p class="sub" style="margin:0 0 8px;text-align:center;font-size:12px">메시지를 누르면 하나씩 지울 수 있어요 · 지우면 상대방 화면에서도 사라져요</p>':'')+(t.length?t.map(m=>(m.f==='s'?sysHtml(m,T).replace('<div class="msg sys">','<div class="msg sys"'+sel(m)+'>'):'<div class="msg '+(m.f===mine?'me':'you')+(T&&m.del?' deld':'')+'"'+sel(m)+'>'+(T&&m.del?'<span class="delt">🗑 보낸 사람이 삭제한 메시지</span>':'')+(m.fa?'':esc(m.t))+msgFilesHtml(m,esc)+'</div><div class="mt'+(m.f===mine?'':' l')+'">'+(m.f===mine?rdTag(m):'')+'<span>'+esc(m.at.slice(5))+'</span></div>')+delB(m)).join(''):'<div class="empty">첫 메시지를 보내보세요</div>');
+  const body=(T&&t.length?'<div style="text-align:right;margin-bottom:6px"><button class="btn sm ghost" style="color:var(--acc)" data-act="chatDel">대화 전체 삭제</button></div><p class="sub" style="margin:0 0 8px;text-align:center;font-size:12px">메시지를 누르면 하나씩 지울 수 있어요 · 지우면 상대방 화면에서도 사라져요</p>':'')+(t.length?t.map(m=>(m.f==='s'?sysHtml(m,T).replace('<div class="msg sys">','<div class="msg sys"'+sel(m)+'>'):'<div class="msg '+(m.f===mine?'me':'you')+(T&&m.del?' deld':'')+'"'+sel(m)+'>'+(T&&m.del?'<span class="delt">🗑 보낸 사람이 삭제한 메시지</span>':'')+(m.fa?'':esc(m.t))+msgFilesHtml(m,esc)+'</div><div class="mt'+(m.f===mine?'':' l')+'">'+(m.f===mine?rdTag(m)+'<span>'+esc(m.at.slice(5))+'</span>':'<span>'+esc(m.at.slice(5))+'</span>'+rdTag(m))+'</div>')+delB(m)).join(''):'<div class="empty">첫 메시지를 보내보세요</div>');
   return header(title,r!=='student'?(U.role==='teacher'?REL[r]+' · 1:1 대화':'원장님과 1:1 대화'):'학생 질문·안내',true).replace('<div class="hdr">','<div class="hdr chat">')+'<div class="body" id="chatBody"><div class="chat">'+body+typingHtml('msg')+'</div></div>'+(T?'<div id="msgFq">'+msgQueueHtml(U.mFiles,esc)+'</div>':'')+'<form class="send" id="sendF">'+(T?'<label class="mattach" title="사진·파일 첨부">📎<input type="file" id="msgF" multiple hidden></label>':'')+'<input id="msgIn" placeholder="메시지 입력" autocomplete="off" aria-label="메시지"><button class="btn" type="submit"'+(U.mBusy?' disabled':'')+'>'+(U.mBusy?esc(U.mBusy):'전송')+'</button></form>';
 }
 
