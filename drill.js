@@ -394,20 +394,38 @@ function pickFor(sid, N) {
 }
 
 /* ---------- 인쇄 (학생용 시험지 · 정답·해설) ---------- */
+// 인쇄 전 문항 글 정리: 서술형은 개요 → 그림 → (1) → (2) 순서, <보기> ㄱ·ㄴ·ㄷ 목록은 상자로
+function prep(t) {
+  let L = (t || '').split('\n');
+  const fig = x => /^\s*(\[그림\d+\]\s*)+$/.test(x);
+  const i1 = L.findIndex(x => /^\s*\(\s*1\s*\)/.test(x));
+  if (i1 > 0) { const mv = L.filter((x, i) => i > i1 && fig(x)); if (mv.length) { L = L.filter((x, i) => !(i > i1 && fig(x))); L.splice(i1, 0, ...mv); } }
+  const iB = L.findIndex(x => /^\s*[<〈]\s*보\s*기\s*[>〉]\s*$/.test(x));
+  const inBox = iB >= 0 && L.slice(0, iB).join('\n').split('[박스]').length > L.slice(0, iB).join('\n').split('[/박스]').length;
+  if (iB >= 0 && !inBox) {
+    let end = L.length; while (end > iB + 1 && (fig(L[end - 1]) || !L[end - 1].trim())) end--;
+    const body = L.slice(iB + 1, end);
+    if (body.some(x => /^\s*[ㄱ-ㅎ㉠-㉭]\s*[.)]?/.test(x))) {
+      const items = []; body.forEach(x => { if (items.length && /^\s*[ㄱ-ㅎ㉠-㉭]\s*[.)]?\s*$/.test(items[items.length - 1])) items[items.length - 1] += ' ' + x.trim(); else items.push(x); });
+      L = L.slice(0, iB).concat(['[박스]', '<보기>'], items, ['[/박스]'], L.slice(end));
+    }
+  }
+  return L.join('\n');
+}
 function mdHtml(t, figs) {
-  let h = esc((t || '').replace(/\s*\[\s*(총\s*)?\d+(\.\d+)?\s*점\s*\]/g, '').replace(/\[\s*서술형\s*\.?\s*\d+\s*번?\s*\]\s*/g, '').replace(/^\s*\(x\)\s*/, ''));
-  h = h.replace(/\[박스\]\n?([\s\S]*?)\n?\[\/박스\]/g, (m, x) => '<div class="bx">' + x + '</div>');
+  let h = esc(prep((t || '').replace(/\s*\[\s*(총\s*)?\d+(\.\d+)?\s*점\s*\]/g, '').replace(/\[\s*서술형\s*\.?\s*\d+\s*번?\s*\]\s*/g, '').replace(/^\s*\(x\)\s*/, '')));
+  h = h.replace(/\[박스\]\n?([\s\S]*?)\n?\[\/박스\]/g, (m, x) => { const hd = /^\s*(&lt;|〈)\s*(보\s*기|조\s*건)\s*(&gt;|〉)\s*\n?/.exec(x); return '<div class="bx' + (hd ? ' bxt' : '') + '">' + (hd ? '<span class="bxh">&lt;' + hd[2].replace(/\s/g, ' ') + '&gt;</span>' + x.slice(hd[0].length) : x) + '</div>'; });
   // 표: | a | b |, 가로로 합친 칸은 '<' (esc 뒤라 '&lt;')
   h = h.replace(/((?:^\|.*\|\s*$\n?)+)/gm, tb => '<table class="tb">' + tb.trim().split('\n').filter(r => !/^\|\s*-/.test(r)).map(r => { const cs = []; r.replace(/^\||\|$/g, '').split('|').forEach(c => { c = c.trim(); if (c === '&lt;' && cs.length) cs[cs.length - 1].n++; else cs.push({ t: c, n: 1 }); }); return '<tr>' + cs.map(c => '<td' + (c.n > 1 ? ' colspan="' + c.n + '"' : '') + '>' + c.t + '</td>').join('') + '</tr>'; }).join('') + '</table>');
   h = h.replace(/\[그림(\d+)\]/g, (m, k) => figs[+k - 1] ? '<img src="' + figs[+k - 1] + '">' : '');
-  return h.replace(/\n/g, '<br>');
+  return h.replace(/\n/g, '<br>').replace(/(<div class="bx[^"]*">)<br>/g, '$1').replace(/(<br>)+(<div class="bx)/g, '$2').replace(/(<br>)+(<img)/g, '$2').replace(/<br>(<\/div>)/g, '$1');
 }
 // 보기 배치: 짧으면 3칸(①②③/④⑤), 중간이면 2칸, 길면 1칸 — 매쓰프로처럼
 function choiceCols(ch) {
   // 보기 한 칸 폭(한글 1, 숫자·기호 0.55, 분수는 조금 넓게) — 반 쪽 칸에 한 줄로 들어가는 길이만 나란히
-  const W = c => { const t = c.replace(/\[그림\d+\]/g, ''.padEnd(14, '가')).replace(/\$([^$]*)\$/g, (m, x) => x.replace(/\\frac\{+([^}]*)\}+\{+([^}]*)\}+/g, '$1$2').replace(/\\[a-zA-Z]+|[{}^_\\]/g, '')); let w = 0; for (const k of t) w += /[가-힣ㄱ-ㅎ]/.test(k) ? 1 : /\s/.test(k) ? 0.3 : 0.55; return w; };
+  const W = c => { const t = c.replace(/\[그림\d+\]/g, ''.padEnd(14, '가')).replace(/\$([^$]*)\$/g, (m, x) => x.replace(/\\frac\{+([^}]*)\}+\{+([^}]*)\}+/g, '$1$2').replace(/\\[a-zA-Z]+|[{}^_\\]/g, '')); let w = 0; for (const k of t) w += /[가-힣ㄱ-ㅎ]/.test(k) ? 1 : /\s/.test(k) ? 0.3 : /[,.]/.test(k) ? 0.45 : 0.75; return w; };
   const L = Math.max(...ch.map(W));
-  return /\[그림\d+\]/.test(ch.join('')) ? 2 : L <= 6.5 ? 3 : L <= 10.5 ? 2 : 1;
+  return /\[그림\d+\]/.test(ch.join('')) ? 2 : L <= 6 ? 3 : L <= 8.5 ? 2 : 1;
 }
 async function qBlock(qid, no) {
   const q = (S.idx || []).find(x => x.id === qid); if (!q) return { q: '<div class="q"><div class="qn">' + no + '</div><div class="qb">(문항을 찾지 못했어요)</div></div>', a: '', ans: '' };
@@ -459,7 +477,7 @@ async function printSet(setId, withAns, sid) {
   const no = 'No. ' + setId.replace(/^dr_set_/, '').toUpperCase();
   const lvl = /^고/.test(st.course || '') ? '고등부' : /^초/.test(st.course || '') ? '초등부' : '중등부';
   const sub = (st.units || []).join(' · ') || st.course || '';
-  const css = '@page{size:A4;margin:17mm 13mm 15mm;@top-left{content:"' + esc(st.title).replace(/"/g, '') + '  |  ' + no + '";font-size:8.5pt;color:#555;border-bottom:.6pt solid #bbb;vertical-align:bottom;padding-bottom:3pt}@top-right{content:"더밀착수학  |  ' + esc(nm) + '";font-size:8.5pt;color:#555;border-bottom:.6pt solid #bbb;vertical-align:bottom;padding-bottom:3pt}@bottom-center{content:counter(page);font-size:10pt}}' +
+  const css = '@page{size:A4;margin:22mm 13mm 15mm;@top-left{content:"' + esc(st.title).replace(/"/g, '') + '  |  ' + no + '";font-size:8.5pt;color:#555;border-bottom:.6pt solid #bbb;vertical-align:bottom;padding-bottom:3pt;margin-bottom:6mm}@top-right{content:"더밀착수학  |  ' + esc(nm) + '";font-size:8.5pt;color:#555;border-bottom:.6pt solid #bbb;vertical-align:bottom;padding-bottom:3pt;margin-bottom:6mm}@bottom-center{content:counter(page);font-size:10pt}}' +
     '@page:first{@top-left{content:none;border:0}@top-right{content:none;border:0}}' +
     '*{box-sizing:border-box}body{font-family:"Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;font-size:10.6pt;color:#222;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
     '.top{display:flex;justify-content:space-between;font-size:8.5pt;color:#444;margin-bottom:8px}' +
@@ -471,7 +489,7 @@ async function printSet(setId, withAns, sid) {
     '.q{break-inside:avoid;display:flex;gap:10px;padding-bottom:84px}.q.ess{padding-bottom:170px}.qn{font-weight:700;color:#1e88e5;font-size:15pt;min-width:24px;line-height:1.15}' +
     '.qb{flex:1;min-width:0;line-height:1.85;word-break:keep-all}.qi{max-width:100%;display:block}.st img{max-width:72%;max-height:46mm;width:auto;height:auto;object-fit:contain;display:block;margin:8px auto}' +
     '.ch{display:grid;gap:1px 8px;margin-top:4px;text-align:left}.ch span{word-break:keep-all}.ch.c3{grid-template-columns:repeat(3,1fr)}.ch.c2{grid-template-columns:repeat(2,1fr)}.ch.c1{grid-template-columns:1fr}.ch img{max-width:90%;max-height:24mm;vertical-align:top}' +
-    '.bx{border:1px solid #999;border-radius:4px;padding:6px 12px;margin:6px 0}.tb{border-collapse:collapse;margin:8px auto}.tb td{border:1px solid #888;padding:3px 12px;text-align:center;min-width:34px;height:26px}' +
+    '.bx{border:1px solid #999;border-radius:4px;padding:6px 12px;margin:8px 0}.bx.bxt{position:relative;padding:14px 12px 8px;margin-top:14px}.bxh{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:#fff;padding:0 8px;font-size:9.5pt;letter-spacing:2px}.tb{border-collapse:collapse;margin:8px auto}.tb td{border:1px solid #888;padding:3px 12px;text-align:center;min-width:34px;height:26px}' +
     '.ansp{break-before:page}.ah{font-size:15pt;font-weight:800;margin:0 0 10px}.quick{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid #ccc;border-radius:6px;overflow:hidden;margin-bottom:18px;font-size:9.5pt}.quick span{padding:5px 8px;border-right:1px solid #eee;border-bottom:1px solid #eee}.quick b{color:#1e88e5;margin-right:6px}' +
     '.ar{display:grid;grid-template-columns:34px 140px 1fr;gap:10px;padding:14px 0;border-bottom:1px dashed #bbb;break-inside:avoid}.ar .qn{font-size:14pt}.tg{display:inline-block;border:1px solid #888;border-radius:4px;font-size:8pt;padding:0 6px;margin-bottom:5px;color:#333}.av{padding-left:8px;line-height:1.7;font-size:11.5pt}.sv{line-height:1.85}.sv img{max-width:80%;max-height:60mm;display:block;margin:4px 0}.mu{color:#999;font-size:9pt}';
   const head = '<div class="top"><span>' + no + '&nbsp;&nbsp;' + dstr + '</span><span></span></div>' +
