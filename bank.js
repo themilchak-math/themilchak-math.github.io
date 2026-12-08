@@ -48,7 +48,7 @@ async function refresh() {
     try { S.tax = tx ? JSON.parse(tx) : null; } catch (e) { S.tax = null; }
     try { S.done = pj ? (JSON.parse(pj).files || {}) : {}; } catch (e) { S.done = {}; }
     S.list = Array.isArray(l) ? l.filter(f => f.type === 'file' && f.name !== '.gitkeep').sort((a, b) => b.name.localeCompare(a.name)) : [];
-    try { const a = (idx ? JSON.parse(idx) : []).filter(q => !q.dup_of); S.idx = a; S.total = a.length; S.flagged = a.filter(q => q.status === '확인 필요'); S.noAnsList = a.filter(q => q.status === '정답 미확인'); S.noAns = S.noAnsList.length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
+    try { const a = (idx ? JSON.parse(idx) : []).filter(q => !q.dup_of); S.idx = a; S.total = a.length; S.flagged = a.filter(q => q.status === '확인 필요'); S.unfix = S.flagged.filter(q => q.unfixable); S.noAnsList = a.filter(q => q.status === '정답 미확인'); S.noAns = S.noAnsList.length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
   } catch (e) { S.err = e.message; }
   S.loading = false; rerender();
 }
@@ -166,6 +166,46 @@ async function delQ(id) {
   S.busy = false; await refresh();
 }
 
+// 고칠 수 없는 문항 한꺼번에 지우기 — 한 번의 커밋(Git Data API): data/*.json에서 빼고, 남은 문항이 안 쓰는 그림 삭제, index.json·index.csv 갱신
+const GIT = 'https://api.github.com/repos/' + REPO + '/git/';
+async function git(path, opt = {}) {
+  const r = await fetch(GIT + path, { ...opt, headers: { ...hdr(tok()), 'Content-Type': 'application/json', ...(opt.headers || {}) } });
+  if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch (e) {} const er = new Error('GitHub 오류 ' + r.status + (m ? ' · ' + m : '')); er.status = r.status; throw er; }
+  return r.json();
+}
+async function delMany(ids) {
+  if (!ids.length) return; S.busy = true; S.err = ''; S.bulkAsk = false; S.bulkMsg = ids.length + '문항 지우는 중…'; rerender();
+  const set = new Set(ids); const bySrc = {};
+  ids.forEach(id => { const q = S.idx.find(x => x.id === id); if (q) (bySrc[q.source] = bySrc[q.source] || []).push(id); });
+  try {
+    for (let k = 0; k < 3; k++) {
+      try {
+        const ref = await git('ref/heads/' + MAIN); const head = ref.object.sha; const base = (await git('commits/' + head)).tree.sha;
+        const files = [], dels = [];
+        for (const src of Object.keys(bySrc)) {
+          const dp = 'data/' + src + '.json'; const df = await getText(dp); if (!df) continue;
+          const d = JSON.parse(df.text); const gone = d.questions.filter(x => set.has(x.id)); d.questions = d.questions.filter(x => !set.has(x.id));
+          const keep = new Set(d.questions.flatMap(x => (x.figures || []).concat(x.orig_img ? [x.orig_img] : [])));
+          gone.forEach(x => (x.figures || []).concat(x.orig_img ? [x.orig_img] : []).forEach(f => { if (!keep.has(f) && !dels.includes('images/' + f)) dels.push('images/' + f); }));
+          files.push([dp, JSON.stringify(d, null, 1) + '\n']);
+        }
+        const xf = await getText('index.json'); const idx = JSON.parse(xf.text).filter(x => !set.has(x.id));
+        idx.forEach(x => { x.similar_to = (x.similar_to || []).filter(v => !set.has(v)); x.also_in = (x.also_in || []).filter(v => !set.has(v)); });
+        files.push(['index.json', JSON.stringify(idx, null, 1)]); files.push(['index.csv', indexCsv(idx)]);
+        const tree = [];
+        for (const [path, content] of files) { const b = await git('blobs', { method: 'POST', body: JSON.stringify({ content, encoding: 'utf-8' }) }); tree.push({ path, mode: '100644', type: 'blob', sha: b.sha }); }
+        for (const path of dels) { const m = await gh(path + '?ref=' + MAIN); if (m && m.sha) tree.push({ path, mode: '100644', type: 'blob', sha: null }); }
+        const t = await git('trees', { method: 'POST', body: JSON.stringify({ base_tree: base, tree }) });
+        const c = await git('commits', { method: 'POST', body: JSON.stringify({ message: '문제은행: 고칠 수 없는 ' + ids.length + '문항 삭제 (관리자)', tree: t.sha, parents: [head] }) });
+        await git('refs/heads/' + MAIN, { method: 'PATCH', body: JSON.stringify({ sha: c.sha }) });
+        break;
+      } catch (e) { if (k === 2 || e.status !== 422) throw e; await new Promise(r => setTimeout(r, 1500)); } // 그사이 매시간 처리가 커밋했으면 다시
+    }
+    S.qCache = {}; S.bulkMsg = ids.length + '문항을 지웠어요';
+  } catch (e) { S.err = '삭제하지 못했어요: ' + e.message; S.bulkMsg = ''; }
+  S.busy = false; await refresh();
+}
+
 async function saveTok(v) {
   v = (v || '').trim(); if (!v) return;
   S.tokBusy = true; S.tokErr = ''; rerender();
@@ -201,6 +241,10 @@ export function bankInit(fn, fs) {
     else if (a === 'qDelAsk') { S.qDelAsk = v; rerender(); }
     else if (a === 'qDelNo') { S.qDelAsk = ''; rerender(); }
     else if (a === 'qDelYes') delQ(v);
+    else if (a === 'bulkAsk') { S.bulkAsk = true; rerender(); }
+    else if (a === 'bulkNo') { S.bulkAsk = false; rerender(); }
+    else if (a === 'bulkYes') delMany((S.unfix || []).map(q => q.id));
+    else if (a === 'unfixOpen') { S.unfixOpen = !S.unfixOpen; rerender(); }
     else if (a === 'tokSave') saveTok((document.getElementById('bkTok') || {}).value);
     else if (a === 'tokReset') { FS.deleteDoc(keyRef()).catch(() => {}); S.key = ''; S.list = null; S.items = []; rerender(); }
     else if (a === 'subj') { S.subj = v; rerender(); }
@@ -276,7 +320,7 @@ function statsHtml() {
 }
 
 function qRow(q) {
-  const why = q.status === '정답 미확인' ? '정답 미확인 · 원본에 정답이 없어요' : (q.flags || []).join(' / ');
+  const why = q.status === '정답 미확인' ? '정답 미확인 · 원본에 정답이 없어요' : q.unfixable ? '고칠 수 없음 · ' + q.unfixable : (q.flags || []).join(' / ');
   return '<div class="bkrow" style="flex-wrap:wrap"><span class="nm"><span class="bksj' + (q.subject === '과학' ? ' sc' : '') + '">' + esc(q.subject || '수학') + '</span> ' + esc(q.source) + ' ' + esc(q.no) + '번<br><small class="' + (q.status === '정답 미확인' ? 'sub' : 'err') + '">' + esc(why) + '</small></span>' +
     '<button class="btn xs ghost" data-bk="qOpen" data-v="' + esc(q.id) + '">' + (S.qOpen === q.id ? '닫기' : '내용') + '</button>' +
     (S.qDelAsk === q.id ? '<span class="sub">문제은행에서 지울까요?</span><button class="btn xs" data-bk="qDelYes" data-v="' + esc(q.id) + '">지우기</button><button class="btn xs ghost" data-bk="qDelNo">취소</button>'
@@ -313,9 +357,17 @@ export function pBank() {
       '<div style="background:var(--soft);border-radius:12px;padding:14px 16px"><div style="font-size:30px;font-weight:800;line-height:1.1">' + (S.list ? S.list.length : '…') + '<small style="font-size:15px;font-weight:700;margin-left:3px">개</small></div><div class="sub" style="margin-top:4px">처리 대기 중인 시험지</div></div>' +
       '<div style="background:#e6f4ec;border-radius:12px;padding:14px 16px"><div style="font-size:30px;font-weight:800;line-height:1.1;color:#1a7f4b">' + (S.total != null ? Object.keys(S.done || {}).length : '…') + '<small style="font-size:15px;font-weight:700;margin-left:3px">개</small></div><div class="sub" style="margin-top:4px">지금까지 처리한 시험지</div></div>' +
       '</div></section>' +
+    (S.total != null && (S.unfix || []).length + (S.bulkMsg ? 1 : 0) ? '<section class="card" style="border:1.5px solid #f3c1c1"><h2>고칠 수 없는 문항 <span class="sub">' + (S.unfix || []).length + '문항 · 원본에 그림·글이 없거나 잘려서 Claude가 보완할 수 없어요 · 출제에는 이미 빠져 있어요</span></h2>' +
+      (S.bulkMsg ? '<p style="color:#1a7f4b;font-weight:700">' + esc(S.bulkMsg) + '</p>' : '') +
+      ((S.unfix || []).length ? '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 10px">' +
+        (S.bulkAsk ? '<b class="err">' + S.unfix.length + '문항과 그 그림을 문제은행에서 지울까요? 되돌릴 수 없어요.</b><button class="btn" style="background:#c62828" data-bk="bulkYes"' + (S.busy ? ' disabled' : '') + '>모두 지우기</button><button class="btn ghost" data-bk="bulkNo">취소</button>'
+          : '<button class="btn" style="background:#c62828" data-bk="bulkAsk"' + (S.busy ? ' disabled' : '') + '>한 번에 모두 삭제</button><button class="btn ghost" data-bk="unfixOpen">' + (S.unfixOpen ? '목록 닫기' : '목록 보기') + '</button>') +
+        '<span class="sub">하나씩 확인하려면 [목록 보기] → [내용]</span></div>' +
+        (S.unfixOpen ? (() => { const g = {}; S.unfix.forEach(q => (g[q.unfixable] = g[q.unfixable] || []).push(q)); return Object.entries(g).sort((a, b) => b[1].length - a[1].length).map(([k, qs]) => '<div style="margin:8px 0 4px;font-weight:700">' + esc(k) + ' <small class="sub">' + qs.length + '문항</small></div>' + qs.map(qRow).join('')).join(''); })() : '') : '') +
+      '</section>' : '') +
     (S.total != null ? '<section class="card"><h2>오류 확인 <span class="sub">' + (S.flagged.length ? '확인 필요 ' + S.flagged.length + '문항 · 출제에서 빠져 있어요' : '오류 의심 문항 없음') + (S.noAns ? ' · 정답 미확인 ' + S.noAns + '문항' : '') + '</span></h2>' +
       (S.flagged.length + S.noAns ? '<p class="sub">[내용]으로 문제를 확인하고, 쓸 수 없는 문항은 [삭제]로 문제은행에서 지울 수 있어요 (그림까지 지워지고 되돌릴 수 없어요).</p>' +
-        S.flagged.concat(S.noAnsList).slice(0, 80).map(qRow).join('') + (S.flagged.length + S.noAns > 80 ? '<p class="sub">외 ' + (S.flagged.length + S.noAns - 80) + '문항</p>' : '') :
+        S.flagged.filter(q => !q.unfixable).concat(S.noAnsList).slice(0, 80).map(qRow).join('') + (S.flagged.length + S.noAns > 80 ? '<p class="sub">외 ' + (S.flagged.length + S.noAns - 80) + '문항</p>' : '') :
         '<p class="sub">시험지를 넣을 때마다 보기 개수·정답 형식·수식 깨짐·그림 누락 같은 오류를 자동으로 검사하고, 문제를 처음 낼 때 풀이와 정답이 맞는지 한 번 더 확인해요.</p>') + '</section>' : '') +
     '<p class="sub" style="margin-top:8px">접근 키는 원장님 계정에 저장돼 있어요 · <a href="#" data-bk="tokReset">접근 키 다시 설정</a></p>';
 }

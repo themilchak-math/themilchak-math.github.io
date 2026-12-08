@@ -436,7 +436,8 @@ async function swapBroken(st) {
   qids.forEach((id, i) => {
     const q = by(id); if (q && q.status === '정상' && !q.dup_of) return;
     const base = q || {}; const used = new Set(qids);
-    const c = S.idx.filter(x => !x.dup_of && x.status === '정상' && !used.has(x.id) && !seen.has(x.id) && x.unit === base.unit && (x.subject || '수학') === (base.subject || '수학'))
+    const fit = x => q ? x.unit === base.unit : (() => { const u = uOf(x); return u && semLabel(u.sem) === st.course && (!(st.units || []).length || st.units.includes(u.big)); })(); // 지워진 문항이면 세트의 과정·단원 안에서
+    const c = S.idx.filter(x => !x.dup_of && x.status === '정상' && !used.has(x.id) && !seen.has(x.id) && fit(x) && (x.subject || '수학') === (base.subject || '수학'))
       .map(x => ({ x, s: (x.type === base.type ? 0 : 2) + Math.abs((x.level || 3) - (base.level || 3)) + (x.solution_source ? 0 : 0.5) + Math.random() * 0.3 }))
       .sort((a, b) => a.s - b.s);
     if (c.length) { qids[i] = c[0].x.id; n++; }
