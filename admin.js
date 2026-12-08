@@ -19,13 +19,13 @@ import { TEST_KINDS, RANGE_TAGS, testData, testsHtml, testText, testsNotice, reD
 const TSUBJS = SUBJS.filter(x => x !== ACT);
 import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
 import { buildItems, calHtml } from './calendar.js';
-import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
+import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, storageUsage, fmtSize, filesHtml, lightbox, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS, MSG_MAX_FILES, msgAutoText, msgQueueHtml, msgFilesHtml, MSG_FILE_CSS } from './board.js';
 import { billYm, ymPrev, computeBills, writeBills } from './bills.js';
 import { bankInit, pBank } from './bank.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
-{ const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
+{ const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.71.0';
+const ADMIN_VERSION = '2.72.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -1271,7 +1271,7 @@ function pMsg() {
   if (V.chat) {
     const [sid, r] = V.chat.split('|'); const s = stu(sid); const t = fthread(V.chat);
     const mx = m => m.id ? '<button class="mx" data-a="msgDel" data-id="' + m.id + '" title="이 메시지 삭제 (상대방 화면에서도 사라져요)">×</button>' : '';
-    chat = '<h2 style="display:flex;align-items:center;gap:8px">' + esc(r !== 'student' ? famLabel(sid, REL[r]) : (s ? s.name : '') + ' 학생') + (t.length ? '<button class="btn xs ghost" style="margin-left:auto" data-a="chatDel">대화 삭제</button>' : '') + '</h2><div class="chat" id="chatBody">' + (t.length ? t.map(m => m.f === 's' ? sysHtml(m).replace('<div class="m sys">', '<div class="m sys">' + mx(m)) : '<div class="m ' + (m.f === 't' ? 'me' : 'you') + (m.del ? ' deld' : '') + '">' + mx(m) + (m.del ? '<span class="delt">🗑 보낸 사람이 삭제한 메시지' + (m.delAt ? ' · ' + new Date(m.delAt).toTimeString().slice(0, 5) + ' 삭제' : '') + '</span>' : '') + esc(m.t) + '<small>' + esc((m.at || '').slice(5)) + (m.f === 't' ? rdTag(m) : '') + '</small></div>').join('') : '<p class="empty">첫 메시지를 보내보세요</p>') + typingHtml('m') + '</div><form id="sendF" class="send"><input id="msgIn" placeholder="메시지 입력 후 Enter" autocomplete="off"><button class="btn" type="submit">전송</button></form>';
+    chat = '<h2 style="display:flex;align-items:center;gap:8px">' + esc(r !== 'student' ? famLabel(sid, REL[r]) : (s ? s.name : '') + ' 학생') + (t.length ? '<button class="btn xs ghost" style="margin-left:auto" data-a="chatDel">대화 삭제</button>' : '') + '</h2><div class="chat" id="chatBody">' + (t.length ? t.map(m => m.f === 's' ? sysHtml(m).replace('<div class="m sys">', '<div class="m sys">' + mx(m)) : '<div class="m ' + (m.f === 't' ? 'me' : 'you') + (m.del ? ' deld' : '') + '">' + mx(m) + (m.del ? '<span class="delt">🗑 보낸 사람이 삭제한 메시지' + (m.delAt ? ' · ' + new Date(m.delAt).toTimeString().slice(0, 5) + ' 삭제' : '') + '</span>' : '') + (m.fa ? '' : esc(m.t)) + msgFilesHtml(m, esc) + '<small>' + esc((m.at || '').slice(5)) + (m.f === 't' ? rdTag(m) : '') + '</small></div>').join('') : '<p class="empty">첫 메시지를 보내보세요</p>') + typingHtml('m') + '</div><div id="msgFq">' + msgQueueHtml(V.mFiles, esc) + '</div><form id="sendF" class="send"><label class="mattach" title="사진·파일 첨부 (최대 ' + MSG_MAX_FILES + '개, 사진은 붙여넣기도 돼요)">📎<input type="file" id="msgF" multiple hidden></label><input id="msgIn" placeholder="메시지 입력 후 Enter · 사진은 Ctrl+V로 붙여넣기" autocomplete="off"><button class="btn" type="submit"' + (V.mBusy ? ' disabled' : '') + '>' + (V.mBusy ? esc(V.mBusy) : '전송') + '</button></form>';
   }
   return '<h1>메시지</h1>' + unreadCard() + '<div class="msgs"><section class="card tl">' + newSel + (shownAll.length ? list : '<p class="empty">아직 대화가 없어요</p>') + '</section><section class="card cv">' + chat + '</section></div>';
 }
@@ -1465,7 +1465,7 @@ onAuthStateChanged(auth, user => {
 
 /* ---------- 쓰기 ---------- */
 // 원장님이 직접 보낸 메시지만 30분 안에 안 읽으면 다시 알림(최대 2번) — 자동 알림은 다시 알리지 않아요
-const msg = (th, sid, f, t) => addDoc(collection(db, 'msgs'), { th, sid, f, t, at: stamp(), ts: now(), r: false }).then(ref => { if (f === 't') remindLater(auth, ref.id); return ref; });
+const msg = (th, sid, f, t, x) => addDoc(collection(db, 'msgs'), Object.assign({ th, sid, f, t, at: stamp(), ts: now(), r: false }, x || {})).then(ref => { if (f === 't') remindLater(auth, ref.id); return ref; });
 const push = (targets, text, opts) => { sendPush(db, auth, targets, text, Object.assign({ prune: true }, opts || {})); };
 // 자동 알림은 어머님·아버님 대화방에 각각 따로 → 읽음도 각자. 푸시는 '학생id|parent'로 한 번(두 분 기기 모두 받음)
 const PTH = sid => PREL.map(r => sid + '|' + r);
@@ -1474,6 +1474,13 @@ const sysP = (sid, t) => Promise.all(PTH(sid).map(th => msg(th, sid, 's', t)));
 const TY = createTyping({ db, doc, setDoc, onSnapshot, myF: () => 't', writeKeys: k => { const [sid, r] = k.split('|'); return r === 'student' ? [k] : famSids(sid).map(x => x + '|' + r); } });
 document.addEventListener('input', e => { if (e.target && e.target.id === 'tT') tfLive(); });
 document.addEventListener('change', e => { if (e.target && ['tN', 'tW', 'tT'].includes(e.target.id)) tfLive(); });
+// 메시지 첨부: 📎로 고르기 · 붙여넣기(Ctrl+V) · 끌어다 놓기 → 보낼 목록(V.mFiles)에 모아 두고 전송 때 올려요
+function mqAdd(list) { const a = [...(V.mFiles || []), ...list].slice(0, MSG_MAX_FILES); if ((V.mFiles || []).length + list.length > MSG_MAX_FILES) toast('한 번에 ' + MSG_MAX_FILES + '개까지 보낼 수 있어요'); V.mFiles = a; const el = document.getElementById('msgFq'); if (el) el.innerHTML = msgQueueHtml(V.mFiles, esc); }
+document.addEventListener('change', e => { if (e.target && e.target.id === 'msgF') { mqAdd([...e.target.files]); e.target.value = ''; } });
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mq]'); if (b) { e.preventDefault(); V.mFiles = (V.mFiles || []).filter((_, i) => i !== +b.dataset.mq); const el = document.getElementById('msgFq'); if (el) el.innerHTML = msgQueueHtml(V.mFiles, esc); } });
+document.addEventListener('paste', e => { if (!e.target || e.target.id !== 'msgIn') return; const fs = [...((e.clipboardData && e.clipboardData.files) || [])]; if (fs.length) { e.preventDefault(); mqAdd(fs); } });
+document.addEventListener('dragover', e => { if (e.target.closest && e.target.closest('#chatBody,#sendF')) e.preventDefault(); });
+document.addEventListener('drop', e => { if (!(e.target.closest && e.target.closest('#chatBody,#sendF')) || !e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); mqAdd([...e.dataTransfer.files]); });
 document.addEventListener('input', e => { if (e.target && e.target.id === 'msgIn') { if (e.target.value.trim()) TY.ping(); else TY.stop(); } });
 document.addEventListener('focusout', e => { if (e.target && e.target.id === 'msgIn') setTimeout(() => { const x = document.activeElement; if (!x || x.id !== 'msgIn') TY.stop(); }, 300); });
 const notifyParent = (sid, t) => { if (D.cfg && D.cfg.autoNotify === false) return Promise.resolve(); push([sid + '|parent'], t); return sysP(sid, t).catch(e => console.warn(e)); };
@@ -1560,11 +1567,11 @@ app.addEventListener('click', async e => {
     if (a === 'stCopy') { const x = D.staff.find(y => y.id === id); try { await navigator.clipboard.writeText(staffInvite(x)); toast('문구를 복사했어요'); } catch (e) { toast('복사하지 못했어요'); } return; }
     if (a === 'schF') { V.schF = v; return render(); }
     if (a === 'exDel') { if (!confirm('이 일정을 삭제할까요?')) return; await deleteDoc(doc(db, 'exams', id)); return toast('일정을 삭제했어요'); }
-    if (a === 'msgDel') { if (!confirm('이 메시지를 삭제할까요?\n학생·학부모님 화면에서도 처음부터 없었던 것처럼 사라져요.')) return; remindCancel(auth, [id]); await deleteDoc(doc(db, 'msgs', id)); return toast('메시지를 삭제했어요'); }
+    if (a === 'msgDel') { if (!confirm('이 메시지를 삭제할까요?\n학생·학부모님 화면에서도 처음부터 없었던 것처럼 사라져요.')) return; remindCancel(auth, [id]); const mm = Object.values(D.threads || {}).flat().find(x => x.id === id); await deleteDoc(doc(db, 'msgs', id)); if (mm && mm.files) deleteFiles(auth, mm.files.map(x => x.k)); return toast('메시지를 삭제했어요'); }
     if (a === 'noshow') { const s = stu(id); if (!s) return; const ps = D.members.filter(m => m.sid === id && m.rel !== 'student' && m.st === 'ok').map(m => REL[m.rel]); const tx = noshowTxt(s);
       if (!confirm(s.name + ' 학생 부모님께 미등원 안내를 보낼까요?\n\n받는 분: ' + (ps.length ? ps.join('·') : '앱에 가입한 부모님이 아직 없어요 (가입하면 대화에서 볼 수 있어요)') + '\n\n' + tx)) return;
       await sysP(id, tx); push([id + '|parent'], tx, { title: '미등원 안내', tag: 'ns' + id }); return toast(s.name + ' 부모님께 미등원 안내를 보냈어요'); }
-    if (a === 'chatDel') { const pr = PREL.includes(V.chat.split('|')[1]); const l = fthread(V.chat).filter(m => m.id && !(pr && /\|parent$/.test(m.th))); if (!l.length || !confirm('이 대화 전체(' + l.length + '개)를 삭제할까요?\n학생·학부모님 화면에서도 모두 사라지고 되돌릴 수 없어요.')) return; for (let i = 0; i < l.length; i += 400) { const b = writeBatch(db); l.slice(i, i + 400).forEach(m => b.delete(doc(db, 'msgs', m.id))); await b.commit(); } V.chat = null; return toast('대화를 삭제했어요'); }
+    if (a === 'chatDel') { const pr = PREL.includes(V.chat.split('|')[1]); const l = fthread(V.chat).filter(m => m.id && !(pr && /\|parent$/.test(m.th))); if (!l.length || !confirm('이 대화 전체(' + l.length + '개)를 삭제할까요?\n학생·학부모님 화면에서도 모두 사라지고 되돌릴 수 없어요.')) return; for (let i = 0; i < l.length; i += 400) { const b = writeBatch(db); l.slice(i, i + 400).forEach(m => b.delete(doc(db, 'msgs', m.id))); await b.commit(); } { const ks = l.flatMap(m => (m.files || []).map(x => x.k)); if (ks.length) deleteFiles(auth, ks); } V.chat = null; V.mFiles = []; return toast('대화를 삭제했어요'); }
     if (a === 'apCopy') { try { await navigator.clipboard.writeText(joinText()); toast('입학 안내 문구와 신청 링크를 복사했어요 · 카톡이나 문자에 붙여넣으세요'); } catch (e) { toast('복사하지 못했어요. 미리보기의 문구를 직접 복사해 주세요'); } return; }
     if (a === 'apDel') { const x = D.apply.find(y => y.id === id); if (!x || !confirm(x.name + ' 학생 신청서를 삭제할까요?')) return; await deleteDoc(doc(db, 'apply', id)); return toast('신청서를 삭제했어요'); }
     if (a === 'apOk') { const x = D.apply.find(y => y.id === id); if (!x) return; if (D.students.some(s => s.name === x.name) && !confirm('이미 ' + x.name + ' 학생이 있어요. 그래도 새로 등록할까요?')) return;
@@ -1581,7 +1588,7 @@ app.addEventListener('click', async e => {
     if (a === 'close') { V.modal = null; V.editId = null; V.bulk = null; return render(); }
     if (a === 'calM') { let [y, m] = V.calM.split('-').map(Number); m += +v; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } V.calM = y + '-' + pad(m); return render(); }
     if (a === 'hideTh') { await setDoc(doc(db, 'config', 'hid'), { [v]: now() }, { merge: true }); if (V.chat === v) V.chat = null; render(); return toast('목록에서 닫았어요 · [+ 새 대화 시작]에서 다시 열 수 있어요'); }
-    if (a === 'open') { const [sd, rr] = v.split('|'); V.chat = rr !== 'student' ? famSids(sd)[0] + '|' + rr : v; markRead(V.chat); return render(); }
+    if (a === 'open') { const [sd, rr] = v.split('|'); V.chat = rr !== 'student' ? famSids(sd)[0] + '|' + rr : v; V.mFiles = []; markRead(V.chat); return render(); }
     if (a === 'bulkCheck') { V.bulk = parseBulk(document.getElementById('bulkIn').value); return render(); }
     if (a === 'mOk') { const m = D.members.find(x => x.id === id); if (!m || !m.uid) return; const all = D.members.filter(x => x.uid === m.uid && x.st === 'pending'); const b = writeBatch(db); all.forEach(x => linkUser(b, x)); await b.commit(); for (const x of all) if (x.rel !== 'student') await msg(thsOf(x.sid, x.rel).pop(), x.sid, 's', '[가입 승인] ' + mLabel(x) + '으로 연결되었어요. 환영합니다!'); push([...new Set(all.flatMap(x => thsOf(x.sid, x.rel)))], '[가입 승인] 더밀착수학 앱 이용이 승인됐어요. 앱을 열어 주세요.'); return toast(all.map(mLabel).join(', ') + ' 승인 완료'); }
     if (a === 'mRej') { const m = D.members.find(x => x.id === id); const all = D.members.filter(x => x.uid && x.uid === m.uid && x.st === 'pending'); const b = writeBatch(db); all.forEach(x => b.update(doc(db, 'members', x.id), { st: 'none', uid: deleteField() })); await b.commit(); return toast(mLabel(m) + ' 가입을 거절했어요'); }
@@ -1777,7 +1784,7 @@ app.addEventListener('change', async e => {
     else if (e.target.dataset.tfk === 'J') { if (v) { f.subj = v; f.course = ''; f.units = []; } } else { f.course = v; f.units = []; }
     tfState(); return render(); }
   if (e.target.id === 'bFile' && e.target.files) { (V.bf = V.bf || []).push(...e.target.files); e.target.value = ''; return render(); }
-  if (e.target.id === 'newChat' && e.target.value) { V.chat = e.target.value; if ((D.hid || {})[V.chat]) setDoc(doc(db, 'config', 'hid'), { [V.chat]: 0 }, { merge: true }).catch(() => { }); markRead(V.chat); return render(); }
+  if (e.target.id === 'newChat' && e.target.value) { V.chat = e.target.value; V.mFiles = []; if ((D.hid || {})[V.chat]) setDoc(doc(db, 'config', 'hid'), { [V.chat]: 0 }, { merge: true }).catch(() => { }); markRead(V.chat); return render(); }
   if (e.target.id === 'dashD') { V.dashD = e.target.value && e.target.value !== dashDefault() ? e.target.value : null; V.calM = curDay().slice(0, 7); return render(); }
   if (e.target.id === 'wifiPc') { try { localStorage.setItem('tmm-academy-pc', e.target.checked ? '1' : '0'); } catch (x) { } if (e.target.checked) { await wifiAutoSync(true); toast('이 PC를 교습소 PC로 지정했어요'); } else toast('교습소 PC 지정을 해제했어요'); return render(); }
   if (e.target.id === 'mpIn' && e.target.files && e.target.files.length) { const fs = [...e.target.files]; e.target.value = ''; return importMathpro(fs); }
@@ -1815,7 +1822,11 @@ app.addEventListener('submit', async e => {
   e.preventDefault(); const g = id => (document.getElementById(id) || {}).value || ''; const f = e.target.id;
   try {
     if (f === 'loginF') { const ph = digits(g('lP')); if (ph.length < 10) { V.msg = '휴대폰번호를 확인해 주세요'; return render(); } V.busy = true; V.msg = ''; render(); try { await signInWithEmailAndPassword(auth, ph + MAIL, g('lW')); } catch (err) { V.msg = '번호나 비밀번호가 맞지 않아요.'; } V.busy = false; return render(); }
-    if (f === 'sendF') { const t = g('msgIn').trim(); if (!t || !V.chat) return; TY.stop(); document.getElementById('msgIn').value = ''; await msg(V.chat, V.chat.split('|')[0], 't', t); push([V.chat], t, { title: TNAME() + ' 메시지', tag: 'm' + V.chat }); return; }
+    if (f === 'sendF') { const t = g('msgIn').trim(); const q = V.mFiles || []; if ((!t && !q.length) || !V.chat || V.mBusy) return; TY.stop();
+      // 첨부가 있으면 먼저 올리고(사진은 줄여서) 메시지 하나에 같이 담아요 · 글 없이 사진만 보내면 '📸 사진 2장' 같은 글이 대신 들어가요(말풍선엔 안 보임)
+      let files = []; if (q.length) { try { for (let i = 0; i < q.length; i++) { V.mBusy = '올리는 중 ' + (i + 1) + '/' + q.length; render(); files.push(await uploadFile(auth, q[i])); } } catch (er) { V.mBusy = null; render(); if (files.length) deleteFiles(auth, files.map(x => x.k)); return toast(er.message || '첨부를 올리지 못했어요'); } }
+      V.mBusy = null; V.mFiles = []; document.getElementById('msgIn').value = ''; const tx = t || msgAutoText(files);
+      await msg(V.chat, V.chat.split('|')[0], 't', tx, files.length ? Object.assign({ files }, t ? {} : { fa: true }) : null); render(); push([V.chat], t ? (files.length ? t + ' (' + msgAutoText(files) + ')' : t) : tx, { title: TNAME() + ' 메시지', tag: 'm' + V.chat }); return; }
     if (f === 'hwF') {
       const ids = [...document.querySelectorAll('input[name=hwS]:checked')].map(x => x.value); const title = g('hwT').trim();
       if (!ids.length || !title) return toast('학생과 제목을 입력해 주세요');

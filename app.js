@@ -6,8 +6,8 @@ import { getFirestore, doc, setDoc, updateDoc, deleteDoc, addDoc, collection, qu
 import { SUBJS, CUR, GROUPS, subjOf, defCourse, courseLabel, lessonSummary, ACT, isAct } from './subjects.js';
 import { firebaseConfig } from './firebase-config.js';
 import { buildItems, calHtml } from './calendar.js';
-import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, fmtSize, filesHtml, lightbox, visibleTo, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS } from './board.js';
-{const st=document.createElement('style');st.textContent=BOARD_CSS+TYPING_CSS+'.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}'+'.notice p{white-space:pre-wrap}.bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}.bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:14px}.bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';document.head.appendChild(st)}
+import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, fmtSize, filesHtml, lightbox, visibleTo, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS, MSG_MAX_FILES, msgAutoText, msgQueueHtml, msgFilesHtml, MSG_FILE_CSS } from './board.js';
+{const st=document.createElement('style');st.textContent=BOARD_CSS+MSG_FILE_CSS+TYPING_CSS+'.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}'+'.notice p{white-space:pre-wrap}.bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}.bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:14px}.bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';document.head.appendChild(st)}
 import { syncSched, plannedOn } from './sched.js';
 import { billYm, billCardHtml, computeBills, writeBills } from './bills.js';
 import { openScanner } from './scan.js';
@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.23.0';
+const APP_VERSION = '2.23.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -511,13 +511,14 @@ const rdTag=m=>' <span style="display:inline-block;margin-left:4px;padding:1px 7
 function sysHtml(m,showRead){const x=/^\[([^\]]+)\]\s*/.exec(m.t||'');const ttl=x?x[1]:'알림';const body=x?m.t.slice(x[0].length):(m.t||'');
   return '<div class="msg sys"><div class="sl">🔔 더밀착수학 자동 알림</div><b>'+esc(ttl)+'</b>'+esc(body)+'</div><div class="mt l">'+esc((m.at||'').slice(5))+(showRead?rdTag(m):'')+'</div>'}
 function chatView(){
+  if(U.mFor!==U.chat){U.mFiles=[];U.mFor=U.chat} // 대화방을 바꾸면 보낼 첨부 목록은 비워요 (다른 사람에게 잘못 가지 않게)
   const [sid,r]=U.chat.split('|');const s=stu(sid);
   const t=fthread(U.chat);
   const mine=U.role==='teacher'?'t':'o';
   const title=U.role==='teacher'?(r!=='student'?famLabel(sid,REL[r]):s.name+' 학생'):TNAME();
   const T=U.role==='teacher';const canDel=m=>T||(m.f===mine&&!m.r&&!/[|]parent$/.test(m.th||''));const sel=m=>canDel(m)&&m.id?' data-act="msgSel" data-id="'+m.id+'"':'';const delB=m=>canDel(m)&&U.msgSel===m.id?'<button class="btn sm ghost" style="align-self:'+(m.f===mine?'flex-end':'flex-start')+';color:var(--acc);margin-top:-4px" data-act="msgDel" data-id="'+m.id+'">'+(T?'이 메시지 삭제':'삭제')+'</button>':'';
-  const body=(T&&t.length?'<div style="text-align:right;margin-bottom:6px"><button class="btn sm ghost" style="color:var(--acc)" data-act="chatDel">대화 전체 삭제</button></div><p class="sub" style="margin:0 0 8px;text-align:center;font-size:12px">메시지를 누르면 하나씩 지울 수 있어요 · 지우면 상대방 화면에서도 사라져요</p>':'')+(t.length?t.map(m=>(m.f==='s'?sysHtml(m,T).replace('<div class="msg sys">','<div class="msg sys"'+sel(m)+'>'):'<div class="msg '+(m.f===mine?'me':'you')+(T&&m.del?' deld':'')+'"'+sel(m)+'>'+(T&&m.del?'<span class="delt">🗑 보낸 사람이 삭제한 메시지</span>':'')+esc(m.t)+'</div><div class="mt'+(m.f===mine?'':' l')+'">'+esc(m.at.slice(5))+(m.f===mine?rdTag(m):'')+'</div>')+delB(m)).join(''):'<div class="empty">첫 메시지를 보내보세요</div>');
-  return header(title,r!=='student'?(U.role==='teacher'?REL[r]+'과 1:1 대화 (다른 보호자는 못 봐요)':'원장님과 1:1 대화'):'학생 질문·안내',true)+'<div class="body" id="chatBody"><div class="chat">'+body+typingHtml('msg')+'</div></div><form class="send" id="sendF"><input id="msgIn" placeholder="메시지 입력" autocomplete="off" aria-label="메시지"><button class="btn" type="submit">전송</button></form>';
+  const body=(T&&t.length?'<div style="text-align:right;margin-bottom:6px"><button class="btn sm ghost" style="color:var(--acc)" data-act="chatDel">대화 전체 삭제</button></div><p class="sub" style="margin:0 0 8px;text-align:center;font-size:12px">메시지를 누르면 하나씩 지울 수 있어요 · 지우면 상대방 화면에서도 사라져요</p>':'')+(t.length?t.map(m=>(m.f==='s'?sysHtml(m,T).replace('<div class="msg sys">','<div class="msg sys"'+sel(m)+'>'):'<div class="msg '+(m.f===mine?'me':'you')+(T&&m.del?' deld':'')+'"'+sel(m)+'>'+(T&&m.del?'<span class="delt">🗑 보낸 사람이 삭제한 메시지</span>':'')+(m.fa?'':esc(m.t))+msgFilesHtml(m,esc)+'</div><div class="mt'+(m.f===mine?'':' l')+'">'+esc(m.at.slice(5))+(m.f===mine?rdTag(m):'')+'</div>')+delB(m)).join(''):'<div class="empty">첫 메시지를 보내보세요</div>');
+  return header(title,r!=='student'?(U.role==='teacher'?REL[r]+'과 1:1 대화 (다른 보호자는 못 봐요)':'원장님과 1:1 대화'):'학생 질문·안내',true)+'<div class="body" id="chatBody"><div class="chat">'+body+typingHtml('msg')+'</div></div>'+(T?'<div id="msgFq">'+msgQueueHtml(U.mFiles,esc)+'</div>':'')+'<form class="send" id="sendF">'+(T?'<label class="mattach" title="사진·파일 첨부">📎<input type="file" id="msgF" multiple hidden></label>':'')+'<input id="msgIn" placeholder="메시지 입력" autocomplete="off" aria-label="메시지"><button class="btn" type="submit"'+(U.mBusy?' disabled':'')+'>'+(U.mBusy?esc(U.mBusy):'전송')+'</button></form>';
 }
 
 function sHome(){
@@ -666,6 +667,11 @@ function sheetHtml(){
 const app=document.getElementById('app');
 // 입력 중 표시: 학부모 대화는 형제가 있으면 각 형제 방 이름으로도 같이 써요 (원장님 화면은 첫째 기준 방을 보기 때문)
 const TY=createTyping({db,doc,setDoc,onSnapshot,myF:()=>U.role==='teacher'?'t':'o',writeKeys:k=>{const [sid,r]=k.split('|');return r==='student'?[k]:famSids(sid).map(x=>x+'|'+r).filter(x=>U.role==='teacher'||(ME&&ME.ths||[]).includes(x))}});
+// 메시지 첨부(원장님·부원장): 📎로 고른 파일을 보낼 목록(U.mFiles)에 모아 두고 전송 때 올려요
+const mqAdd=list=>{const n=(U.mFiles||[]).length+list.length;U.mFiles=[...(U.mFiles||[]),...list].slice(0,MSG_MAX_FILES);if(n>MSG_MAX_FILES)toast('한 번에 '+MSG_MAX_FILES+'개까지 보낼 수 있어요');const el=document.getElementById('msgFq');if(el)el.innerHTML=msgQueueHtml(U.mFiles,esc)};
+document.addEventListener('change',e=>{if(e.target&&e.target.id==='msgF'){mqAdd([...e.target.files]);e.target.value=''}});
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-mq]');if(b){e.preventDefault();e.stopPropagation();U.mFiles=(U.mFiles||[]).filter((_,i)=>i!==+b.dataset.mq);const el=document.getElementById('msgFq');if(el)el.innerHTML=msgQueueHtml(U.mFiles,esc)}},true);
+document.addEventListener('paste',e=>{if(U.role!=='teacher'||!e.target||e.target.id!=='msgIn')return;const fs=[...((e.clipboardData&&e.clipboardData.files)||[])];if(fs.length){e.preventDefault();mqAdd(fs)}});
 document.addEventListener('input',e=>{if(e.target&&e.target.id==='msgIn'){if(e.target.value.trim())TY.ping();else TY.stop()}});
 document.addEventListener('focusout',e=>{if(e.target&&e.target.id==='msgIn')setTimeout(()=>{const x=document.activeElement;if(!x||x.id!=='msgIn')TY.stop()},300)});
 /* ================= 상태 ================= */
@@ -1005,7 +1011,7 @@ async function claim(ms){
 
 /* ================= 쓰기 도우미 ================= */
 // 원장님이 직접 보낸 메시지만 30분 안에 안 읽으면 다시 알림(30분 간격 최대 2번) — 자동 알림은 다시 알리지 않아요
-const msg=(th,sid,f,t)=>addDoc(collection(db,'msgs'),{th,sid,f,t,at:stamp(),ts:now(),r:false}).then(ref=>{if(f==='t')remindLater(auth,ref.id);return ref});
+const msg=(th,sid,f,t,x)=>addDoc(collection(db,'msgs'),Object.assign({th,sid,f,t,at:stamp(),ts:now(),r:false},x||{})).then(ref=>{if(f==='t')remindLater(auth,ref.id);return ref});
 const isTeacher=()=>U.role==='teacher'&&(isOwnerMe()||U.isStaff);
 const push=(targets,text,opts)=>{sendPush(db,auth,targets,text,Object.assign({prune:isTeacher()},opts||{}))};
 const famName=()=>{const s=stu(U.me);return U.role==='student'?(s?s.name:'')+' 학생':famLabel(U.me,myRel())};
@@ -1231,11 +1237,11 @@ app.addEventListener('click',async e=>{
   if(a==='wifiClr'){if(!confirm('등록된 교습소 와이파이 주소를 지울까요?'))return;await updateDoc(doc(db,'config','main'),{wifiIps:[],wifiAuto:false});return toast('지웠어요')}
   if(a==='msgSel'){U.msgSel=U.msgSel===id?null:id;return render()}
   if(a==='msgDel'&&U.role!=='teacher'){const m=Object.values(D.threads).flat().find(x=>x.id===id);if(!m||m.r)return toast('이미 읽은 메시지는 지울 수 없어요');if(!confirm('이 메시지를 삭제할까요?'))return;U.msgSel=null;await updateDoc(doc(db,'msgs',id),{del:true,delAt:now()});return toast('삭제했어요')}
-  if(a==='msgDel'){if(!confirm('이 메시지를 삭제할까요?\n상대방 화면에서도 처음부터 없었던 것처럼 사라져요.'))return;U.msgSel=null;remindCancel(auth,[id]);await deleteDoc(doc(db,'msgs',id));return toast('메시지를 삭제했어요')}
+  if(a==='msgDel'){if(!confirm('이 메시지를 삭제할까요?\n상대방 화면에서도 처음부터 없었던 것처럼 사라져요.'))return;U.msgSel=null;remindCancel(auth,[id]);const mm=Object.values(D.threads).flat().find(x=>x.id===id);await deleteDoc(doc(db,'msgs',id));if(mm&&mm.files)deleteFiles(auth,mm.files.map(x=>x.k));return toast('메시지를 삭제했어요')}
   if(a==='noshow'){const s=stu(id);if(!s)return;const ps=(D.members||[]).filter(m=>m.sid===id&&m.rel!=='student'&&m.st==='ok').map(m=>REL[m.rel]);const tx=noshowTxt(s);
     if(!confirm(s.name+' 학생 부모님께 미등원 안내를 보낼까요?\n\n받는 분: '+(ps.length?ps.join('·'):'앱에 가입한 부모님이 아직 없어요')+'\n\n'+tx))return;
     await sysP(id,tx);push([id+'|parent'],tx,{title:'미등원 안내',tag:'ns'+id});return toast(s.name+' 부모님께 미등원 안내를 보냈어요')}
-  if(a==='chatDel'){const pr=PREL.includes(U.chat.split('|')[1]);const l=fthread(U.chat).filter(m=>m.id&&!(pr&&/\|parent$/.test(m.th)));if(!l.length||!confirm('이 대화 전체('+l.length+'개)를 삭제할까요?\n상대방 화면에서도 모두 사라지고 되돌릴 수 없어요.'))return;for(let i=0;i<l.length;i+=400){const b=writeBatch(db);l.slice(i,i+400).forEach(m=>b.delete(doc(db,'msgs',m.id)));await b.commit()}U.chat=null;return toast('대화를 삭제했어요')}
+  if(a==='chatDel'){const pr=PREL.includes(U.chat.split('|')[1]);const l=fthread(U.chat).filter(m=>m.id&&!(pr&&/\|parent$/.test(m.th)));if(!l.length||!confirm('이 대화 전체('+l.length+'개)를 삭제할까요?\n상대방 화면에서도 모두 사라지고 되돌릴 수 없어요.'))return;for(let i=0;i<l.length;i+=400){const b=writeBatch(db);l.slice(i,i+400).forEach(m=>b.delete(doc(db,'msgs',m.id)));await b.commit()}{const ks=l.flatMap(m=>(m.files||[]).map(x=>x.k));if(ks.length)deleteFiles(auth,ks)}U.chat=null;return toast('대화를 삭제했어요')}
   if(a==='callCancel'){const c=(D.calls||[]).find(x=>x.id===id);if(!c||!confirm(fmtD(c.date)+' 상담 요청을 취소할까요?'))return;await updateDoc(doc(db,'calls',id),{st:'cancel'});cancelRemind(auth,id);push(['teacher'],'[상담 취소] '+fmtD(c.date)+' '+(c.st==='ok'?c.at:rangeTxt(c))+' 상담 요청을 취소했어요',{title:c.who,tag:'call'});return toast('상담 요청을 취소했어요')}
   if(a==='callOk'||a==='callNo'||a==='callDone'){const c=(D.calls||[]).find(x=>x.id===id);if(!c)return;const th=c.sid+'|'+(PREL.includes(c.rel)?c.rel:'parent');
     if(a==='callDone'){await updateDoc(doc(db,'calls',id),{st:'done'});cancelRemind(auth,id);return toast('통화 완료로 정리했어요')}
@@ -1378,6 +1384,9 @@ app.addEventListener('submit',async e=>{
       U.pendingSetup=false;toast('원장님 계정이 만들어졌어요');
     }catch(err){U.pendingSetup=false;U.authMsg=err.code==='permission-denied'?'이미 원장님 계정이 설정된 앱이에요.':authErr(err.code);if(auth.currentUser)await signOut(auth)}
     U.busy=false;return render()}
+  if(fid==='sendF'&&U.role==='teacher'&&(U.mFiles||[]).length){if(U.mBusy)return;const t=g('msgIn').trim();const q=U.mFiles;const ch=U.chat;const [sid]=ch.split('|');TY.stop();let files=[];
+    try{for(let i=0;i<q.length;i++){U.mBusy='올리는 중 '+(i+1)+'/'+q.length;render();files.push(await uploadFile(auth,q[i]))}}catch(er){U.mBusy=null;render();if(files.length)deleteFiles(auth,files.map(x=>x.k));return toast(er.message||'첨부를 올리지 못했어요')}
+    U.mBusy=null;U.mFiles=[];const mi=document.getElementById('msgIn');if(mi)mi.value='';const tx=t||msgAutoText(files);await msg(ch,sid,'t',tx,Object.assign({files},t?{}:{fa:true}));render();push([ch],t?t+' ('+msgAutoText(files)+')':tx,{title:TNAME()+' 메시지',tag:'m'+ch});return}
   if(fid==='sendF'){const t=g('msgIn').trim();if(!t)return;TY.stop();const [sid]=U.chat.split('|');document.getElementById('msgIn').value='';await msg(U.chat,sid,U.role==='teacher'?'t':'o',t);if(U.role==='teacher')push([U.chat],t,{title:TNAME()+' 메시지',tag:'m'+U.chat});else push(['teacher'],t,{title:famName()+' 메시지',tag:'m'+U.chat});return}
   if(fid==='examF'){
     const kind=U.exK||'exam',school=kind==='off'?'':g('exS').trim(),title=g('exT').trim(),start=g('exA'),end=g('exB')||g('exA'),memo=g('exM').trim();
