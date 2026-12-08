@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.23.5';
+const APP_VERSION = '2.24.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -92,10 +92,10 @@ const unreadNotice=()=>U.role==='teacher'?0:seenPosts().filter(n=>!(n.reads||[])
 
 function tabsFor(){
   const c=U.role==='teacher'?unreadTeacher():unreadMine()+unreadNotice();
-  const t={teacher:[['home','홈'],['att','출결'],['lead','진단'],...(isOwnerMe()?[['pay','납부']]:[]),['comm','소통']],
+  const t={teacher:[['home','홈'],['stu','학생'],['att','출결'],['lead','진단'],...(isOwnerMe()?[['pay','납부']]:[]),['comm','소통']],
     student:[['home','홈'],['hw','숙제'],['log','내 진도'],['comm','소통']],
     parent:[['home','홈'],['att','출결'],['hw','숙제'],['log','학습기록'],['comm','소통']]}[U.role];
-  return t.map(([k,l])=>'<button data-tab="'+k+'" class="'+(U.tab===k?'on':'')+'">'+ic(k)+l+(k==='comm'&&c?'<span class="dot">'+c+'</span>':'')+(k==='lead'&&U.role==='teacher'&&leadN()?'<span class="dot">'+leadN()+'</span>':'')+(k==='pay'&&U.role==='teacher'&&payN()?'<span class="dot">'+payN()+'</span>':'')+(k==='att'&&U.role==='teacher'&&pending().length?'<span class="dot">'+pending().length+'</span>':'')+'</button>').join('');
+  return t.map(([k,l])=>'<button data-tab="'+k+'" class="'+(U.tab===k?'on':'')+'">'+ic(k==='stu'?'users':k)+l+(k==='comm'&&c?'<span class="dot">'+c+'</span>':'')+(k==='lead'&&U.role==='teacher'&&leadN()?'<span class="dot">'+leadN()+'</span>':'')+(k==='pay'&&U.role==='teacher'&&payN()?'<span class="dot">'+payN()+'</span>':'')+(k==='att'&&U.role==='teacher'&&pending().length?'<span class="dot">'+pending().length+'</span>':'')+'</button>').join('');
 }
 
 
@@ -297,7 +297,7 @@ function tHome(){
     pending().length?'<div class="card"><h3>등원 승인 대기 <small>'+pending().length+'건</small></h3>'+reqRows()+'</div>':'',
     notYetH,(isOwnerMe()&&(D.apply||[]).length?'<div class="card" style="border-color:var(--acc)"><h3>신규 등록 신청 <small>'+D.apply.length+'건</small></h3>'+D.apply.map(a=>'<div class="row"><div class="grow"><div class="nm">'+esc(a.name)+' <small class="sub">'+esc(a.school)+' '+esc(a.grade)+'</small></div><div class="sub">'+esc(a.memo||'')+'</div></div></div>').join('')+'<p class="sub" style="margin:8px 0 0">PC 관리자 › 학생 관리에서 [승인]을 누르면 등록이 한 번에 끝나요.</p></div>':''),absTeacherCard(),mealCardApp(),
     leadHomeCard()].filter(Boolean);
-  const chips=P.order.filter(s=>!P.plan||P.rk(s)>0||a[s.id]).map(s=>'<span class="sb1"><b>'+esc(s.name)+'</b>'+(a[s.id]?attChip(a[s.id]):P.plan?P.tag(s):attChip(a[s.id]))+(loggedOn(s.id,day)?'<i class="lgok">기록✓</i>':'')+'</span>').join('');
+  const chips=P.order.filter(s=>!P.plan||P.rk(s)>0||a[s.id]).map(s=>'<span class="sb1" data-act="stuOpen" data-id="'+s.id+'" style="cursor:pointer"><b>'+esc(s.name)+'</b>'+(a[s.id]?attChip(a[s.id]):P.plan?P.tag(s):attChip(a[s.id]))+(loggedOn(s.id,day)?'<i class="lgok">기록✓</i>':'')+'</span>').join('');
   const rest=P.plan?P.order.filter(s=>P.rk(s)===0&&!a[s.id]).length:0;
   return header(TNAME(),fmtD(day)+(day!==off(0)&&!U.dayPick?' · 모두 하원해서 다음 날 기준':''))+'<div class="body">'+pushLine+
   (todo.length?'<div class="todo"><h3>할 일 <span class="cnt">'+todo.length+'</span><span class="tsum">'+esc(todoSum(todo))+'</span></h3>'+todo.join('')+'</div>':(D.attLoaded?'<p class="todo0">✅ 지금 처리할 일이 없어요</p>':''))+
@@ -306,8 +306,8 @@ function tHome(){
   '<div class="card"><h3>출결 <button class="btn sm ghost" data-act="go" data-tab="att">자세히 ›</button></h3>'+dayNav(day)+
   (cand.length?'<div style="display:flex;gap:6px;margin-bottom:10px"><select id="exSel" style="flex:1;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--soft);color:var(--ink);min-height:40px"><option value="">보충 올 학생 선택</option>'+cand.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')+'</select><button class="btn sm" data-act="exAdd">+ 보충</button></div>':'')+
   '<div class="sboard">'+(chips||'<span class="sub">'+(P.plan?'예정된 학생이 없어요':'학생이 없어요')+'</span>')+'</div>'+(rest?'<p class="sub" style="margin:8px 0 0">그 외 '+rest+'명은 오늘 예정이 아니에요</p>':'')+'</div>'+
-  '<div class="quick">'+'<button data-act="sheet" data-s="notice">'+ic('note')+'공지 쓰기</button><button data-act="sheet" data-s="nv">'+ic('att')+'미등원 등록</button>'+(isOwnerMe()?'<button data-act="page" data-v="mng">'+ic('users')+'학생·앱 안내</button>':'')+'</div>'+
-  '<p class="sub pcnote">💻 수업 기록·숙제·평가 입력, 정산, 일정, 학생명부는 PC 관리자에서 해요</p></div>';
+  '<div class="quick">'+'<button data-act="sheet" data-s="notice">'+ic('note')+'공지 쓰기</button><button data-act="sheet" data-s="nv">'+ic('att')+'미등원 등록</button>'+(isOwnerMe()?'<button data-act="page" data-v="mng">'+ic('users')+'학생·앱 안내</button>':'')+'<button data-act="page" data-v="pcv">'+ic('log')+'PC 현황</button></div>'+
+  '<p class="sub pcnote">👤 [학생] 탭에서 한 학생의 출결·기록·숙제·성적·납부·대화를 한 화면에서 · 정산·출제·문제은행은 [PC 현황]에서 보기</p></div>';
 }
 
 function leadHomeCard(){const t=leadTodoA(),pay=payLeadsA();const n=leadN();if(!n)return '';
@@ -510,6 +510,92 @@ function tComm(){
 const rdTag=m=>'<span class="rd'+(m.r?' ok':'')+'">'+(m.r?'읽음':'안 읽음')+'</span>';
 function sysHtml(m,showRead){const x=/^\[([^\]]+)\]\s*/.exec(m.t||'');const ttl=x?x[1]:'알림';const body=x?m.t.slice(x[0].length):(m.t||'');
   return '<div class="msg sys"><div class="sl">🔔 더밀착수학 자동 알림</div><b>'+esc(ttl)+'</b>'+esc(body)+'</div><div class="mt l"><span>'+esc((m.at||'').slice(5))+'</span>'+(showRead?rdTag(m):'')+'</div>'}
+
+/* ---------- 학생 한 화면 (원장님 폰): 출결·기록·숙제·성적·출제 채점·취약점·납부·대화를 한 곳에서 ---------- */
+const BANK_API='https://api.github.com/repos/themilchak-math/math-bank/contents/';
+async function bankLoadA(){ // 문제은행 목록(취약점·현황 보기용) — 원장님 계정의 접근 키로, 처음 볼 때 한 번만
+  if(D.bankIdx||U.bankBusy)return;if(!D.bankTok){toast('문제은행 접근 키가 없어요 · PC [문제은행]에서 한 번 설정해 주세요');return}
+  U.bankBusy=true;render();
+  try{const get=p=>fetch(BANK_API+p+'?ref=main',{cache:'no-store',headers:{Authorization:'Bearer '+D.bankTok,Accept:'application/vnd.github.raw+json'}}).then(r=>{if(!r.ok)throw new Error('GitHub '+r.status);return r.json()});
+    const [idx,tax]=await Promise.all([get('index.json'),get('taxonomy.json')]);D.bankIdx=idx.filter(q=>!q.dup_of);D.bankTax=tax.units||{}}
+  catch(e){toast('문제은행을 불러오지 못했어요 ('+e.message+')')}
+  U.bankBusy=false;render();
+}
+const SEMN={'M1-1':'중1-1','M1-2':'중1-2','M2-1':'중2-1','M2-2':'중2-2','M3-1':'중3-1','M3-2':'중3-2'};
+function weakA(sid){
+  if(!D.bankIdx)return null;const by=new Map(D.bankIdx.map(q=>[q.id,q]));const rows={};let tot=0,bad=0;
+  (D.drRes||[]).filter(r=>r.sid===sid).forEach(r=>{const st=(D.drSets||[]).find(x=>x.id===r.set);if(!st)return;
+    (st.qids||[]).forEach((id,i)=>{const q=by.get(id)||{};const u=D.bankTax[q.unit];const w=(r.wrong||[]).includes(i+1);
+      const k=(u?(SEMN[u.sem]||u.sem)+' '+u.name:(st.units||[]).join('·')||'분류 대기')+'|'+(q.type||'');const R=rows[k]||(rows[k]={u:k.split('|')[0],t:q.type||'',n:0,w:0});R.n++;tot++;if(w){R.w++;bad++}})});
+  return {tot,bad,list:Object.values(rows).filter(r=>r.w).sort((a,b)=>b.w/b.n-a.w/a.n||b.w-a.w)};
+}
+const stuBadges=s=>{const un=['mother','father','student'].reduce((a,r)=>a+fthread(s.id+'|'+r).filter(m=>m.f==='o'&&!m.r).length,0);
+  const hw=D.hw.filter(h=>h.sid===s.id&&h.st==='done').length;const late=D.hw.filter(h=>h.sid===s.id&&h.st==='todo'&&h.due<TODAY).length;
+  const p=isOwnerMe()&&payList();const unpaid=p&&p.has&&p.list.some(x=>x.sid===s.id&&x.items.some(i=>!i.paid));
+  return (un?'<span class="chip c-bad">💬 '+un+'</span>':'')+(hw?'<span class="chip c-pri">숙제 확인 '+hw+'</span>':'')+(late?'<span class="chip c-warn">숙제 지남 '+late+'</span>':'')+(unpaid?'<span class="chip c-bad">미납</span>':'')};
+function tStu(){
+  if(U.stuD&&stu(U.stuD))return stuDetail(stu(U.stuD));
+  const a=D.att[TODAY]||{};const list=D.students.filter(s=>!s.left).sort((x,y)=>(x.grade||'').localeCompare(y.grade||'','ko')||x.name.localeCompare(y.name,'ko'));
+  return header('학생','눌러서 한 학생의 모든 것을 한 화면에서')+'<div class="body">'+
+    list.map(s=>'<div class="row stuR" data-act="stuOpen" data-id="'+s.id+'" style="cursor:pointer;flex-wrap:wrap"><div class="av">'+esc(s.name.slice(-2))+'</div><div class="grow"><div class="nm">'+esc(s.name)+' <small class="sub">'+esc([s.grade,s.school].filter(Boolean).join(' · '))+'</small></div><div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px">'+attChip(a[s.id])+stuBadges(s)+'</div></div><span class="sub">›</span></div>').join('')+
+    '</div>';
+}
+function stuDetail(s){
+  const own=isOwnerMe();const r=(D.att[TODAY]||{})[s.id];const lg=loggedOn(s.id,TODAY);
+  const sec=(k,title,body,open)=>'<details class="card sd"'+(open||U.sdOpen[k]?' open':'')+' data-k="'+k+'"><summary><h3 style="display:inline">'+title+'</h3></summary>'+body+'</details>';
+  // 연락
+  const mem=rel=>(D.members||[]).find(m=>m.sid===s.id&&m.rel===rel);
+  const talk=['mother','father','student'].map(rel=>{const k=s.id+'|'+rel;const t=fthread(k);const un=t.filter(m=>m.f==='o'&&!m.r).length;const m=mem(rel);if(!t.length&&!m)return '';
+    return '<button class="btn sm'+(un?'':' ghost')+'" data-act="open" data-k="'+esc(k)+'">💬 '+REL[rel]+(un?' '+un:'')+'</button>'+(m&&m.phone?'<a class="btn sm ghost" href="tel:'+esc(m.phone)+'" aria-label="'+REL[rel]+' 전화">📞</a>':'')}).join('');
+  const lastMsg=['mother','father','student'].map(rel=>{const t=fthread(s.id+'|'+rel);const m=t[t.length-1];return m?'<div class="row" data-act="open" data-k="'+esc(s.id+'|'+rel)+'" style="cursor:pointer"><div class="grow"><div class="nm" style="font-size:13px">'+REL[rel]+' <small class="sub">'+esc((m.at||'').slice(5))+'</small></div><div class="sub ell">'+esc(String(m.t||'').replace(/\n/g,' ').slice(0,70))+'</div></div></div>':''}).join('');
+  // 오늘 출결
+  let act='';if(!r)act='<button class="btn sm" data-act="forceIn" data-id="'+s.id+'">등원</button><button class="btn sm ghost" data-act="absent" data-id="'+s.id+'">결석</button>';
+  else if(r.st!=='결석'&&!r.out&&!lg)act='<button class="btn sm" data-act="stuDo" data-v="log" data-id="'+s.id+'">학습 정리</button><button class="btn sm ghost" data-act="selfOut" data-id="'+s.id+'">자습 하원</button>';
+  else if(r.st==='결석')act='<button class="btn sm ghost" data-act="unabsent" data-id="'+s.id+'">결석 취소</button>';
+  const ab=absOf(s.id,TODAY);const line=!r&&ab?(ab.grp?'미등원 일정 · ':'결석 통보 · ')+ab.reason:!r?'등원 전':r.st==='결석'?'결석':'등원 '+r.at+(r.out?' · 하원 '+lateLabel(r.out):lg?' · 학습 정리 완료':' · 수업 중');
+  let c=[0,0];Object.keys(D.att).filter(d=>d>=off(-28)).forEach(d=>{const x=D.att[d][s.id];if(x)c[isIn(x)?0:1]++});
+  // 숙제
+  const hw=D.hw.filter(h=>h.sid===s.id&&h.st!=='checked').sort((a,b)=>a.due>b.due?1:-1);
+  // 성적·출제
+  const ts=D.tests.filter(t=>t.sid===s.id);
+  const sets=(D.drSets||[]).filter(x=>(x.sids||[]).includes(s.id)).sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,8);
+  const drRow=x=>{const rs=(D.drRes||[]).find(q=>q.set===x.id&&q.sid===s.id);const n=(x.qids||[]).length;return '<div class="row"><div class="grow"><div class="nm" style="font-size:14px">'+esc(x.title||'출제')+'</div><div class="sub">'+esc(x.date||'')+' · '+esc(x.src||'')+' · '+n+'문항</div></div>'+(x.pending?'<span class="chip">처리 대기</span>':rs?'<span class="chip '+(rs.wrong.length/Math.max(1,n)>0.3?'c-bad':'c-ok')+'">'+(n-rs.wrong.length)+'/'+n+' 맞음</span>':'<span class="chip c-warn">채점 전</span>')+'</div>'};
+  const W=weakA(s.id);
+  const weak=!own?'':!D.bankIdx?'<button class="btn sm ghost" data-act="bankLoadA"'+(U.bankBusy?' disabled':'')+'>'+(U.bankBusy?'불러오는 중…':'취약 단원·유형 보기')+'</button>':!W||!W.tot?'<p class="sub" style="margin:0">아직 채점한 출제 문제가 없어요</p>':'<p class="sub" style="margin:0 0 6px">채점한 '+W.tot+'문항 중 '+W.bad+'개 틀림</p>'+W.list.slice(0,8).map(x=>'<div class="row"><div class="grow"><div class="nm" style="font-size:13px">'+esc(x.u)+'</div><div class="sub">'+esc(x.t||'')+'</div></div><span class="chip '+(x.w/x.n>=0.5?'c-bad':'c-warn')+'">'+x.w+'/'+x.n+'</span></div>').join('')+'<p class="sub" style="margin:8px 0 0">맞춤 문제 출제는 PC [문제 출제]에서 해요</p>';
+  // 납부
+  const p=own&&payList();const bill=p&&p.list.find(x=>x.sid===s.id);
+  const pay=!own?'':!p?'<p class="sub" style="margin:0">불러오는 중…</p>':!bill?'<p class="sub" style="margin:0">'+(+p.ym.slice(5))+'월 청구가 없어요</p>':'<div class="sub" style="margin-bottom:6px">'+(+p.ym.slice(5))+'월 · '+wonA(bill.total)+'원</div><div class="btnrow">'+bill.items.map(i=>'<button class="paytg'+(i.paid?' on':'')+'" data-act="payTg" data-id="'+s.id+'" data-v="'+i.k+'"'+(p.has?'':' disabled')+'><b>'+(i.paid?'✓ ':'')+esc(i.l)+'</b><span>'+esc(i.sub||'')+' · '+wonA(i.amt)+'원</span><small>'+(i.paid?esc(String(i.paid).slice(5).replace('-','/'))+' 납부':'미납')+'</small></button>').join('')+'</div>';
+  return header(s.name,[s.grade,s.school].filter(Boolean).join(' · '),true).replace('<div class="hdr">','<div class="hdr chat">')+'<div class="body">'+
+    '<div class="card"><div class="btnrow">'+(talk||'<span class="sub">연결된 앱 계정이 없어요</span>')+'</div>'+(lastMsg?'<div style="margin-top:8px">'+lastMsg+'</div>':'')+'</div>'+
+    '<div class="card"><h3>오늘 '+attChip(r)+' <small>'+esc(line)+'</small></h3><div class="btnrow">'+act+'</div><p class="sub" style="margin:8px 0 0">최근 4주 등원 '+c[0]+' · 결석 '+c[1]+'</p></div>'+
+    '<div class="quick" style="margin-bottom:12px"><button data-act="stuDo" data-v="log" data-id="'+s.id+'">'+ic('note')+'수업 기록</button><button data-act="stuDo" data-v="hw" data-id="'+s.id+'">'+ic('hw')+'숙제 내기</button><button data-act="stuDo" data-v="test" data-id="'+s.id+'">'+ic('log')+'평가 결과</button></div>'+
+    sec('hw','숙제 <small>'+hw.length+'</small>',hw.length?hwList(hw,'teacher'):'<p class="sub" style="margin:0">남은 숙제가 없어요</p>',hw.some(h=>h.st==='done'))+
+    sec('log','진도·수업 기록',progressCard(s)+logList(s.id,false))+
+    sec('test','평가·문제 결과 <small>'+ts.length+'</small>',testsHtml(ts,{esc,fmtD,del:'data-act',arm:U.testArm,reOpen:U.reOpen,edit:true,edOpen:U.testEd}))+
+    (own?sec('dr','출제 문제 채점 <small>'+sets.length+'</small>',sets.length?sets.map(drRow).join('')+'<p class="sub" style="margin:8px 0 0">채점 입력은 PC [문제 출제]에서 해요</p>':'<p class="sub" style="margin:0">출제한 문제가 없어요</p>'):'')+
+    (own?sec('weak','취약 단원·유형',weak):'')+
+    (own?sec('pay','납부',pay,bill&&bill.items.some(i=>!i.paid)):'')+
+    '</div>';
+}
+/* ---------- PC 현황 (보기 전용): 정산·문제 출제·문제은행·학교 시험·취약점 ---------- */
+function pcView(){
+  const own=isOwnerMe();const p=own&&payList();
+  const fin=!p?'<p class="sub" style="margin:0">불러오는 중…</p>':(()=>{const tot=p.list.reduce((a,x)=>a+x.total,0),un=p.list.filter(x=>x.items.some(i=>!i.paid)),uns=un.reduce((a,x)=>a+x.items.filter(i=>!i.paid).reduce((b,i)=>b+i.amt,0),0);
+    return '<div class="stats"><div><b style="font-size:18px">'+wonA(tot)+'</b><span>'+(+p.ym.slice(5))+'월 청구(원)</span></div><div><b style="font-size:18px">'+wonA(tot-uns)+'</b><span>납부</span></div><div data-act="go" data-tab="pay" style="cursor:pointer"><b style="color:var(--bad)">'+un.length+'</b><span>미납 학생 ›</span></div></div>'+(p.has?'':'<p class="sub" style="margin:0">'+(+p.ym.slice(5))+'월 정산은 아직 PC에서 안 만들었어요(예상 금액)</p>')})();
+  const sets=(D.drSets||[]).slice().sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,12);
+  const dr=sets.length?sets.map(x=>{const rs=(D.drRes||[]).filter(r=>r.set===x.id);return '<div class="row"><div class="grow"><div class="nm" style="font-size:14px">'+esc(x.title||'출제')+'</div><div class="sub">'+esc(x.date||'')+' · '+(x.qids||[]).length+'문항 · '+esc((x.sids||[]).map(id=>(stu(id)||{}).name||'').filter(Boolean).join(', '))+'</div></div>'+(x.pending?'<span class="chip">처리 대기</span>':'<span class="chip '+(rs.length>=(x.sids||[]).length?'c-ok':'c-warn')+'">채점 '+rs.length+'/'+(x.sids||[]).length+'</span>')+'</div>'}).join(''):'<p class="sub" style="margin:0">출제한 문제가 없어요</p>';
+  const B=D.bankIdx;const bank=!B?'<button class="btn sm ghost" data-act="bankLoadA"'+(U.bankBusy?' disabled':'')+'>'+(U.bankBusy?'불러오는 중…':'문제은행 현황 불러오기')+'</button>':(()=>{const n=k=>B.filter(k).length;
+    return '<div class="stats"><div><b>'+wonA(B.length)+'</b><span>전체 문항</span></div><div><b>'+wonA(n(q=>q.solution_source))+'</b><span>해설 준비됨</span></div><div><b>'+wonA(n(q=>q.status==='정답 미확인'))+'</b><span>정답 미확인</span></div><div><b style="color:var(--bad)">'+n(q=>q.status==='확인 필요')+'</b><span>확인 필요</span></div></div>'})();
+  const weak=!B?'':D.students.filter(s=>!s.left).map(s=>{const W=weakA(s.id);const t=W&&W.list[0];return t?'<div class="row" data-act="stuOpen" data-id="'+s.id+'" style="cursor:pointer"><div class="grow"><div class="nm" style="font-size:14px">'+esc(s.name)+'</div><div class="sub">'+esc(t.u)+(t.t?' · '+esc(t.t):'')+'</div></div><span class="chip c-bad">'+t.w+'/'+t.n+'</span></div>':''}).join('');
+  const ex=(D.exams||[]).filter(e=>(e.end||e.start)>=TODAY).sort((a,b)=>a.start<b.start?-1:1).slice(0,12);
+  return header('PC 현황','보기 전용 · 처리는 PC 관리자에서',true).replace('<div class="hdr">','<div class="hdr chat">')+'<div class="body">'+
+    (own?'<div class="card"><h3>💰 정산·원비</h3>'+fin+'</div>':'')+
+    '<div class="card"><h3>📅 학교 시험·일정 <small>'+ex.length+'</small></h3>'+(ex.length?ex.map(e=>examRow(e,false)).join(''):'<p class="sub" style="margin:0">다가오는 일정이 없어요</p>')+'</div>'+
+    (own?'<div class="card"><h3>✏️ 문제 출제·채점</h3>'+dr+'</div>':'')+
+    (own?'<div class="card"><h3>📚 문제은행</h3>'+bank+'</div>':'')+
+    (own&&B?'<div class="card"><h3>🎯 학생별 가장 약한 유형</h3>'+(weak||'<p class="sub" style="margin:0">채점한 출제 문제가 아직 없어요</p>')+'</div>':'')+
+    '</div>';
+}
 function chatView(){
   if(U.mFor!==U.chat){U.mFiles=[];U.mFor=U.chat} // 대화방을 바꾸면 보낼 첨부 목록은 비워요 (다른 사람에게 잘못 가지 않게)
   const [sid,r]=U.chat.split('|');const s=stu(sid);
@@ -677,7 +763,7 @@ document.addEventListener('focusout',e=>{if(e.target&&e.target.id==='msgIn')setT
 /* ================= 상태 ================= */
 const D={tests:[],apply:[],sinfo:{},students:[],att:{},threads:{},hw:[],logs:[],notices:[],req:[],members:[],exams:[],staff:[],abs:[],fin:{},extra:{},autoNotify:true,cfg:null};
 const ME={uid:null,phone:'',sids:[],rels:{},ths:[]};
-const U={screen:'loading',authMsg:'',authTab:'login',busy:false,wait:[],update:null,
+const U={screen:'loading',authMsg:'',authTab:'login',busy:false,wait:[],update:null,sdOpen:{},stuD:null,
   calM:TODAY.slice(0,7),calS:'all',calD:TODAY,page:null,pc:{},lf:null,pushX:{},
   role:'teacher',me:null,tab:'home',chat:null,sheet:null,comm:'msg',hwF:'all',logS:null,attDate:TODAY,toast:''};
 const TNAME=()=>U.isStaff&&U.staffDoc&&U.staffDoc.name?U.staffDoc.name+' 부원장님':((D.cfg&&D.cfg.teacher)?D.cfg.teacher+' 원장님':'원장님');
@@ -780,7 +866,8 @@ function appView(){
   if(U.page==='mng')return mngView();
   if(U.page==='exam')return examView();
   if(U.page==='set'&&U.role==='teacher')return setView();
-  const map={teacher:{home:tHome,att:tAtt,hw:tHw,log:tLog,comm:tComm,lead:tLead,pay:tPay},student:{home:sHome,hw:sHw,log:myLog,comm:oComm},parent:{home:pHome,att:pAtt,hw:pHw,log:myLog,comm:oComm}}[U.role];
+  if(U.page==='pcv'&&U.role==='teacher')return pcView();
+  const map={teacher:{home:tHome,stu:tStu,att:tAtt,hw:tHw,log:tLog,comm:tComm,lead:tLead,pay:tPay},student:{home:sHome,hw:sHw,log:myLog,comm:oComm},parent:{home:pHome,att:pAtt,hw:pHw,log:myLog,comm:oComm}}[U.role];
   return (map[U.tab]||map.home)()+'<nav class="tabs">'+tabsFor()+'</nav>';
 }
 
@@ -846,6 +933,7 @@ function render(){
   else if(nb&&sameView)nb.scrollTop=scroll;
   dirty=false;
 }
+document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.classList&&d.classList.contains('sd')&&d.dataset.k)U.sdOpen[d.dataset.k]=d.open},true);
 let rT=null;const sr=()=>{if(rT)return;rT=requestAnimationFrame(()=>{rT=null;render()})};
 let tt;
 const toast=m=>{U.toast=m;clearTimeout(tt);tt=setTimeout(()=>{U.toast='';render()},2800);render()};
@@ -890,7 +978,7 @@ function subTeacher(){
   // 4초 뒤(설정 불러온 다음): 알림 서버에 기기 목록 맡기기 + 원장님이면 저녁 식대 확인용 이번 달 정산 문서 지켜보기
   setTimeout(()=>{syncTeacherSubs(db,auth);if(isOwnerMe()){syncOwnerSub(auth);const ym=off(0).slice(0,7);L(doc(db,'fin','m_'+ym),d=>{D.finCur=d.exists()?d.data():null;D.finYm=ym;sr()});
     // 학부모 납부 안내도 폰에서 맞춰요 (PC 관리자를 안 열어도 말일에 다음 달 안내가 떠요)
-    L(collection(db,'fin'),s=>{D.finAll={};D.finSetAll=null;s.docs.forEach(d=>{if(d.id==='settings')D.finSetAll=d.data();else if(d.id.startsWith('m_'))D.finAll[d.id.slice(2)]=d.data()});billSoonApp()});
+    L(collection(db,'fin'),s=>{D.finAll={};D.finSetAll=null;D.drSets=[];D.drRes=[];s.docs.forEach(d=>{const x=d.data();if(d.id==='settings')D.finSetAll=x;else if(d.id.startsWith('m_'))D.finAll[d.id.slice(2)]=x;else if(d.id==='bankKey')D.bankTok=x.t||'';else if(x.k==='drset')D.drSets.push(Object.assign({id:d.id},x));else if(x.k==='drres')D.drRes.push(Object.assign({id:d.id},x))});billSoonApp();sr()});
     L(query(collection(db,'bills'),where('ym','==',billYm())),s=>{D.billsAll={};s.docs.forEach(d=>{D.billsAll[d.id]=d.data()});billSoonApp()})}},4000);
   D.sched=null;L(collection(db,'sched'),s=>{D.sched=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));schedSoon()});
   L(query(collection(db,'extra'),where('date','>=',off(-60))),s=>{D.extra={};s.docs.forEach(d=>{D.extra[d.id]=d.data()});schedSoon();sr()});
@@ -1170,7 +1258,10 @@ app.addEventListener('click',async e=>{
     if(r.paid){Object.values(PAYK_A).forEach(pk=>{if(!r[pk])r[pk]=r.paid});delete r.paid}const on=!r[k];r[k]=on?TODAY:'';
     await updateDoc(doc(db,'fin','m_'+ym),{rows});return toast((stu(r.sid)||{name:r.name}).name+' '+({fee:'원비',meal:'식대',book:'교재비'}[el.dataset.v])+(on?' 납부 ✓':' 납부 취소'))}
   if(a==='go'){U.tab=el.dataset.tab;if(el.dataset.comm)U.comm=el.dataset.comm;U.chat=null;U.page=null;return render()}
-  if(a==='back'){U.chat=null;U.page=null;return render()}
+  if(a==='back'){if(U.chat||U.page){U.chat=null;U.page=null}else U.stuD=null;return render()}
+  if(a==='stuOpen'){U.stuD=id||el.dataset.id;U.tab='stu';U.page=null;U.chat=null;U.sdOpen={};return render()}
+  if(a==='bankLoadA'){bankLoadA();return}
+  if(a==='stuDo'){const sid=el.dataset.id;if(v==='log'){U.logS=sid;U.sheet='log';initLf(sid);return render()}if(v==='hw'){U.hwF=sid;U.sheet='hw';return render()}if(v==='test'){U.logS=sid;tfInit(sid);U.sheet='test';return render()}}
   if(a==='page'){if((v==='mng'||v==='exam')&&!isOwnerMe())return toast('원장님만 쓸 수 있는 메뉴예요');U.page=v;return render()}
   if(a==='calM'){let [y,m]=U.calM.split('-').map(Number);m+=+v;if(m<1){m=12;y--}if(m>12){m=1;y++}U.calM=y+'-'+pad(m);return render()}
   if(a==='calD'){U.calD=v;return render()}

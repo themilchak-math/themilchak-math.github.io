@@ -62,6 +62,9 @@ h1,h2,h3{font-family:"IBM Plex Sans KR","Noto Sans KR",sans-serif;margin:0;lette
 .adm{background:rgba(255,255,255,.2);color:#fff;text-decoration:none;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700;white-space:nowrap}.adm:active{background:rgba(255,255,255,.32)}
 .hdr .who{font-size:13px;opacity:.9;margin-top:2px}
 .hdr .back{background:none;border:0;color:#fff;font-size:15px;padding:0;margin-bottom:4px;cursor:pointer;min-height:32px}
+/* 학생 한 화면: 접는 칸 */
+details.sd>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px}details.sd>summary::-webkit-details-marker{display:none}details.sd>summary::after{content:'▸';margin-left:auto;color:var(--mut);transition:transform .15s}details.sd[open]>summary::after{transform:rotate(90deg)}details.sd[open]>summary{margin-bottom:8px}details.sd>summary h3{margin:0}
+.stuR{border-bottom:1px solid var(--line);padding:10px 2px}.stuR:active{background:var(--soft)}
 /* 대화 화면: 머리 부분을 한 줄로 작게 */
 .hdr.chat{display:flex;flex-direction:row;justify-content:flex-start;align-items:center;flex-wrap:wrap;text-align:left;column-gap:10px;padding:8px 14px 9px}.hdr.chat .sb{display:none}.hdr.chat .back{margin:0;min-height:30px;font-size:14px;white-space:nowrap}.hdr.chat h2,.hdr.chat .h2row h2{font-size:17px;margin:0}.hdr.chat .h2row{flex:1;min-width:0}.hdr.chat .who{flex-basis:100%;font-size:12px;margin-top:0;opacity:.85}
 .body{flex:1;overflow-y:auto;padding:14px 14px 20px;background:light-dark(#f6f7fc,#0f1226)}
