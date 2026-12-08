@@ -394,7 +394,7 @@ function pickFor(sid, N) {
 
 /* ---------- 인쇄 (학생용 시험지 · 정답·해설) ---------- */
 function mdHtml(t, figs) {
-  let h = esc(t || '');
+  let h = esc((t || '').replace(/\s*\[\s*(총\s*)?\d+(\.\d+)?\s*점\s*\]/g, '').replace(/\[\s*서술형\s*\.?\s*\d+\s*번?\s*\]\s*/g, '').replace(/^\s*\(x\)\s*/, ''));
   h = h.replace(/\[박스\]\n?([\s\S]*?)\n?\[\/박스\]/g, (m, x) => '<div class="bx">' + x + '</div>');
   h = h.replace(/((?:^\|.*\|\s*$\n?)+)/gm, tb => '<table class="tb">' + tb.trim().split('\n').filter(r => !/^\|\s*-/.test(r)).map(r => '<tr>' + r.replace(/^\||\|$/g, '').split('|').map(c => '<td>' + c.trim() + '</td>').join('') + '</tr>').join('') + '</table>');
   h = h.replace(/\[그림(\d+)\]/g, (m, k) => figs[+k - 1] ? '<img src="' + figs[+k - 1] + '">' : '');
@@ -408,6 +408,7 @@ async function qBlock(qid, no, withAns) {
   if (t.image_only) h += '<img class="qi" src="' + figs[0] + '">';
   else {
     h += '<div class="st">' + mdHtml(t.stem, figs) + '</div>';
+    if (!(t.choices && t.choices.length) && !withAns) h += '<div class="wa"></div>';
     if (t.choices && t.choices.length) h += '<div class="ch">' + t.choices.map((c, i) => '<span>' + CIRC[i] + ' ' + mdHtml(c, figs) + '</span>').join('') + '</div>';
   }
   if (withAns) {
@@ -425,7 +426,7 @@ async function printSet(setId, withAns, sid) {
   const nm = sid ? (X.stu(sid) || {}).name : '';
   const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(st.title) + '</title><link rel="stylesheet" href="' + KATEX + 'katex.min.css">' +
     '<style>@page{size:A4;margin:13mm 12mm}body{font-family:"Noto Sans KR","Malgun Gothic",sans-serif;font-size:13.5px;color:#111;margin:0}h1{font-size:19px;margin:0}.hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2.5px solid #2b54d6;padding-bottom:6px;margin-bottom:12px}.hd small{color:#555}.nm{font-size:14px}.nm span{display:inline-block;min-width:90px;border-bottom:1px solid #999;margin-left:6px}' +
-    '.cols{column-count:' + (withAns ? 1 : 2) + ';column-gap:22px;column-rule:1px solid #ddd}.q{break-inside:avoid;display:flex;gap:6px;margin:0 0 22px}.qn{font-weight:800;color:#2b54d6;font-size:15px;min-width:22px}.qb{flex:1;min-width:0}.qi{max-width:100%;display:block}.st{line-height:1.75}.st img{max-width:100%;display:block;margin:6px auto}.ch{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:4px 10px;margin-top:8px}.bx{border:1px solid #888;padding:6px 10px;margin:6px 0}.tb{border-collapse:collapse;margin:6px 0}.tb td{border:1px solid #999;padding:2px 8px}.an{margin-top:6px;padding:5px 8px;background:#eef3ff;border-radius:6px}.an small{color:#666}.ft{margin-top:10px;color:#888;font-size:11px;text-align:right}</style></head><body>' +
+    '.cols{column-count:' + (withAns ? 1 : 2) + ';column-gap:22px;column-rule:1px solid #ddd}.q{break-inside:avoid;display:flex;gap:6px;margin:0 0 22px}.qn{font-weight:800;color:#2b54d6;font-size:15px;min-width:22px}.qb{flex:1;min-width:0}.qi{max-width:100%;display:block}.st{line-height:1.75}.st img{max-width:100%;display:block;margin:6px auto}.ch{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:4px 10px;margin-top:8px}.bx{border:1px solid #888;padding:6px 10px;margin:6px 0}.tb{border-collapse:collapse;margin:6px 0}.tb td{border:1px solid #999;padding:2px 8px}.an{margin-top:6px;padding:5px 8px;background:#eef3ff;border-radius:6px}.an small{color:#666}.wa{height:90px;border:1px dashed #bbb;border-radius:6px;margin-top:8px}.ft{margin-top:10px;color:#888;font-size:11px;text-align:right}</style></head><body>' +
     '<div class="hd"><div><h1>' + esc(st.title) + (withAns ? ' · 정답·해설' : '') + '</h1><small>더(The)밀착수학 · ' + esc(st.date || '') + ' · ' + st.qids.length + '문항</small></div>' + (withAns ? '' : '<div class="nm">이름<span>' + esc(nm || '') + '</span></div>') + '</div>' +
     '<div class="cols">' + blocks.join('') + '</div>' + '<script src="' + KATEX + 'katex.min.js"></script><script src="' + KATEX + 'contrib/auto-render.min.js"></script><script>window.onload=function(){try{renderMathInElement(document.body,{delimiters:[{left:"$",right:"$",display:false}],throwOnError:false})}catch(e){};setTimeout(function(){print()},600)}</script></body></html>';
   w.document.open(); w.document.write(html); w.document.close();
