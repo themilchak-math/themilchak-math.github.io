@@ -48,7 +48,7 @@ async function refresh() {
     try { S.tax = tx ? JSON.parse(tx) : null; } catch (e) { S.tax = null; }
     try { S.done = pj ? (JSON.parse(pj).files || {}) : {}; } catch (e) { S.done = {}; }
     S.list = Array.isArray(l) ? l.filter(f => f.type === 'file' && f.name !== '.gitkeep').sort((a, b) => b.name.localeCompare(a.name)) : [];
-    try { const a = idx ? JSON.parse(idx) : []; S.idx = a; S.total = a.length; S.flagged = a.filter(q => q.status === '확인 필요'); S.noAnsList = a.filter(q => q.status === '정답 미확인'); S.noAns = S.noAnsList.length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
+    try { const a = (idx ? JSON.parse(idx) : []).filter(q => !q.dup_of); S.idx = a; S.total = a.length; S.flagged = a.filter(q => q.status === '확인 필요'); S.noAnsList = a.filter(q => q.status === '정답 미확인'); S.noAns = S.noAnsList.length; S.bySubj = {}; a.forEach(q => { const k = q.subject || '수학'; S.bySubj[k] = (S.bySubj[k] || 0) + 1; }); } catch (e) { S.total = null; }
   } catch (e) { S.err = e.message; }
   S.loading = false; rerender();
 }

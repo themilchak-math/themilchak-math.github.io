@@ -270,7 +270,7 @@ function weakStats(sid) {
 // 취약 유형 위주로 문제은행에서 고르기: 60% 틀린 유형·비슷한 난이도, 25% 같은 단원 다른 유형(기본기), 15% 예전에 틀린 문제 그대로
 function pickFor(sid, N) {
   const W = weakStats(sid); const weak = W.list.filter(r => r.w > 0);
-  const pool = (S.idx || []).filter(q => q.status === '정상' && (q.subject || '수학') === '수학' && !W.seen.has(q.id) && q.unit);
+  const pool = (S.idx || []).filter(q => !q.dup_of && q.status === '정상' && (q.subject || '수학') === '수학' && !W.seen.has(q.id) && q.unit);
   const used = new Set(), out = [];
   const take = (arr, k, why) => { for (const q of arr) { if (out.length >= N || k <= 0) break; if (used.has(q.id)) continue; used.add(q.id); out.push({ id: q.id, why }); k--; } };
   const shuffle = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(x => x[1]);
