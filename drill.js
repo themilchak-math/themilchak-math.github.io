@@ -19,7 +19,7 @@ const S = { exAns: {}, tab: 'list', f: null, busy: '', err: '', prog: '', ex: nu
 let X = null, rr = () => {};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => X.today();
-const isHwp = f => !!f && /\.hwpx?$/i.test(f.name);
+const isHwp = f => !!f && (/\.hwpx?$/i.test(f.name) || f.inbox);
 const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
 const fileB64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
 
@@ -93,11 +93,11 @@ async function readPdf(file) {
   }
   return pages;
 }
-function findChain(pages, from = 0, preferFirst) {
+function findChain(pages, from = 0, preferFirst, ansOK) {
   const cands = [];
   for (let pi = from; pi < pages.length; pi++) {
     const P = pages[pi]; const c = [];
-    P.lines.forEach(l => { const m = NUM.exec(l.parts[0].s) || NUMT.exec(l.t); const es = /^\s*\[?\s*(서술형|논술형|서답형)\s*\d+\s*\]?/.test(l.t); if (m || es) c.push({ n: m ? +m[1] : null, pi, col: l.x0 < P.W / 2 ? 0 : 1, y: l.y, x: l.x0 }); });
+    P.lines.forEach(l => { if (!ansOK && ANSL.test(l.t)) return; const m = NUM.exec(l.parts[0].s) || NUMT.exec(l.t); const es = /^\s*\[?\s*(서술형|논술형|서답형)\s*\d+\s*\]?/.test(l.t); if (m || es) c.push({ n: m ? +m[1] : null, pi, col: l.x0 < P.W / 2 ? 0 : 1, y: l.y, x: l.x0 }); });
     const left = {}; c.forEach(k => { left[k.col] = Math.min(left[k.col] ?? 1e9, k.x); });
     c.filter(k => k.x <= left[k.col] + 30).sort((a, b) => a.col - b.col || a.y - b.y).forEach(k => cands.push(k));
   }
@@ -105,7 +105,8 @@ function findChain(pages, from = 0, preferFirst) {
   cands.forEach((c, i) => { if (c.n !== 1) return; const run = []; let e = 1; for (const k of cands.slice(i)) { if (k.n === e || (k.n === e + 1 && run.length) || (k.n === null && run.length)) { const nn = k.n === null ? e : k.n; run.push(Object.assign({}, k, { n: nn })); e = nn + 1; } } if (preferFirst ? run.length > best.length : run.length >= best.length) best = run; });
   return best;
 }
-const isAnsPage = P => { const t = P.lines.map(l => l.t).join('\n'); return (t.match(/(?:^|\s)0?\d{1,2}\s*[.)]?\s*[①②③④⑤]/g) || []).length >= 8 || /빠른\s*정답|정답\s*및\s*해설|정\s*답\s*표/.test(t); };
+const ANSL = /^\s*0?\d{1,2}\s*(정답|해설|풀이)/; // '1 정답 ②' 같은 정답·해설 칸의 번호 줄
+const isAnsPage = P => { const t = P.lines.map(l => l.t).join('\n'); return (t.match(/(?:^|\s)0?\d{1,2}\s*[.)]?\s*[①②③④⑤]/g) || []).length >= 8 || P.lines.filter(l => ANSL.test(l.t)).length >= 3 || /빠른\s*정답|정답\s*및\s*해설|정\s*답\s*표/.test(t); };
 async function cropPages(P, rect, scale = 2.4) {
   const vp = P.pg.getViewport({ scale }); const cv = document.createElement('canvas'); cv.width = Math.ceil(rect.w * scale); cv.height = Math.ceil(rect.h * scale);
   const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
@@ -170,7 +171,7 @@ async function cutAll(pages, chain, endPage, onProg) {
 }
 function parseAnswers(pages, from, n) {
   const t = pages.slice(from).map(P => P.lines.map(l => l.t).join('\n')).join('\n');
-  const a = {}; let m; const re = /(?<![\d-])0?(\d{1,2})\s*[.)번]?\s*((?:[①②③④⑤][ \t]*,?[ \t]*)+)/g;
+  const a = {}; let m; const re = /(?<![\d-])0?(\d{1,2})\s*[.)번]?\s*(?:정답\s*)?((?:[①②③④⑤][ \t]*,?[ \t]*)+)/g;
   while ((m = re.exec(t))) { const k = +m[1]; if (k >= 1 && k <= n && !a[k]) a[k] = (m[2].match(/[①②③④⑤]/g) || []).join(','); }
   return a;
 }
@@ -181,7 +182,9 @@ async function extract(f) {
   // 문제 PDF 안에 정답·해설이 같이 있으면 그 앞까지만 문제로
   let qEnd = qp.length; for (let i = 1; i < qp.length; i++) if (isAnsPage(qp[i])) { qEnd = i; break; }
   const chain = findChain(qp.slice(0, qEnd));
-  if (chain.length < 2) throw new Error('문항 번호(1. 2. …)를 찾지 못했어요. 이 PDF는 [문제은행] 메뉴로 올려 주세요.');
+  // 앞쪽 여러 페이지에 글자가 거의 없고(문제가 그림) 뒤쪽 정답·해설에만 번호가 있으면 정답 칸을 문제로 오인하지 않게
+  if (chain.length >= 2 && qp.slice(0, chain[0].pi).filter(P => P.lines.length < 3).length >= 2) chain.length = 0;
+  if (chain.length < 2) { const e = new Error('이 PDF는 문제 번호가 그림으로 되어 있어 바로 자를 수 없어요. [업로드함으로 보내고 출제]를 누르면 매시간 처리(글자 인식)로 문제은행에 저장되고 출제 문항이 채워져요.'); e.inbox = true; throw e; }
   S.busy = '문항 자르는 중…'; rr();
   const qs = await cutAll(qp, chain, Math.min(qEnd, qp.length), (i, n) => { S.busy = '문항 자르는 중… ' + i + '/' + n; rr(); });
   const N = qs.length;
@@ -192,7 +195,7 @@ async function extract(f) {
   if (sp && Object.keys(ans).length < N / 2) ans = Object.assign(parseAnswers(sp, 0, N), ans);
   const solSrc = sp || (ap && ap.length > 1 ? ap : null) || (qEnd < qp.length ? qp : null);
   if (solSrc) {
-    const from = solSrc === qp ? qEnd : 0; const ch = findChain(solSrc.slice(from)).map(c => Object.assign(c, { pi: c.pi + from }));
+    const from = solSrc === qp ? qEnd : 0; const ch = findChain(solSrc.slice(from), 0, false, true).map(c => Object.assign(c, { pi: c.pi + from }));
     if (ch.length >= N / 2) { S.busy = '해설 자르는 중…'; rr(); (await cutAll(solSrc, ch, solSrc.length)).forEach(x => { if (x.cv && x.n <= N && x.cv.height > 120) sols[x.n] = x.cv; }); }
   }
   return { qs, ans, sols };
@@ -246,7 +249,14 @@ async function saveHwpSet() {
 async function fillPending() {
   for (const st of (S.sets || []).filter(x => x.pending)) {
     try { const t = await rawText('sets/' + st.pending + '.json'); if (!t) continue; const j = JSON.parse(t); if (!j.qids || !j.qids.length) continue;
-      await X.setDoc(X.doc(X.db, 'fin', st.id), { qids: j.qids, pending: '' }, { merge: true }); st.qids = j.qids; st.pending = ''; } catch (e) { }
+      await X.setDoc(X.doc(X.db, 'fin', st.id), { qids: j.qids, pending: '' }, { merge: true }); st.qids = j.qids; st.pending = ''; st.fresh = true; } catch (e) { }
+  }
+}
+// 문제은행에서 문항이 모두 지워진 출제 기록(잘못 잘려 지운 것 등)은 채점 전이면 자동으로 정리
+async function pruneSets() {
+  if (!S.idx || !S.sets) return; const have = new Set(S.idx.map(q => q.id));
+  for (const st of S.sets.filter(x => !x.pending && !x.fresh && x.qids.length && !x.qids.some(id => have.has(id)) && !S.res.some(r => r.set === x.id))) {
+    try { await X.deleteDoc(X.doc(X.db, 'fin', st.id)); S.sets = S.sets.filter(x => x.id !== st.id); } catch (e) { }
   }
 }
 async function saveSet(o) {
@@ -359,7 +369,7 @@ function formHtml() {
   return '<section class="card"><h2>시험지로 출제 <span class="sub">매쓰프로 같은 PDF는 바로 문항별로 잘라 저장하고, HWP 시험지(모의고사 등)는 업로드함으로 보내 매시간 처리 후 출제돼요</span></h2><div class="tform">' +
     '<div class="tstep"><div class="tsn ok">1</div><div class="tsl">PDF</div><div class="tsc">' +
     ['q', 'a', 's'].filter(k => k === 'q' || !isHwp(f.q)).map(k => '<label class="tsb' + (f[k] ? ' on' : '') + '" style="cursor:pointer">' + { q: '시험지(PDF·HWP)', a: '정답 PDF', s: '해설 PDF' }[k] + (f[k] ? ' ✓ <small>' + esc(f[k].name.slice(0, 22)) + '</small>' : k === 'q' ? ' <small>(필수)</small>' : ' <small>(있으면)</small>') + '<input type="file" accept="' + (k === 'q' ? '.pdf,.hwp,.hwpx' : '.pdf') + '" hidden data-drf="' + k + '"></label>').join('') +
-    '<div class="sub">' + (isHwp(f.q) ? 'HWP는 정답·해설이 시험지 안에 들어 있어요. 업로드함으로 보내면 매시간 처리 후 [출제·채점]에 문항이 채워져요(보통 1시간 안)' : '한 PDF에 문제·정답·해설이 다 들어 있으면 그 파일만 골라도 돼요') + '</div></div></div>' +
+    '<div class="sub">' + (isHwp(f.q) ? '업로드함으로 보내면 매시간 처리 후 [출제·채점]에 문항이 채워져요(보통 1시간 안)' : '한 PDF에 문제·정답·해설이 다 들어 있으면 그 파일만 골라도 돼요') + '</div></div></div>' +
     '<div class="tstep"><div class="tsn ok">2</div><div class="tsl">제목·날짜</div><div class="tsc"><input id="drT" value="' + esc(f.title) + '" placeholder="' + esc(f.q ? f.q.name.replace(/\.[^.]+$/, '') : '비우면 파일 이름') + '" style="flex-basis:260px;flex-grow:1"><input id="drD" type="date" value="' + esc(f.date) + '" style="flex-basis:150px"></div></div>' +
     '<div class="tstep"><div class="tsn ok">3</div><div class="tsl">과정</div><div class="tsc">' + courses.map(c => chip(f.course === c, 'course', c, esc(c))).join('') + '</div></div>' +
     '<div class="tstep"><div class="tsn' + (f.units.length ? ' ok' : '') + '">4</div><div class="tsl">단원<small>' + (f.units.length ? '' : '골라 주세요') + '</small></div><div class="tsc">' + units.map(u => chip(f.units.includes(u), 'unit', u, esc(u))).join('') + '</div></div>' +
@@ -416,7 +426,7 @@ function weakHtml() {
 }
 export function pDrill() {
   if (!X.bankTok()) { X.bankLoadKey(); return '<h1>문제 출제·채점</h1><section class="card"><p class="sub">문제은행 접근 키를 불러오는 중이에요. 처음이면 [문제은행] 메뉴에서 접근 키를 먼저 설정해 주세요.</p></section>'; }
-  if (!S.sets && !S.loading) { S.loading = true; Promise.all([loadFS(), loadBank()]).then(() => fillPending()).catch(e => { S.err = e.message; }).finally(() => { S.loading = false; rr(); }); }
+  if (!S.sets && !S.loading) { S.loading = true; Promise.all([loadFS(), loadBank()]).then(() => fillPending()).then(() => pruneSets()).catch(e => { S.err = e.message; }).finally(() => { S.loading = false; rr(); }); }
   const tabs = [['list', '출제·채점'], ['mp', '시험지로 출제'], ['weak', '취약점·맞춤 문제']];
   return '<h1>문제 출제·채점<span class="sub">시험지(PDF·HWP) 출제 → 학생별 채점 → 평가·문제 결과 · 학생별 취약 유형 맞춤 문제</span></h1>' +
     '<div class="seg" style="margin-bottom:12px">' + tabs.map(([k, l]) => '<button data-dr="tab" data-v="' + k + '" class="' + (S.tab === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
@@ -426,7 +436,7 @@ export function pDrill() {
 export function drillInit(fn, ctx) {
   rr = fn; X = ctx;
   document.addEventListener('change', e => {
-    const k = e.target.dataset && e.target.dataset.drf; if (k && e.target.files[0]) { S.f[k] = e.target.files[0]; S.ex = null; rr(); }
+    const k = e.target.dataset && e.target.dataset.drf; if (k && e.target.files[0]) { S.f[k] = e.target.files[0]; S.ex = null; S.err = ''; rr(); }
   });
   document.addEventListener('input', e => {
     const t = e.target; if (t.dataset && t.dataset.dra) S.exAns[t.dataset.dra] = t.value;
@@ -439,7 +449,7 @@ export function drillInit(fn, ctx) {
       else if (a === 'course') { S.f.course = v; S.f.units = []; }
       else if (a === 'unit') { const u = S.f.units; S.f.units = u.includes(v) ? u.filter(x => x !== v) : u.concat([v]); }
       else if (a === 'sid') { const u = S.f.sids; S.f.sids = u.includes(v) ? u.filter(x => x !== v) : u.concat([v]); }
-      else if (a === 'extract') { S.err = ''; S.ex = null; try { S.ex = await extract(S.f); S.exAns = Object.assign({}, S.ex.ans); } catch (er) { S.err = er.message; } S.busy = ''; }
+      else if (a === 'extract') { S.err = ''; S.ex = null; try { S.ex = await extract(S.f); S.exAns = Object.assign({}, S.ex.ans); } catch (er) { S.err = er.message; if (er.inbox) S.f.q.inbox = true; } S.busy = ''; }
       else if (a === 'exCancel') { S.ex = null; }
       else if (a === 'hwpSet') { S.err = ''; await loadFS(); await saveHwpSet(); S.busy = ''; const t = S.sets[0].title; S.f = null; S.tab = 'list'; X.toast(t + ' 업로드함에 올렸어요 · 처리되면 출제 목록에 문항이 채워져요'); }
       else if (a === 'refresh') { S.busy = '확인 중'; rr(); await loadFS(true); await fillPending(); await loadBank(true); S.busy = ''; }
