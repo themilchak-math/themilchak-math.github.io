@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.23.1';
+const APP_VERSION = '2.23.2';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -1385,7 +1385,7 @@ app.addEventListener('submit',async e=>{
     }catch(err){U.pendingSetup=false;U.authMsg=err.code==='permission-denied'?'이미 원장님 계정이 설정된 앱이에요.':authErr(err.code);if(auth.currentUser)await signOut(auth)}
     U.busy=false;return render()}
   if(fid==='sendF'&&U.role==='teacher'&&(U.mFiles||[]).length){if(U.mBusy)return;const t=g('msgIn').trim();const q=U.mFiles;const ch=U.chat;const [sid]=ch.split('|');TY.stop();let files=[];
-    try{for(let i=0;i<q.length;i++){U.mBusy='올리는 중 '+(i+1)+'/'+q.length;render();files.push(await uploadFile(auth,q[i]))}}catch(er){U.mBusy=null;render();if(files.length)deleteFiles(auth,files.map(x=>x.k));return toast(er.message||'첨부를 올리지 못했어요')}
+    try{for(let i=0;i<q.length;i++){U.mBusy='올리는 중 '+(i+1)+'/'+q.length;render();files.push(await uploadFile(auth,q[i],'m'))}}catch(er){U.mBusy=null;render();if(files.length)deleteFiles(auth,files.map(x=>x.k));return toast(er.message||'첨부를 올리지 못했어요')}
     U.mBusy=null;U.mFiles=[];const mi=document.getElementById('msgIn');if(mi)mi.value='';const tx=t||msgAutoText(files);await msg(ch,sid,'t',tx,Object.assign({files},t?{}:{fa:true}));render();push([ch],t?t+' ('+msgAutoText(files)+')':tx,{title:TNAME()+' 메시지',tag:'m'+ch});return}
   if(fid==='sendF'){const t=g('msgIn').trim();if(!t)return;TY.stop();const [sid]=U.chat.split('|');document.getElementById('msgIn').value='';await msg(U.chat,sid,U.role==='teacher'?'t':'o',t);if(U.role==='teacher')push([U.chat],t,{title:TNAME()+' 메시지',tag:'m'+U.chat});else push(['teacher'],t,{title:famName()+' 메시지',tag:'m'+U.chat});return}
   if(fid==='examF'){

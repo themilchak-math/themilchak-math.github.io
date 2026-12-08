@@ -32,12 +32,12 @@ export async function shrinkImage(file, max = 1600, q = 0.82) {
 }
 
 /* ---------- 올리기·지우기·용량 ---------- */
-export async function uploadFile(auth, file) {
+export async function uploadFile(auth, file, kind) {
   const tok = await freshToken(auth);
   let body = file, type = file.type || 'application/octet-stream', name = file.name || 'file', w = 0, h = 0, img = /^image\//.test(type);
   if (img) { const s = await shrinkImage(file); if (s) { body = s.blob; w = s.w; h = s.h; if (s.blob !== file) { type = 'image/jpeg'; name = name.replace(/\.[^.]+$/, '') + '.jpg'; } } }
   if (body.size > MAX_FILE) throw new Error(name + ': 50MB가 넘어요. 큰 파일은 구글 드라이브 링크로 붙여 주세요');
-  const r = await fetch(PUSH_URL + '/file', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': type, 'X-Name': encodeURIComponent(name) }, body });
+  const r = await fetch(PUSH_URL + '/file', { method: 'POST', headers: Object.assign({ Authorization: 'Bearer ' + tok, 'Content-Type': type, 'X-Name': encodeURIComponent(name) }, kind ? { 'X-Kind': kind } : {}), body });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.k) throw new Error(name + ': 올리지 못했어요' + (j.error ? ' (' + j.error + ')' : ''));
   return { k: j.k, name, size: j.size || body.size, type, img, w, h };
@@ -142,5 +142,7 @@ export function msgQueueHtml(q, esc) {
   if (!q || !q.length) return '';
   return '<div class="mfq">' + q.map((f, i) => '<span class="mfc">' + (/^image\//.test(f.type || '') ? '📸' : '📎') + ' ' + esc(f.name || '파일') + ' <small>' + fmtSize(f.size || 0) + '</small><button type="button" data-mq="' + i + '" aria-label="빼기">✕</button></span>').join('') + '</div>';
 }
-export const msgFilesHtml = (m, esc) => m && m.files && m.files.length ? '<div class="mfb">' + filesHtml({ files: m.files }, esc) + '</div>' : '';
+// 메시지 첨부는 90일 보관 (push 서버가 매일 지워요) · 지난 건 '보관 기간 지남'으로
+export const MSG_FILE_DAYS = 90;
+export const msgFilesHtml = (m, esc) => !(m && m.files && m.files.length) ? '' : (Date.now() - (m.ts || 0) > MSG_FILE_DAYS * 864e5 && m.files.every(f => /^m\//.test(f.k || ''))) ? '<div class="mfb"><span style="font-size:12px;opacity:.8">🗂 첨부 ' + m.files.length + '개 · 보관 기간(' + MSG_FILE_DAYS + '일)이 지나 삭제됐어요</span></div>' : '<div class="mfb">' + filesHtml({ files: m.files }, esc) + '<div style="font-size:11px;opacity:.7;margin-top:2px">첨부는 ' + MSG_FILE_DAYS + '일 동안 보관돼요</div></div>';
 export const MSG_FILE_CSS = '.mfq{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-top:1px solid #e6e9f2;background:#fafbff}.mfc{display:inline-flex;align-items:center;gap:5px;background:#fff;border:1px solid #d7dcec;border-radius:16px;padding:4px 6px 4px 10px;font-size:12.5px;max-width:240px}.mfc small{color:#8a8fa3}.mfc button{border:0;background:#eef1f8;border-radius:50%;width:20px;height:20px;cursor:pointer;font-size:11px;line-height:20px;padding:0}.mattach{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:20px;padding:0 10px;border-radius:10px;border:1px solid #d7dcec;background:#fff;flex:0 0 auto}.mattach:hover{border-color:#3b5bdb}.mfb{margin-top:6px}.mfb .bimgs{margin:0 0 4px}.mfb .bfiles a{background:rgba(255,255,255,.85);color:#1d2433}';

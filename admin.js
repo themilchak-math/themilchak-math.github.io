@@ -25,7 +25,7 @@ import { bankInit, pBank } from './bank.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.72.0';
+const ADMIN_VERSION = '2.72.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -1824,7 +1824,7 @@ app.addEventListener('submit', async e => {
     if (f === 'loginF') { const ph = digits(g('lP')); if (ph.length < 10) { V.msg = '휴대폰번호를 확인해 주세요'; return render(); } V.busy = true; V.msg = ''; render(); try { await signInWithEmailAndPassword(auth, ph + MAIL, g('lW')); } catch (err) { V.msg = '번호나 비밀번호가 맞지 않아요.'; } V.busy = false; return render(); }
     if (f === 'sendF') { const t = g('msgIn').trim(); const q = V.mFiles || []; if ((!t && !q.length) || !V.chat || V.mBusy) return; TY.stop();
       // 첨부가 있으면 먼저 올리고(사진은 줄여서) 메시지 하나에 같이 담아요 · 글 없이 사진만 보내면 '📸 사진 2장' 같은 글이 대신 들어가요(말풍선엔 안 보임)
-      let files = []; if (q.length) { try { for (let i = 0; i < q.length; i++) { V.mBusy = '올리는 중 ' + (i + 1) + '/' + q.length; render(); files.push(await uploadFile(auth, q[i])); } } catch (er) { V.mBusy = null; render(); if (files.length) deleteFiles(auth, files.map(x => x.k)); return toast(er.message || '첨부를 올리지 못했어요'); } }
+      let files = []; if (q.length) { try { for (let i = 0; i < q.length; i++) { V.mBusy = '올리는 중 ' + (i + 1) + '/' + q.length; render(); files.push(await uploadFile(auth, q[i], 'm')); } } catch (er) { V.mBusy = null; render(); if (files.length) deleteFiles(auth, files.map(x => x.k)); return toast(er.message || '첨부를 올리지 못했어요'); } }
       V.mBusy = null; V.mFiles = []; document.getElementById('msgIn').value = ''; const tx = t || msgAutoText(files);
       await msg(V.chat, V.chat.split('|')[0], 't', tx, files.length ? Object.assign({ files }, t ? {} : { fa: true }) : null); render(); push([V.chat], t ? (files.length ? t + ' (' + msgAutoText(files) + ')' : t) : tx, { title: TNAME() + ' 메시지', tag: 'm' + V.chat }); return; }
     if (f === 'hwF') {
