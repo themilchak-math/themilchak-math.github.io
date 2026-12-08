@@ -429,12 +429,29 @@ async function qBlock(qid, no) {
   a += '</div></div></div>';
   return { q: h, a, ans };
 }
+// 출제 뒤에 '확인 필요'(잘린 문제·깨진 보기 등)로 바뀐 문항은, 아직 아무도 채점하지 않은 세트라면 같은 단원·유형·난이도의 다른 문항으로 바꿔 저장
+async function swapBroken(st) {
+  if (S.res.some(r => r.set === st.id)) return 0;
+  const by = id => S.idx.find(x => x.id === id); const seen = seenBy(st.sids); let n = 0; const qids = st.qids.slice();
+  qids.forEach((id, i) => {
+    const q = by(id); if (q && q.status === '정상' && !q.dup_of) return;
+    const base = q || {}; const used = new Set(qids);
+    const c = S.idx.filter(x => !x.dup_of && x.status === '정상' && !used.has(x.id) && !seen.has(x.id) && x.unit === base.unit && (x.subject || '수학') === (base.subject || '수학'))
+      .map(x => ({ x, s: (x.type === base.type ? 0 : 2) + Math.abs((x.level || 3) - (base.level || 3)) + (x.solution_source ? 0 : 0.5) + Math.random() * 0.3 }))
+      .sort((a, b) => a.s - b.s);
+    if (c.length) { qids[i] = c[0].x.id; n++; }
+  });
+  if (n) { st.qids = qids; try { await X.setDoc(X.doc(X.db, 'fin', st.id), { qids }, { merge: true }); } catch (e) { console.warn('세트 저장', e); } }
+  return n;
+}
 const WD = '일월화수목금토';
 async function printSet(setId, withAns, sid) {
   const st = S.sets.find(x => x.id === setId); const w = window.open('', '_blank'); if (!w) return X.toast('팝업이 막혀 있어요. 주소창 오른쪽에서 팝업을 허용해 주세요');
   w.document.write('<p style="font:16px sans-serif;padding:20px">시험지를 만드는 중…</p>');
   S.cache = {}; Object.keys(imgCache).forEach(k => delete imgCache[k]); await loadBank(true); // 인쇄할 때마다 최신 문제은행(그사이 채워진 해설·고친 문항 반영)
+  const swapped = await swapBroken(st);
   const B = []; for (let i = 0; i < st.qids.length; i++) B.push(await qBlock(st.qids[i], i + 1));
+  if (swapped) X.toast('문제가 있는 문항 ' + swapped + '개를 같은 유형의 다른 문항으로 바꿔 인쇄했어요');
   const stu = sid ? X.stu(sid) || {} : {}; const nm = stu.name || '';
   const dt = st.date ? new Date(st.date + 'T00:00') : new Date();
   const dstr = String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0') + '(' + WD[dt.getDay()] + ')';
