@@ -404,8 +404,10 @@ function mdHtml(t, figs) {
 }
 // 보기 배치: 짧으면 3칸(①②③/④⑤), 중간이면 2칸, 길면 1칸 — 매쓰프로처럼
 function choiceCols(ch) {
-  const L = Math.max(...ch.map(c => c.replace(/\$([^$]*)\$/g, (m, x) => x.replace(/\\[a-z]+|[{}^_\\]/g, '')).replace(/\[그림\d+\]/g, 'XXXXXXXXXXXXXXXXXXXX').length));
-  return /\[그림\d+\]/.test(ch.join('')) ? 2 : L <= 9 ? 3 : L <= 20 ? 2 : 1;
+  // 보기 한 칸 폭(한글 1, 숫자·기호 0.55, 분수는 조금 넓게) — 반 쪽 칸에 한 줄로 들어가는 길이만 나란히
+  const W = c => { const t = c.replace(/\[그림\d+\]/g, ''.padEnd(14, '가')).replace(/\$([^$]*)\$/g, (m, x) => x.replace(/\\frac\{+([^}]*)\}+\{+([^}]*)\}+/g, '$1$2').replace(/\\[a-zA-Z]+|[{}^_\\]/g, '')); let w = 0; for (const k of t) w += /[가-힣ㄱ-ㅎ]/.test(k) ? 1 : /\s/.test(k) ? 0.3 : 0.55; return w; };
+  const L = Math.max(...ch.map(W));
+  return /\[그림\d+\]/.test(ch.join('')) ? 2 : L <= 6.5 ? 3 : L <= 10.5 ? 2 : 1;
 }
 async function qBlock(qid, no) {
   const q = (S.idx || []).find(x => x.id === qid); if (!q) return { q: '<div class="q"><div class="qn">' + no + '</div><div class="qb">(문항을 찾지 못했어요)</div></div>', a: '', ans: '' };
