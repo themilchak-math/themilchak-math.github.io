@@ -331,11 +331,12 @@ function pickBank(o) {
   const pool = (S.idx || []).filter(q => !q.dup_of && q.status === '정상' && (q.subject || '수학') === '수학' && !seen.has(q.id) && !(q.similar_to || []).some(x => seen.has(x)) && (() => { const u = uOf(q); return u && semLabel(u.sem) === o.course && (!o.units.length || o.units.includes(u.big)) && (!o.types.length || o.types.includes(q.type)) && (!o.levels.length || o.levels.includes(q.level || 3)); })());
   const key = q => o.types.length ? q.type : uOf(q).big;
   const groups = {}; pool.forEach(q => (groups[key(q)] = groups[key(q)] || []).push(q));
-  const rank = q => schools.some(sc => q.source.includes(sc)) ? 0 : 1;
+  const sch = q => schools.some(sc => q.source.includes(sc)) ? 0 : 1;
+  const rank = q => sch(q) * 2 + (q.solution_source ? 0 : 1); // 학교 기출 → 해설 있는 문항 먼저
   Object.keys(groups).forEach(k => { groups[k] = shuf(groups[k]).sort((a, b) => rank(a) - rank(b)); });
   const out = [], used = new Set(), twin = new Set(); const ks = shuf(Object.keys(groups));
   for (let round = 0; out.length < o.n && ks.some(k => groups[k].length); round++) {
-    for (const k of ks) { if (out.length >= o.n) break; while (groups[k].length) { const q = groups[k].shift(); if (used.has(q.id) || twin.has(q.id)) continue; used.add(q.id); (q.similar_to || []).forEach(x => twin.add(x)); out.push({ id: q.id, why: (rank(q) === 0 ? '학교 기출 · ' : '') + (uOf(q).name) + ' · ' + (q.type || '') }); break; } }
+    for (const k of ks) { if (out.length >= o.n) break; while (groups[k].length) { const q = groups[k].shift(); if (used.has(q.id) || twin.has(q.id)) continue; used.add(q.id); (q.similar_to || []).forEach(x => twin.add(x)); out.push({ id: q.id, why: (sch(q) === 0 ? '학교 기출 · ' : '') + (uOf(q).name) + ' · ' + (q.type || '') }); break; } }
   }
   // 단원 순서대로 정렬(쉬운 것 먼저)
   const ord = q => Object.keys(S.tax.units).indexOf(q.unit) * 10 + (q.level || 3);
@@ -349,7 +350,7 @@ function retryPick(st, r) {
   r.wrong.forEach(i => {
     const q = S.idx.find(x => x.id === st.qids[i - 1]); if (!q || !q.unit) return;
     const c = shuf(S.idx.filter(x => !x.dup_of && x.status === '정상' && !seen.has(x.id) && !used.has(x.id) && x.unit === q.unit && (!q.type || x.type === q.type) && Math.abs((x.level || 3) - (q.level || 3)) <= 1))
-      .sort((a, b) => ((q.similar_to || []).includes(b.id) ? 1 : 0) - ((q.similar_to || []).includes(a.id) ? 1 : 0));
+      .sort((a, b) => (((q.similar_to || []).includes(b.id) ? 2 : 0) + (b.solution_source ? 1 : 0)) - (((q.similar_to || []).includes(a.id) ? 2 : 0) + (a.solution_source ? 1 : 0)));
     if (c[0]) { out.push(c[0].id); used.add(c[0].id); }
   });
   return out;
