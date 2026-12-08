@@ -290,9 +290,6 @@ export function pBank() {
   if (S.list === null && !S.err) setTimeout(refresh, 0);
   const items = S.items.length ? '<section class="card"><h2>방금 올린 파일 <button class="btn xs ghost" data-bk="clearDone" style="float:right"' + (S.busy ? ' disabled' : '') + '>지우기</button></h2>' +
     S.items.map(it => '<div class="bkrow"><span class="nm">' + esc(it.name) + (it.msg ? '<br><small class="err">' + esc(it.msg) + '</small>' : '') + '</span><span class="bkst" style="color:' + ST[it.st][1] + '">' + ST[it.st][0] + '</span></div>').join('') + '</section>' : '';
-  const list = S.list === null ? '<p class="sub">불러오는 중…</p>' : !S.list.length ? '<p class="empty">업로드함이 비어 있어요. 처리된 시험지는 문제은행에 저장되고, 원본은 드라이브 originals 폴더에 보관돼요.</p>' :
-    S.list.map(f => { const m = /^\d{8}-\d{6}_(?:(수학|과학)_)?(.*)$/.exec(f.name) || [0, '', f.name]; return '<div class="bkrow"><span class="nm">' + (m[1] ? '<span class="bksj ' + (m[1] === '과학' ? 'sc' : '') + '">' + m[1] + '</span> ' : '<span class="bksj au">자동</span> ') + esc(m[2]) + ' <small class="sub">' + size(f.size) + ' · ' + esc(f.name.slice(0, 4) + '-' + f.name.slice(4, 6) + '-' + f.name.slice(6, 8)) + '</small></span>' +
-      (S.delAsk === f.name ? '<span class="sub">업로드함에서 뺄까요?</span><button class="btn xs" data-bk="delYes" data-v="' + esc(f.name) + '">빼기</button><button class="btn xs ghost" data-bk="delNo">취소</button>' : '<button class="btn xs ghost" data-bk="delAsk" data-v="' + esc(f.name) + '"' + (S.busy ? ' disabled' : '') + '>빼기</button>') + '</div>'; }).join('');
   return '<h1>문제은행 업로드<span class="sub">수학·과학 시험지를 올려 두고 Claude에게 "업로드함 처리해"라고 하면 분류·중복 확인·저장까지 해요' + (S.total != null ? ' · 현재 문제은행 <b>' + ['수학', '과학'].map(k => k + ' ' + ((S.bySubj || {})[k] || 0)).join(' · ') + '문항</b>' : '') + '</span></h1>' +
     kpiHtml() +
     '<section class="card"><input id="bkFile" type="file" multiple accept=".hwp,.hwpx,.pdf,.jpg,.jpeg,.png,.heic,.webp,.zip" hidden>' +
@@ -301,7 +298,11 @@ export function pBank() {
     (S.err ? '<p class="err">' + esc(S.err) + '</p>' : '') + '</section>' + items +
     (S.total != null ? statsHtml() : '') +
 
-    '<section class="card"><h2>업로드함 <span class="sub">처리 대기 ' + (S.list ? S.list.length : '…') + '개 · 어느 PC에서 올린 것이든 같이 보여요 · 매시간 자동 처리</span><button class="btn xs ghost" data-bk="refresh" style="float:right">새로고침</button></h2>' + list + '</section>' +
+    '<section class="card"><h2>업로드함 <span class="sub">어느 PC에서 올린 것이든 함께 세어요 · 매시간 자동 처리</span><button class="btn xs ghost" data-bk="refresh" style="float:right">새로고침</button></h2>' +
+      '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:6px">' +
+      '<div style="background:var(--soft);border-radius:12px;padding:14px 16px"><div style="font-size:30px;font-weight:800;line-height:1.1">' + (S.list ? S.list.length : '…') + '<small style="font-size:15px;font-weight:700;margin-left:3px">개</small></div><div class="sub" style="margin-top:4px">처리 대기 중인 시험지</div></div>' +
+      '<div style="background:#e6f4ec;border-radius:12px;padding:14px 16px"><div style="font-size:30px;font-weight:800;line-height:1.1;color:#1a7f4b">' + (S.total != null ? Object.keys(S.done || {}).length : '…') + '<small style="font-size:15px;font-weight:700;margin-left:3px">개</small></div><div class="sub" style="margin-top:4px">지금까지 처리한 시험지</div></div>' +
+      '</div></section>' +
     (S.total != null ? '<section class="card"><h2>오류 확인 <span class="sub">' + (S.flagged.length ? '확인 필요 ' + S.flagged.length + '문항 · 출제에서 빠져 있어요' : '오류 의심 문항 없음') + (S.noAns ? ' · 정답 미확인 ' + S.noAns + '문항' : '') + '</span></h2>' +
       (S.flagged.length + S.noAns ? '<p class="sub">[내용]으로 문제를 확인하고, 쓸 수 없는 문항은 [삭제]로 문제은행에서 지울 수 있어요 (그림까지 지워지고 되돌릴 수 없어요).</p>' +
         S.flagged.concat(S.noAnsList).slice(0, 80).map(qRow).join('') + (S.flagged.length + S.noAns > 80 ? '<p class="sub">외 ' + (S.flagged.length + S.noAns - 80) + '문항</p>' : '') :
