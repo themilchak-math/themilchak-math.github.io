@@ -183,6 +183,10 @@ async function saveTok(v) {
 
 const ST = { chk: ['확인 중…', '#6b6f86'], dupIn: ['중복 · 안 올림', '#b26a00'], dupDone: ['처리 완료된 파일 · 안 올림', '#b26a00'], wait: ['대기', '#6b6f86'], up: ['올리는 중…', '#2b54d6'], ok: ['완료', '#1a7f4b'], fail: ['실패', '#c62828'], skip: ['지원 안 하는 형식', '#b26a00'], big: ['25MB 초과', '#b26a00'] };
 
+// 문제 출제(drill.js)에서 같은 접근 키를 씀
+export const bankTok = () => tok();
+export const bankLoadKey = () => loadKey();
+
 export function bankInit(fn, fs) {
   rerender = () => { fn(); badge(); }; FS = fs;
   document.addEventListener('click', e => {
