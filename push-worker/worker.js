@@ -181,10 +181,13 @@ const kstDay = (t, add) => new Date(t + 9 * 3600e3 + (add || 0) * 864e5).toISOSt
 const md = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
 // 메시지 첨부(m/)는 올린 지 90일이 지나면 지워요 · 하루 한 번(새벽 4시대, KST)
 const MSG_FILE_DAYS = 90;
+const MSG_OLD_B = [['b/202612/mjk1uC7KVGWy82u1.jpeg', '2026-12-08']];
 async function msgFileSweep(env) {
   const now = Date.now(); const k = new Date(now + 9 * 3600e3); if (k.getUTCHours() !== 4) return 0;
   const today = kstDay(now); if (await env.KV.get('mfs:' + today)) return 0; await env.KV.put('mfs:' + today, '1', { expirationTtl: 172800 });
   const cut = now - MSG_FILE_DAYS * 864e5; let cur = null, gone = 0;
+  // m/ 경로가 생기기 전(2026-12-08) 메시지로 보낸 첨부도 같은 기준으로 (올린 날 + 90일)
+  for (const [key, upd] of MSG_OLD_B) if (+new Date(upd + 'T00:00:00+09:00') < cut) { await env.FILES.delete(key); gone++; }
   do { const l = await env.FILES.list(Object.assign({ prefix: 'm/', limit: 1000 }, cur ? { cursor: cur } : {}));
     const old = l.objects.filter(o => +new Date(o.uploaded) < cut).map(o => o.key); for (let i = 0; i < old.length; i += 100) { await env.FILES.delete(old.slice(i, i + 100)); gone += Math.min(100, old.length - i); }
     cur = l.truncated ? l.cursor : null; } while (cur);
