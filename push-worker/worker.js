@@ -122,7 +122,7 @@ const rid = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); ret
 /* ---------- 요청 처리 ---------- */
 function cors(req) {
   const o = req.headers.get('Origin');
-  return { 'Access-Control-Allow-Origin': ORIGINS.includes(o) ? o : ORIGINS[0], 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Name', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Vary': 'Origin' };
+  return { 'Access-Control-Allow-Origin': ORIGINS.includes(o) ? o : ORIGINS[0], 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Name, X-Kind', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Vary': 'Origin' };
 }
 const json = (req, obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json', ...cors(req) } });
 
@@ -179,6 +179,17 @@ async function mealNudge(env) {
 // 숙제 기한 알림: 매일 저녁 8시 반(한국 시간)에 한 번
 const kstDay = (t, add) => new Date(t + 9 * 3600e3 + (add || 0) * 864e5).toISOString().slice(0, 10);
 const md = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
+// 메시지 첨부(m/)는 올린 지 90일이 지나면 지워요 · 하루 한 번(새벽 4시대, KST)
+const MSG_FILE_DAYS = 90;
+async function msgFileSweep(env) {
+  const now = Date.now(); const k = new Date(now + 9 * 3600e3); if (k.getUTCHours() !== 4) return 0;
+  const today = kstDay(now); if (await env.KV.get('mfs:' + today)) return 0; await env.KV.put('mfs:' + today, '1', { expirationTtl: 172800 });
+  const cut = now - MSG_FILE_DAYS * 864e5; let cur = null, gone = 0;
+  do { const l = await env.FILES.list(Object.assign({ prefix: 'm/', limit: 1000 }, cur ? { cursor: cur } : {}));
+    const old = l.objects.filter(o => +new Date(o.uploaded) < cut).map(o => o.key); for (let i = 0; i < old.length; i += 100) { await env.FILES.delete(old.slice(i, i + 100)); gone += Math.min(100, old.length - i); }
+    cur = l.truncated ? l.cursor : null; } while (cur);
+  return gone;
+}
 async function hwNudge(env) {
   const now = Date.now(); const k = new Date(now + 9 * 3600e3); if (k.getUTCHours() !== 20 || k.getUTCMinutes() < 30 || k.getUTCMinutes() > 40) return 0;
   const today = kstDay(now), tmr = kstDay(now, 1); if (await env.KV.get('hwr:' + today)) return 0;
@@ -205,7 +216,7 @@ async function hwNudge(env) {
 async function isTeacherReq(req) { try { await requireTeacher(req); return true; } catch (e) { return false; } }
 
 export default {
-  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.all([runReminders(env), runMsgReminders(env), mealNudge(env), hwNudge(env)])); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.all([runReminders(env), runMsgReminders(env), mealNudge(env), hwNudge(env), msgFileSweep(env)])); },
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors(req) });
@@ -310,7 +321,7 @@ export default {
         await requireTeacher(req);
         const len = +(req.headers.get('Content-Length') || 0); if (len > MAX_FILE) return json(req, { error: '파일이 너무 커요 (50MB까지)' }, 413);
         const name = decodeURIComponent(req.headers.get('X-Name') || 'file').slice(0, 120); const type = (req.headers.get('Content-Type') || 'application/octet-stream').slice(0, 100);
-        const d = new Date(); const k = 'b/' + d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + rid() + extOf(name);
+        const d = new Date(); const k = (req.headers.get('X-Kind') === 'm' ? 'm/' : 'b/') + d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + rid() + extOf(name);
         const obj = await env.FILES.put(k, req.body, { httpMetadata: { contentType: type }, customMetadata: { name } });
         return json(req, { k, size: obj.size });
       }
@@ -354,7 +365,7 @@ export default {
         const st = (await env.KV.get('hwr', 'json')); if (st && st.items) { st.items = st.items.filter(x => x.id !== hid); await env.KV.put('hwr', JSON.stringify(st)); }
         return json(req, { ok: true });
       }
-      if ((url.pathname.startsWith('/file/b/') || url.pathname.startsWith('/file/h/')) && req.method === 'GET') {
+      if ((url.pathname.startsWith('/file/b/') || url.pathname.startsWith('/file/h/') || url.pathname.startsWith('/file/m/')) && req.method === 'GET') {
         await verifyIdToken(url.searchParams.get('a') || '');
         const k = decodeURIComponent(url.pathname.slice(6)); const obj = await env.FILES.get(k);
         if (!obj) return new Response('없는 파일이에요', { status: 404, headers: cors(req) });
@@ -365,12 +376,12 @@ export default {
       }
       if (url.pathname === '/file-del' && req.method === 'POST') {
         await requireTeacher(req); const { keys } = await req.json();
-        const ks = (Array.isArray(keys) ? keys : []).filter(k => typeof k === 'string' && k.startsWith('b/')).slice(0, 100);
+        const ks = (Array.isArray(keys) ? keys : []).filter(k => typeof k === 'string' && (k.startsWith('b/') || k.startsWith('m/'))).slice(0, 100);
         if (ks.length) await env.FILES.delete(ks); return json(req, { deleted: ks.length });
       }
       if (url.pathname === '/usage') {
         await requireTeacher(req); let bytes = 0, n = 0, cur;
-        for (const pre of ['b/', 'h/']) { cur = null; do { const l = await env.FILES.list(Object.assign({ prefix: pre, limit: 1000 }, cur ? { cursor: cur } : {})); l.objects.forEach(o => { bytes += o.size; n++; }); cur = l.truncated ? l.cursor : null; } while (cur); }
+        for (const pre of ['b/', 'h/', 'm/']) { cur = null; do { const l = await env.FILES.list(Object.assign({ prefix: pre, limit: 1000 }, cur ? { cursor: cur } : {})); l.objects.forEach(o => { bytes += o.size; n++; }); cur = l.truncated ? l.cursor : null; } while (cur); }
         return json(req, { bytes, n, free: 10 * 1024 ** 3 });
       }
       return json(req, { ok: true, service: 'themilchak push', files: !!env.FILES });
