@@ -400,35 +400,65 @@ function mdHtml(t, figs) {
   h = h.replace(/\[그림(\d+)\]/g, (m, k) => figs[+k - 1] ? '<img src="' + figs[+k - 1] + '">' : '');
   return h.replace(/\n/g, '<br>');
 }
-async function qBlock(qid, no, withAns) {
-  const q = (S.idx || []).find(x => x.id === qid); if (!q) return '<div class="q"><b>' + no + '.</b> (문항을 찾지 못했어요)</div>';
+// 보기 배치: 짧으면 3칸(①②③/④⑤), 중간이면 2칸, 길면 1칸 — 매쓰프로처럼
+function choiceCols(ch) {
+  const L = Math.max(...ch.map(c => c.replace(/\$([^$]*)\$/g, (m, x) => x.replace(/\\[a-z]+|[{}^_\\]/g, '')).replace(/\[그림\d+\]/g, 'XXXXXXXXXXXXXXXXXXXX').length));
+  return /\[그림\d+\]/.test(ch.join('')) ? 2 : L <= 9 ? 3 : L <= 20 ? 2 : 1;
+}
+async function qBlock(qid, no) {
+  const q = (S.idx || []).find(x => x.id === qid); if (!q) return { q: '<div class="q"><div class="qn">' + no + '</div><div class="qb">(문항을 찾지 못했어요)</div></div>', a: '', ans: '' };
   const d = await srcData(q.source); const t = d.questions.find(x => x.id === qid) || {};
   const figs = await Promise.all((t.figures || []).filter(f => !/-sol\d/.test(f) && (t.image_only || f !== t.orig_img)).map(imgURL));
-  let h = '<div class="q"><div class="qn">' + no + '.</div><div class="qb">';
+  const sel = t.choices && t.choices.length;
+  let h = '<div class="q' + (sel || t.image_only ? '' : ' ess') + '"><div class="qn">' + no + '</div><div class="qb">';
   if (t.image_only) h += '<img class="qi" src="' + figs[0] + '">';
   else {
     h += '<div class="st">' + mdHtml(t.stem, figs) + '</div>';
-    if (!(t.choices && t.choices.length) && !withAns) h += '<div class="wa"></div>';
-    if (t.choices && t.choices.length) h += '<div class="ch">' + t.choices.map((c, i) => '<span>' + CIRC[i] + ' ' + mdHtml(c, figs) + '</span>').join('') + '</div>';
+    if (sel) h += '<div class="ch c' + choiceCols(t.choices) + '">' + t.choices.map((c, i) => '<span>' + CIRC[i] + ' ' + mdHtml(c, figs) + '</span>').join('') + '</div>';
   }
-  if (withAns) {
-    h += '<div class="an"><b>정답</b> ' + esc(t.answer || '(정답 미확인)') + ' <small>' + esc([q.unit && S.tax && S.tax.units[q.unit] ? S.tax.units[q.unit].name : '', q.type, q.level ? '난이도 ' + q.level : ''].filter(Boolean).join(' · ')) + '</small></div>';
-    const sf = (t.figures || []).filter(f => /-sol\d/.test(f)); for (const f of sf) h += '<img class="qi" src="' + await imgURL(f) + '">';
-    if (t.solution && !/^\s*\[해설그림/.test(t.solution)) h += '<div class="st">' + mdHtml(t.solution.replace(/\[해설그림:[^\]]+\]/g, ''), []) + '</div>';
-  }
-  return h + '</div></div>';
+  h += '</div></div>';
+  const ans = (t.answer || '').trim();
+  let a = '<div class="ar"><div class="qn">' + no + '</div><div class="ac"><span class="tg">정답</span><div class="av">' + (ans ? mdHtml(ans, []) : '<span class="mu">미확인</span>') + '</div></div><div class="sc"><span class="tg">해설</span><div class="sv">';
+  const sf = (t.figures || []).filter(f => /-sol\d/.test(f)); for (const f of sf) a += '<img src="' + await imgURL(f) + '">';
+  const sol = (t.solution || '').replace(/\[해설그림:[^\]]+\]/g, '').trim();
+  a += sol ? mdHtml(sol, []) : (sf.length ? '' : '<span class="mu">해설 준비 중</span>');
+  a += '</div></div></div>';
+  return { q: h, a, ans };
 }
+const WD = '일월화수목금토';
 async function printSet(setId, withAns, sid) {
   const st = S.sets.find(x => x.id === setId); const w = window.open('', '_blank'); if (!w) return X.toast('팝업이 막혀 있어요. 주소창 오른쪽에서 팝업을 허용해 주세요');
   w.document.write('<p style="font:16px sans-serif;padding:20px">시험지를 만드는 중…</p>');
   await loadBank();
-  const blocks = []; for (let i = 0; i < st.qids.length; i++) blocks.push(await qBlock(st.qids[i], i + 1, withAns));
-  const nm = sid ? (X.stu(sid) || {}).name : '';
-  const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(st.title) + '</title><link rel="stylesheet" href="' + KATEX + 'katex.min.css">' +
-    '<style>@page{size:A4;margin:13mm 12mm}body{font-family:"Noto Sans KR","Malgun Gothic",sans-serif;font-size:13.5px;color:#111;margin:0}h1{font-size:19px;margin:0}.hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2.5px solid #2b54d6;padding-bottom:6px;margin-bottom:12px}.hd small{color:#555}.nm{font-size:14px}.nm span{display:inline-block;min-width:90px;border-bottom:1px solid #999;margin-left:6px}' +
-    '.cols{column-count:' + (withAns ? 1 : 2) + ';column-gap:22px;column-rule:1px solid #ddd}.q{break-inside:avoid;display:flex;gap:6px;margin:0 0 22px}.qn{font-weight:800;color:#2b54d6;font-size:15px;min-width:22px}.qb{flex:1;min-width:0}.qi{max-width:100%;display:block}.st{line-height:1.75}.st img{max-width:100%;display:block;margin:6px auto}.ch{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:4px 10px;margin-top:8px}.bx{border:1px solid #888;padding:6px 10px;margin:6px 0}.tb{border-collapse:collapse;margin:6px 0}.tb td{border:1px solid #999;padding:2px 8px}.an{margin-top:6px;padding:5px 8px;background:#eef3ff;border-radius:6px}.an small{color:#666}.wa{height:90px;border:1px dashed #bbb;border-radius:6px;margin-top:8px}.ft{margin-top:10px;color:#888;font-size:11px;text-align:right}</style></head><body>' +
-    '<div class="hd"><div><h1>' + esc(st.title) + (withAns ? ' · 정답·해설' : '') + '</h1><small>더(The)밀착수학 · ' + esc(st.date || '') + ' · ' + st.qids.length + '문항</small></div>' + (withAns ? '' : '<div class="nm">이름<span>' + esc(nm || '') + '</span></div>') + '</div>' +
-    '<div class="cols">' + blocks.join('') + '</div>' + '<script src="' + KATEX + 'katex.min.js"></script><script src="' + KATEX + 'contrib/auto-render.min.js"></script><script>window.onload=function(){try{renderMathInElement(document.body,{delimiters:[{left:"$",right:"$",display:false}],throwOnError:false})}catch(e){};setTimeout(function(){print()},600)}</script></body></html>';
+  const B = []; for (let i = 0; i < st.qids.length; i++) B.push(await qBlock(st.qids[i], i + 1));
+  const stu = sid ? X.stu(sid) || {} : {}; const nm = stu.name || '';
+  const dt = st.date ? new Date(st.date + 'T00:00') : new Date();
+  const dstr = String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0') + '(' + WD[dt.getDay()] + ')';
+  const no = 'No. ' + setId.replace(/^dr_set_/, '').toUpperCase();
+  const lvl = /^고/.test(st.course || '') ? '고등부' : /^초/.test(st.course || '') ? '초등부' : '중등부';
+  const sub = (st.units || []).join(' · ') || st.course || '';
+  const css = '@page{size:A4;margin:17mm 13mm 15mm;@top-left{content:"' + esc(st.title).replace(/"/g, '') + '  |  ' + no + '";font-size:8.5pt;color:#555;border-bottom:.6pt solid #bbb;vertical-align:bottom;padding-bottom:3pt}@top-right{content:"더밀착수학  |  ' + esc(nm) + '";font-size:8.5pt;color:#555;border-bottom:.6pt solid #bbb;vertical-align:bottom;padding-bottom:3pt}@bottom-center{content:counter(page);font-size:10pt}}' +
+    '@page:first{@top-left{content:none;border:0}@top-right{content:none;border:0}}' +
+    '*{box-sizing:border-box}body{font-family:"Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;font-size:10.6pt;color:#222;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '.top{display:flex;justify-content:space-between;font-size:8.5pt;color:#444;margin-bottom:8px}' +
+    '.hd{display:grid;grid-template-columns:130px 1fr 215px;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1.2pt solid #333;margin-bottom:16px}' +
+    '.logo b{display:block;font-size:17pt;font-weight:800;letter-spacing:-.5px;color:#1f2a44}.logo small{font-size:8pt;color:#666}' +
+    '.tt{text-align:center}.tt h1{font-size:'+(st.title.length>16?'14.5pt':st.title.length>11?'16.5pt':'19pt')+';white-space:nowrap;margin:0 0 6px;font-weight:800;letter-spacing:-.5px}.tt div{font-size:9.5pt;color:#444}' +
+    '.box{border:1px solid #ddd;border-radius:8px;overflow:hidden;font-size:9pt}.box div{display:grid;grid-template-columns:78px 1fr;border-top:1px solid #e5e5e5}.box div:first-child{border-top:0}.box b{background:#f4f5f7;padding:6px 8px;text-align:center;font-weight:600}.box span{padding:6px 10px}' +
+    '.cols{column-count:2;column-gap:34px;column-rule:.6pt solid #ccc;column-fill:auto}' +
+    '.q{break-inside:avoid;display:flex;gap:10px;padding-bottom:84px}.q.ess{padding-bottom:170px}.qn{font-weight:700;color:#1e88e5;font-size:15pt;min-width:24px;line-height:1.15}' +
+    '.qb{flex:1;min-width:0;line-height:1.85;word-break:keep-all}.qi{max-width:100%;display:block}.st img{max-width:82%;max-height:62mm;display:block;margin:8px auto}' +
+    '.ch{display:grid;gap:1px 8px;margin-top:4px;text-align:left}.ch span{word-break:keep-all}.ch.c3{grid-template-columns:repeat(3,1fr)}.ch.c2{grid-template-columns:repeat(2,1fr)}.ch.c1{grid-template-columns:1fr}.ch img{max-width:90%;max-height:28mm;vertical-align:top}' +
+    '.bx{border:1px solid #999;border-radius:4px;padding:6px 12px;margin:6px 0}.tb{border-collapse:collapse;margin:6px auto}.tb td{border:1px solid #999;padding:2px 10px;text-align:center}' +
+    '.ansp{break-before:page}.ah{font-size:15pt;font-weight:800;margin:0 0 10px}.quick{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid #ccc;border-radius:6px;overflow:hidden;margin-bottom:18px;font-size:9.5pt}.quick span{padding:5px 8px;border-right:1px solid #eee;border-bottom:1px solid #eee}.quick b{color:#1e88e5;margin-right:6px}' +
+    '.ar{display:grid;grid-template-columns:34px 140px 1fr;gap:10px;padding:14px 0;border-bottom:1px dashed #bbb;break-inside:avoid}.ar .qn{font-size:14pt}.tg{display:inline-block;border:1px solid #888;border-radius:4px;font-size:8pt;padding:0 6px;margin-bottom:5px;color:#333}.av{padding-left:8px;line-height:1.7;font-size:11.5pt}.sv{line-height:1.85}.sv img{max-width:100%;display:block;margin:4px 0}.mu{color:#999;font-size:9pt}';
+  const head = '<div class="top"><span>' + no + '&nbsp;&nbsp;' + dstr + '</span><span></span></div>' +
+    '<div class="hd"><div class="logo"><b>더밀착수학</b><small>The.Milchak.Math</small></div><div class="tt"><h1>' + esc(st.title) + '</h1><div>' + esc(sub) + '</div></div>' +
+    '<div class="box"><div><b>반명</b><span>' + lvl + '</span></div><div><b>학년 · 이름</b><span>' + esc([stu.grade, nm].filter(Boolean).join(' · ')) + '</span></div><div><b>점수</b><span></span></div></div></div>';
+  const ansHtml = withAns ? '<div class="ansp"><div class="ah">정답 및 해설</div><div class="quick">' + B.map((b, i) => '<span><b>' + (i + 1) + '</b>' + (b.ans ? mdHtml(b.ans.length > 14 ? b.ans.slice(0, 14) + '…' : b.ans, []) : '-') + '</span>').join('') + '</div>' + B.map(b => b.a).join('') + '</div>' : '';
+  const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(st.title) + (nm ? ' - ' + esc(nm) : '') + '</title><link rel="stylesheet" href="' + KATEX + 'katex.min.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css"><style>' + css + '</style></head><body>' +
+    head + '<div class="cols">' + B.map(b => b.q).join('') + '</div>' + ansHtml +
+    '<script src="' + KATEX + 'katex.min.js"></script><script src="' + KATEX + 'contrib/auto-render.min.js"></script><script>window.onload=function(){try{renderMathInElement(document.body,{delimiters:[{left:"$",right:"$",display:false}],throwOnError:false})}catch(e){};setTimeout(function(){print()},800)}</script></body></html>';
   w.document.open(); w.document.write(html); w.document.close();
 }
 
