@@ -243,7 +243,7 @@ function statsHtml() {
   
   let lastBig = null;
   cur.us.forEach(m => {
-    if (m.big !== lastBig) { body += '<tr><td colspan="9" style="background:var(--soft);font-weight:800;padding:6px 8px">' + esc(m.big || '기타') + '</td></tr>'; lastBig = m.big; }
+    if (m.big !== lastBig && m.big !== m.name) { body += '<tr><td colspan="9" style="background:var(--soft);font-weight:800;padding:6px 8px">' + esc(m.big || '기타') + '</td></tr>'; lastBig = m.big; }
     const open = S.openU === m.code; const pct = m.tTot ? Math.round(m.tHave / m.tTot * 100) : 0;
     body += '<tr data-bk="unit" data-v="' + esc(m.code) + '" style="cursor:pointer' + (open ? ';background:#f5f7ff' : '') + '"><td>' + (open ? '▾ ' : '▸ ') + esc(m.name) + (m.bad ? ' <small class="err">확인 필요 ' + m.bad + '</small>' : '') + '</td>' +
       '<td style="text-align:center;white-space:nowrap">' + m.tHave + '/' + m.tTot + '</td>' + m.lv.map(lvc).join('') + '<td style="text-align:center;font-weight:700">' + m.n + '</td>' +
