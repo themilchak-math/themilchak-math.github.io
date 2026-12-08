@@ -25,7 +25,7 @@ import { bankInit, pBank } from './bank.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.68.1';
+const ADMIN_VERSION = '2.69.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -1945,11 +1945,12 @@ app.addEventListener('submit', async e => {
   } catch (err) { fail(err); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && V.modal) { V.modal = null; V.editId = null; render(); } });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && off(0) !== TODAY) return location.reload(); if (document.visibilityState === 'visible' && V.chat && V.page === 'msg') markRead(V.chat); if (document.visibilityState === 'visible') wifiAutoSync(false); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && off(0) !== TODAY && !window.__bankBusy) return location.reload(); if (document.visibilityState === 'visible' && V.chat && V.page === 'msg') markRead(V.chat); if (document.visibilityState === 'visible') wifiAutoSync(false); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => { });
 // 업데이트: 서버의 최신 버전을 확인하고, 저장된 예전 파일을 건너뛰어 다시 불러와요 (다시 열면 학부모 납부 안내·숙제 알림 목록도 다시 맞춰져요)
 async function serverAdminVer() { try { const t = await fetch('./admin.js?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text()); const m = /ADMIN_VERSION = '([^']+)'/.exec(t); return m && m[1]; } catch (e) { return null; } }
 async function appUpdate() {
+  if (window.__bankBusy) return toast('문제은행 파일을 올리는 중이에요. 다 올라간 뒤에 업데이트해 주세요');
   V.updBusy = true; render();
   try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); if (r && r.waiting) r.waiting.postMessage('skip'); } catch (e) { }
   // 새로 추가된 파일도 빠지지 않게: admin.js부터 import된 ./*.js 를 따라가며 전부 새로 받아요

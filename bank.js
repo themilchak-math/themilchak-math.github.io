@@ -64,10 +64,21 @@ const b64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload 
 const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
 const safeName = n => n.replace(/[\\/:*?"<>|#%]/g, '_').replace(/\s+/g, ' ').trim();
 
+// 올리는 중에는: 다른 메뉴로 가도 계속 올라감(같은 페이지 안), 창 닫기·새로고침 때는 경고, 어느 화면에서든 진행 표시
+function badge() {
+  let b = document.getElementById('bkBadge');
+  const onBank = !!document.getElementById('bkDrop');
+  if (!S.busy || onBank) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'bkBadge'; b.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:9999;background:#1f2a5c;color:#fff;border-radius:12px;padding:10px 14px;font-size:13.5px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.25)'; document.body.appendChild(b); }
+  const done = S.items.filter(i => !['wait', 'chk', 'up'].includes(i.st)).length;
+  b.textContent = '문제은행 업로드 중 ' + done + '/' + S.items.length + ' · 창을 닫거나 새로고침하지 마세요';
+}
+window.addEventListener('beforeunload', e => { if (S.busy) { e.preventDefault(); e.returnValue = ''; } });
+
 async function upload(files) {
   files = [...files];
   if (!files.length || S.busy) return;
-  S.busy = true; S.err = '';
+  S.busy = true; window.__bankBusy = true; S.err = ''; clearInterval(S.badgeT); S.badgeT = setInterval(badge, 500);
   S.items = files.map(f => ({ name: f.name, st: !OK_EXT.test(f.name) ? 'skip' : f.size > MAX ? 'big' : 'wait' }));
   rerender();
   await refresh(); // 다른 PC에서 방금 올린 것까지 반영한 최신 목록으로 비교
@@ -88,7 +99,7 @@ async function upload(files) {
     } catch (e) { it.st = 'fail'; it.msg = e.message; }
     rerender();
   }
-  S.busy = false;
+  S.busy = false; window.__bankBusy = false; clearInterval(S.badgeT); badge();
   await refresh();
 }
 
@@ -173,7 +184,7 @@ async function saveTok(v) {
 const ST = { chk: ['확인 중…', '#6b6f86'], dupIn: ['중복 · 안 올림', '#b26a00'], dupDone: ['처리 완료된 파일 · 안 올림', '#b26a00'], wait: ['대기', '#6b6f86'], up: ['올리는 중…', '#2b54d6'], ok: ['완료', '#1a7f4b'], fail: ['실패', '#c62828'], skip: ['지원 안 하는 형식', '#b26a00'], big: ['25MB 초과', '#b26a00'] };
 
 export function bankInit(fn, fs) {
-  rerender = fn; FS = fs;
+  rerender = () => { fn(); badge(); }; FS = fs;
   document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('[data-bk]'); if (!b) return;
     const a = b.dataset.bk, v = b.dataset.v; if (b.tagName === 'A') e.preventDefault();
