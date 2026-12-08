@@ -1,5 +1,6 @@
 // 문제 출제·채점·학생별 취약 공략 (PC 관리자, 원장님 전용)
-// ① 매쓰프로 PDF(문제·정답·해설)를 올리면 브라우저에서 바로 문항별로 잘라 문제은행 형식(그림 문제)으로 저장하고 출제
+// ① 시험지(매쓰프로 등 PDF: 문제·정답·해설)를 올리면 브라우저에서 바로 문항별로 잘라 문제은행 형식으로 저장하고 출제
+//    HWP 시험지(모의고사 등)는 업로드함에 올려 매시간 처리 후 출제 목록에 문항이 채워져요 (sets/<세트>.json)
 // ② 학생용 시험지 인쇄(우리 양식) · 정답·해설은 PC에서만
 // ③ 학생별 채점(틀린 번호 누르기) → 수업 기록의 '평가·문제 결과'에 저장(학부모 알림 포함)
 // ④ 틀린 문제가 쌓이면 학생별 학기·단원·유형·난이도 취약점 → 취약 유형 위주 맞춤 문제를 문제은행에서 골라 출제
@@ -18,6 +19,9 @@ const S = { exAns: {}, tab: 'list', f: null, busy: '', err: '', prog: '', ex: nu
 let X = null, rr = () => {};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => X.today();
+const isHwp = f => !!f && /\.hwpx?$/i.test(f.name);
+const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
+const fileB64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
 
 /* ---------- GitHub (문제은행 저장소) ---------- */
 const tok = () => X.bankTok();
@@ -195,7 +199,7 @@ async function extract(f) {
 }
 const b64png = cv => cv.toDataURL('image/png').split(',')[1];
 
-/* ---------- 매쓰프로 세트 저장 ---------- */
+/* ---------- PDF 시험지 세트 저장 ---------- */
 function unitFor(course, units) {
   // 고른 단원(대단원 이름) → 문제은행 단원 코드 (하나만 골랐을 때 그 대단원의 첫 중단원, 나중에 Claude가 세분류)
   if (!S.tax || units.length !== 1) return '';
@@ -218,15 +222,32 @@ async function saveMP() {
       fp_exact: 'MP' + qid, fp_template: 'MP' + qid, similar_to: [], also_in: [], image_only: true, to_text: true, orig_img: figs[0], pdf_text: q.text.slice(0, 1500), cls_pending: true,
       unit_hint: f.course + ' ' + f.units.join(', '), status: a ? '정상' : '정답 미확인', flags: a ? [] : ['정답 없음(정답 미확인)'], fixes: [] });
   });
-  const src = { id, title: f.title, kind: '매쓰프로', subject: f.subj, course: f.course, units: f.units, date: f.date };
+  f.title = f.title || f.q.name.replace(/\.[^.]+$/, '');
+  const src = { id, title: f.title, kind: '출제 PDF', subject: f.subj, course: f.course, units: f.units, date: f.date };
   files.push({ path: 'data/' + id + '.json', text: JSON.stringify({ source: src, questions: recs }, null, 1) + '\n' });
-  await commit(files, '매쓰프로 출제: ' + f.title + ' (' + recs.length + '문항)', async () => {
+  await commit(files, '시험지 출제: ' + f.title + ' (' + recs.length + '문항)', async () => {
     const idx = JSON.parse((await rawText('index.json')) || '[]').filter(r => r.source !== id);
     recs.forEach(r => idx.push({ id: r.id, subject: r.subject, source: r.source, no: r.no, unit: r.unit, type: r.type, level: r.level, format: r.format, answer: r.answer, solution_source: r.solution_source, reviewed: false, status: r.status, flags: r.flags, fp_exact: r.fp_exact, fp_template: r.fp_template, similar_to: [], also_in: [], image_only: true }));
     S.idx = idx; return [{ path: 'index.json', text: JSON.stringify(idx, null, 1) + '\n' }];
   });
   S.cache[id] = { source: src, questions: recs };
-  await saveSet({ src: '매쓰프로', title: f.title, date: f.date, subj: f.subj, course: f.course, units: f.units, qids: recs.map(r => r.id), sids: f.sids });
+  await saveSet({ src: '시험지', title: f.title, date: f.date, subj: f.subj, course: f.course, units: f.units, qids: recs.map(r => r.id), sids: f.sids });
+}
+// HWP 시험지: 업로드함(inbox 브랜치)에 SET-<세트> 표시를 붙여 올리고, 처리되면 sets/<세트>.json 에 문항 id 순서가 생겨요
+async function saveHwpSet() {
+  const f = S.f; S.busy = '업로드함에 올리는 중…'; rr();
+  const key = Date.now().toString(36); const id = 'dr_set_' + key;
+  const name = stamp() + '_' + f.subj + '_SET-' + key + '_' + f.q.name.replace(/[\\/:*?"<>|#%]/g, '_');
+  await ghf('/contents/inbox/' + encodeURIComponent(name), { method: 'PUT', body: JSON.stringify({ message: '출제용 시험지: ' + f.q.name, content: await fileB64(f.q), branch: 'inbox' }) });
+  const v = { k: 'drset', ts: Date.now(), src: '시험지', title: f.title || f.q.name.replace(/\.[^.]+$/, ''), date: f.date, subj: f.subj, course: f.course, units: f.units, qids: [], sids: f.sids, pending: key, file: f.q.name };
+  await X.setDoc(X.doc(X.db, 'fin', id), v); S.sets.unshift(Object.assign({ id }, v)); return id;
+}
+// 처리 대기 세트: sets/<key>.json 이 생겼으면 문항 id를 채움
+async function fillPending() {
+  for (const st of (S.sets || []).filter(x => x.pending)) {
+    try { const t = await rawText('sets/' + st.pending + '.json'); if (!t) continue; const j = JSON.parse(t); if (!j.qids || !j.qids.length) continue;
+      await X.setDoc(X.doc(X.db, 'fin', st.id), { qids: j.qids, pending: '' }, { merge: true }); st.qids = j.qids; st.pending = ''; } catch (e) { }
+  }
 }
 async function saveSet(o) {
   const id = 'dr_set_' + Date.now().toString(36);
@@ -239,7 +260,7 @@ async function saveGrade(setId, sid) {
   const st = S.sets.find(x => x.id === setId); const g = S.grade; const n = st.qids.length;
   const wrong = [...g.w].sort((a, b) => a - b);
   const rid = 'dr_res_' + setId.slice(7) + '_' + sid; const old = S.res.find(r => r.id === rid);
-  const memo = (wrong.length ? '틀린 번호: ' + wrong.join(', ') : '모두 맞음') + (st.src === '취약공략' ? ' · 취약 유형 맞춤 문제' : ' · 매쓰프로');
+  const memo = (wrong.length ? '틀린 번호: ' + wrong.join(', ') : '모두 맞음') + (st.src === '취약공략' ? ' · 취약 유형 맞춤 문제' : '');
   let testId = old && old.testId;
   if (testId && X.D().tests.some(t => t.id === testId)) await X.updateDoc(X.doc(X.db, 'tests', testId), { total: n, wrong: wrong.length, memo });
   else {
@@ -330,20 +351,20 @@ async function printSet(setId, withAns, sid) {
 /* ---------- 화면 ---------- */
 const chip = (on, a, v, t, extra) => '<button class="tsb' + (on ? ' on' : '') + '" data-dr="' + a + '" data-v="' + esc(v) + '"' + (extra || '') + '>' + t + '</button>';
 function formHtml() {
-  const f = S.f || (S.f = { title: '매쓰프로 ' + today().slice(5).replace('-', '/'), date: today(), subj: '수학', course: '', units: [], sids: [], q: null, a: null, s: null });
+  const f = S.f || (S.f = { title: '', date: today(), subj: '수학', course: '', units: [], sids: [], q: null, a: null, s: null });
   const courses = Object.keys(X.BY_SUBJ.수학 || {});
   if (!f.course) f.course = courses[2] || courses[0];
   const units = X.CUR[f.course] || [];
   const studs = X.active();
-  return '<section class="card"><h2>매쓰프로 PDF로 출제 <span class="sub">문제·정답·해설 PDF를 고르면 문항별로 잘라 문제은행 형식으로 저장하고, 고른 학생에게 출제해요</span></h2><div class="tform">' +
+  return '<section class="card"><h2>시험지로 출제 <span class="sub">매쓰프로 같은 PDF는 바로 문항별로 잘라 저장하고, HWP 시험지(모의고사 등)는 업로드함으로 보내 매시간 처리 후 출제돼요</span></h2><div class="tform">' +
     '<div class="tstep"><div class="tsn ok">1</div><div class="tsl">PDF</div><div class="tsc">' +
-    ['q', 'a', 's'].map(k => '<label class="tsb' + (f[k] ? ' on' : '') + '" style="cursor:pointer">' + { q: '문제', a: '정답', s: '해설' }[k] + ' PDF' + (f[k] ? ' ✓ <small>' + esc(f[k].name.slice(0, 22)) + '</small>' : k === 'q' ? ' <small>(필수)</small>' : ' <small>(있으면)</small>') + '<input type="file" accept=".pdf" hidden data-drf="' + k + '"></label>').join('') +
-    '<div class="sub">한 PDF에 문제·정답·해설이 다 들어 있으면 문제 PDF만 골라도 돼요</div></div></div>' +
-    '<div class="tstep"><div class="tsn ok">2</div><div class="tsl">제목·날짜</div><div class="tsc"><input id="drT" value="' + esc(f.title) + '" style="flex-basis:260px;flex-grow:1"><input id="drD" type="date" value="' + esc(f.date) + '" style="flex-basis:150px"></div></div>' +
+    ['q', 'a', 's'].filter(k => k === 'q' || !isHwp(f.q)).map(k => '<label class="tsb' + (f[k] ? ' on' : '') + '" style="cursor:pointer">' + { q: '시험지(PDF·HWP)', a: '정답 PDF', s: '해설 PDF' }[k] + (f[k] ? ' ✓ <small>' + esc(f[k].name.slice(0, 22)) + '</small>' : k === 'q' ? ' <small>(필수)</small>' : ' <small>(있으면)</small>') + '<input type="file" accept="' + (k === 'q' ? '.pdf,.hwp,.hwpx' : '.pdf') + '" hidden data-drf="' + k + '"></label>').join('') +
+    '<div class="sub">' + (isHwp(f.q) ? 'HWP는 정답·해설이 시험지 안에 들어 있어요. 업로드함으로 보내면 매시간 처리 후 [출제·채점]에 문항이 채워져요(보통 1시간 안)' : '한 PDF에 문제·정답·해설이 다 들어 있으면 그 파일만 골라도 돼요') + '</div></div></div>' +
+    '<div class="tstep"><div class="tsn ok">2</div><div class="tsl">제목·날짜</div><div class="tsc"><input id="drT" value="' + esc(f.title) + '" placeholder="' + esc(f.q ? f.q.name.replace(/\.[^.]+$/, '') : '비우면 파일 이름') + '" style="flex-basis:260px;flex-grow:1"><input id="drD" type="date" value="' + esc(f.date) + '" style="flex-basis:150px"></div></div>' +
     '<div class="tstep"><div class="tsn ok">3</div><div class="tsl">과정</div><div class="tsc">' + courses.map(c => chip(f.course === c, 'course', c, esc(c))).join('') + '</div></div>' +
     '<div class="tstep"><div class="tsn' + (f.units.length ? ' ok' : '') + '">4</div><div class="tsl">단원<small>' + (f.units.length ? '' : '골라 주세요') + '</small></div><div class="tsc">' + units.map(u => chip(f.units.includes(u), 'unit', u, esc(u))).join('') + '</div></div>' +
     '<div class="tstep"><div class="tsn' + (f.sids.length ? ' ok' : '') + '">5</div><div class="tsl">학생</div><div class="tsc">' + studs.map(s => chip(f.sids.includes(s.id), 'sid', s.id, esc(s.name) + ' <small>' + esc(s.grade || '') + '</small>')).join('') + '</div></div>' +
-    '<div class="tsave"><span class="sub">' + (S.busy ? '⏳ ' + esc(S.busy) : '문항 그림·정답을 먼저 보여 드리고, 확인 후 저장해요') + '</span><button class="btn" data-dr="extract"' + (!f.q || !f.units.length || S.busy ? ' disabled' : '') + '>문항 뽑기</button></div></div>' +
+    '<div class="tsave"><span class="sub">' + (S.busy ? '⏳ ' + esc(S.busy) : '문항 그림·정답을 먼저 보여 드리고, 확인 후 저장해요') + '</span>' + (isHwp(f.q) ? '<button class="btn" data-dr="hwpSet"' + (!f.units.length || S.busy ? ' disabled' : '') + '>업로드함으로 보내고 출제</button>' : '<button class="btn" data-dr="extract"' + (!f.q || !f.units.length || S.busy ? ' disabled' : '') + '>문항 뽑기</button>') + '</div></div>' +
     (S.err ? '<p class="err">' + esc(S.err) + '</p>' : '') + '</section>' + (S.ex ? previewHtml() : '');
 }
 function previewHtml() {
@@ -354,9 +375,10 @@ function previewHtml() {
 }
 function listHtml() {
   if (!S.sets) return '<section class="card"><p class="sub">불러오는 중…</p></section>';
-  if (!S.sets.length) return '<section class="card"><p class="sub">아직 출제한 문제가 없어요. [매쓰프로 출제] 또는 [취약 공략]에서 만들어 주세요.</p></section>';
+  if (!S.sets.length) return '<section class="card"><p class="sub">아직 출제한 문제가 없어요. [시험지로 출제] 또는 [취약점·맞춤 문제]에서 만들어 주세요.</p></section>';
   return S.sets.map(st => {
     const rs = S.res.filter(r => r.set === st.id); const on = S.open === st.id;
+    if (st.pending) return '<section class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15.5px">' + esc(st.title) + '</b><span class="chip warn">처리 대기</span><span class="sub">' + esc(st.file || '') + ' · 매시간 문제은행 처리 후 문항이 채워져요 · 학생 ' + st.sids.length + '명</span><span style="margin-left:auto;display:flex;gap:6px"><button class="btn xs ghost" data-dr="refresh">다시 확인</button><button class="btn xs ghost" data-dr="delSet" data-v="' + st.id + '">✕</button></span></div></section>';
     return '<section class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15.5px">' + esc(st.title) + '</b><span class="chip ' + (st.src === '취약공략' ? 'warn' : 'pri') + '">' + esc(st.src) + '</span><span class="sub">' + esc(st.date || '') + ' · ' + st.qids.length + '문항 · ' + esc([st.course, (st.units || []).join(', ')].filter(Boolean).join(' ')) + ' · 채점 ' + rs.length + '/' + st.sids.length + '명</span>' +
       '<span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><button class="btn xs" data-dr="print" data-v="' + st.id + '">학생용 시험지</button><button class="btn xs ghost" data-dr="printAns" data-v="' + st.id + '">정답·해설</button><button class="btn xs ' + (on ? '' : 'ghost') + '" data-dr="open" data-v="' + st.id + '">채점</button><button class="btn xs ghost" data-dr="delSet" data-v="' + st.id + '" title="출제 기록만 지워요(문제은행 문항·평가 결과는 남아요)">✕</button></span></div>' +
       (on ? gradeHtml(st, rs) : '') + '</section>';
@@ -394,9 +416,9 @@ function weakHtml() {
 }
 export function pDrill() {
   if (!X.bankTok()) { X.bankLoadKey(); return '<h1>문제 출제·채점</h1><section class="card"><p class="sub">문제은행 접근 키를 불러오는 중이에요. 처음이면 [문제은행] 메뉴에서 접근 키를 먼저 설정해 주세요.</p></section>'; }
-  if (!S.sets && !S.loading) { S.loading = true; Promise.all([loadFS(), loadBank()]).catch(e => { S.err = e.message; }).finally(() => { S.loading = false; rr(); }); }
-  const tabs = [['list', '출제·채점'], ['mp', '매쓰프로 출제'], ['weak', '취약점·맞춤 문제']];
-  return '<h1>문제 출제·채점<span class="sub">매쓰프로 PDF 출제 → 학생별 채점 → 평가·문제 결과 · 학생별 취약 유형 맞춤 문제</span></h1>' +
+  if (!S.sets && !S.loading) { S.loading = true; Promise.all([loadFS(), loadBank()]).then(() => fillPending()).catch(e => { S.err = e.message; }).finally(() => { S.loading = false; rr(); }); }
+  const tabs = [['list', '출제·채점'], ['mp', '시험지로 출제'], ['weak', '취약점·맞춤 문제']];
+  return '<h1>문제 출제·채점<span class="sub">시험지(PDF·HWP) 출제 → 학생별 채점 → 평가·문제 결과 · 학생별 취약 유형 맞춤 문제</span></h1>' +
     '<div class="seg" style="margin-bottom:12px">' + tabs.map(([k, l]) => '<button data-dr="tab" data-v="' + k + '" class="' + (S.tab === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
     (S.err && S.tab !== 'mp' ? '<p class="err">' + esc(S.err) + '</p>' : '') +
     (S.tab === 'mp' ? formHtml() : S.tab === 'weak' ? weakHtml() : listHtml());
@@ -419,6 +441,8 @@ export function drillInit(fn, ctx) {
       else if (a === 'sid') { const u = S.f.sids; S.f.sids = u.includes(v) ? u.filter(x => x !== v) : u.concat([v]); }
       else if (a === 'extract') { S.err = ''; S.ex = null; try { S.ex = await extract(S.f); S.exAns = Object.assign({}, S.ex.ans); } catch (er) { S.err = er.message; } S.busy = ''; }
       else if (a === 'exCancel') { S.ex = null; }
+      else if (a === 'hwpSet') { S.err = ''; await loadFS(); await saveHwpSet(); S.busy = ''; const t = S.sets[0].title; S.f = null; S.tab = 'list'; X.toast(t + ' 업로드함에 올렸어요 · 처리되면 출제 목록에 문항이 채워져요'); }
+      else if (a === 'refresh') { S.busy = '확인 중'; rr(); await loadFS(true); await fillPending(); await loadBank(true); S.busy = ''; }
       else if (a === 'saveMP') { if (!S.f.sids.length && !confirm('학생을 고르지 않았어요. 출제 학생 없이 문제은행에만 저장할까요?')) return; await loadFS(); await saveMP(); S.busy = ''; S.ex = null; const t = S.f.title; S.f = null; S.tab = 'list'; S.open = S.sets[0].id; X.toast(t + ' 저장했어요 · [학생용 시험지]로 인쇄하세요'); }
       else if (a === 'print') return printSet(v, false);
       else if (a === 'printAns') return printSet(v, true);
