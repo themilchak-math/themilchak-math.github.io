@@ -208,7 +208,7 @@ export function bankInit(fn, fs) {
 
 // ── 문제은행 현황: 전체 단원(문제 0개 포함) × 유형 커버리지 × 난이도 1~5 ──
 // 유사문항으로 연습량을 채우므로 '단독 사용 가능' = 그 단원의 모든 유형에 씨앗 문항이 기준 개수 이상
-const SEM_ORDER = ['M1-1', 'M1-2', 'M2-1', 'M2-2', 'M3-1', 'M3-2', 'H-공통수학1', 'H-공통수학2', 'H-대수', 'H-미적분I', 'H-확률과통계', 'H-미적분II', 'H-기하'];
+const SEM_ORDER = ['M1-1', 'M1-2', 'M1', 'M2-1', 'M2-2', 'M2', 'M3-1', 'M3-2', 'M3', 'H-통합과학1', 'H-통합과학2', 'H-공통수학1', 'H-공통수학2', 'H-대수', 'H-미적분I', 'H-확률과통계', 'H-미적분II', 'H-기하'];
 const semName = s => s.startsWith('M') ? '중' + s.slice(1) : s.startsWith('H-') ? '고 ' + s.slice(2) : s;
 const semOfCode = code => { const c = code.startsWith('SC.') ? code.slice(3) : code; return c.split('.')[0]; };
 function bankModel() {
@@ -222,12 +222,13 @@ function bankModel() {
 }
 function kpiHtml() {
   if (S.total == null) return '<div class="kpis"><div><b>…</b><span>문제은행 불러오는 중</span></div></div>';
-  const M = Object.values(bankModel()).filter(m => m.subj === '수학');
-  const tT = M.reduce((a, m) => a + m.tTot, 0), tH = M.reduce((a, m) => a + m.tHave, 0), rd = M.filter(m => m.ready).length;
+  const all = Object.values(bankModel()); const M = all.filter(m => m.subj === '수학'), SC = all.filter(m => m.subj === '과학');
+  const cov = arr => [arr.reduce((a, m) => a + m.tHave, 0), arr.reduce((a, m) => a + m.tTot, 0)];
+  const [tH, tT] = cov(M), [sH, sT] = cov(SC), rd = all.filter(m => m.ready).length;
   const t = (n, l, sub, col) => '<div><b' + (col ? ' style="color:' + col + '"' : '') + '>' + n + (sub ? '<small style="font-size:14px;font-weight:600;color:var(--sub);margin-left:6px">' + sub + '</small>' : '') + '</b><span>' + l + '</span></div>';
   return '<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">' +
     t(S.total, '전체 문항') + t((S.bySubj || {})['수학'] || 0, '수학') + t((S.bySubj || {})['과학'] || 0, '과학') +
-    t(tH, '수학 유형 커버', '/ ' + tT) + t(rd, '단독 사용 가능 단원', '/ ' + M.length) + t(S.list ? S.list.length : '…', '처리 대기 파일') + t(S.flagged.length, '오류 확인 필요', '', S.flagged.length ? '#c62828' : '') + '</div>';
+    t(tH, '수학 유형 커버', '/ ' + tT) + t(sH, '과학 유형 커버', '/ ' + sT) + t(rd, '단독 사용 가능 단원', '/ ' + all.length) + t(S.list ? S.list.length : '…', '처리 대기 파일') + t(S.flagged.length, '오류 확인 필요', '', S.flagged.length ? '#c62828' : '') + '</div>';
 }
 function statsHtml() {
   const M = bankModel(); const all = Object.values(M);
@@ -239,7 +240,7 @@ function statsHtml() {
   const cur = semStat(S.sem); const [sj] = S.sem.split('|');
   const lvc = (x) => '<td style="text-align:center;color:' + (x ? 'inherit' : '#b8bccb') + '">' + x + '</td>';
   let body = '';
-  if (sj === '과학' && !cur.us.some(m => m.tTot)) body = '<p class="sub">과학 단원·유형 목록은 첫 과학 시험지가 들어올 때 만들어져요.</p>';
+  
   let lastBig = null;
   cur.us.forEach(m => {
     if (m.big !== lastBig) { body += '<tr><td colspan="9" style="background:var(--soft);font-weight:800;padding:6px 8px">' + esc(m.big || '기타') + '</td></tr>'; lastBig = m.big; }
