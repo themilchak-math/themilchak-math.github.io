@@ -244,7 +244,7 @@ export function bankInit(fn, fs) {
     else if (a === 'bulkAsk') { S.bulkAsk = true; rerender(); }
     else if (a === 'bulkNo') { S.bulkAsk = false; rerender(); }
     else if (a === 'bulkYes') delMany((S.unfix || []).map(q => q.id));
-    else if (a === 'unfixOpen') { S.unfixOpen = !S.unfixOpen; rerender(); }
+    else if (a === 'unfixOpen') { S.unfixOpen = S.unfixOpen === false; rerender(); }
     else if (a === 'tokSave') saveTok((document.getElementById('bkTok') || {}).value);
     else if (a === 'tokReset') { FS.deleteDoc(keyRef()).catch(() => {}); S.key = ''; S.list = null; S.items = []; rerender(); }
     else if (a === 'subj') { S.subj = v; rerender(); }
@@ -287,7 +287,7 @@ function kpiHtml() {
   const t = (n, l, sub, col) => '<div><b' + (col ? ' style="color:' + col + '"' : '') + '>' + n + (sub ? '<small style="font-size:14px;font-weight:600;color:var(--sub);margin-left:6px">' + sub + '</small>' : '') + '</b><span>' + l + '</span></div>';
   return '<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">' +
     t(S.total, '전체 문항') + t((S.bySubj || {})['수학'] || 0, '수학') + t((S.bySubj || {})['과학'] || 0, '과학') +
-    t(tH, '수학 유형 커버', '/ ' + tT) + t(sH, '과학 유형 커버', '/ ' + sT) + t(rd, '단독 사용 가능 단원', '/ ' + all.length) + t(S.list ? S.list.length : '…', '처리 대기 파일') + t(S.flagged.length, '오류 확인 필요', '', S.flagged.length ? '#c62828' : '') + '</div>';
+    t(tH, '수학 유형 커버', '/ ' + tT) + t(sH, '과학 유형 커버', '/ ' + sT) + t(rd, '단독 사용 가능 단원', '/ ' + all.length) + t(S.list ? S.list.length : '…', '처리 대기 파일') + t((S.unfix || []).length, '살릴 수 없는 문항', '', S.flagged.length ? '#c62828' : '') + '</div>';
 }
 function statsHtml() {
   const M = bankModel(); const all = Object.values(M);
@@ -357,17 +357,13 @@ export function pBank() {
       '<div style="background:var(--soft);border-radius:12px;padding:14px 16px"><div style="font-size:30px;font-weight:800;line-height:1.1">' + (S.list ? S.list.length : '…') + '<small style="font-size:15px;font-weight:700;margin-left:3px">개</small></div><div class="sub" style="margin-top:4px">처리 대기 중인 시험지</div></div>' +
       '<div style="background:#e6f4ec;border-radius:12px;padding:14px 16px"><div style="font-size:30px;font-weight:800;line-height:1.1;color:#1a7f4b">' + (S.total != null ? Object.keys(S.done || {}).length : '…') + '<small style="font-size:15px;font-weight:700;margin-left:3px">개</small></div><div class="sub" style="margin-top:4px">지금까지 처리한 시험지</div></div>' +
       '</div></section>' +
-    (S.total != null && (S.unfix || []).length + (S.bulkMsg ? 1 : 0) ? '<section class="card" style="border:1.5px solid #f3c1c1"><h2>고칠 수 없는 문항 <span class="sub">' + (S.unfix || []).length + '문항 · 원본에 그림·글이 없거나 잘려서 Claude가 보완할 수 없어요 · 출제에는 이미 빠져 있어요</span></h2>' +
+    (S.total != null ? '<section class="card"' + ((S.unfix || []).length ? ' style="border:1.5px solid #f3c1c1"' : '') + '><h2>오류 확인 <span class="sub">' + ((S.unfix || []).length ? '살릴 수 없는 문항 ' + S.unfix.length + '개 · 원본에 그림·글이 없거나 잘려서 Claude가 보완할 수 없어요 · 출제에는 이미 빠져 있어요' : '살릴 수 없는 문항 없음 · 고칠 수 있는 오류는 Claude가 매시간 자동으로 고쳐요') + '</span></h2>' +
       (S.bulkMsg ? '<p style="color:#1a7f4b;font-weight:700">' + esc(S.bulkMsg) + '</p>' : '') +
       ((S.unfix || []).length ? '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 10px">' +
         (S.bulkAsk ? '<b class="err">' + S.unfix.length + '문항과 그 그림을 문제은행에서 지울까요? 되돌릴 수 없어요.</b><button class="btn" style="background:#c62828" data-bk="bulkYes"' + (S.busy ? ' disabled' : '') + '>모두 지우기</button><button class="btn ghost" data-bk="bulkNo">취소</button>'
-          : '<button class="btn" style="background:#c62828" data-bk="bulkAsk"' + (S.busy ? ' disabled' : '') + '>한 번에 모두 삭제</button><button class="btn ghost" data-bk="unfixOpen">' + (S.unfixOpen ? '목록 닫기' : '목록 보기') + '</button>') +
+          : '<button class="btn" style="background:#c62828" data-bk="bulkAsk"' + (S.busy ? ' disabled' : '') + '>한 번에 모두 삭제</button><button class="btn ghost" data-bk="unfixOpen">' + (S.unfixOpen !== false ? '목록 닫기' : '목록 보기') + '</button>') +
         '<span class="sub">하나씩 확인하려면 [목록 보기] → [내용]</span></div>' +
-        (S.unfixOpen ? (() => { const g = {}; S.unfix.forEach(q => (g[q.unfixable] = g[q.unfixable] || []).push(q)); return Object.entries(g).sort((a, b) => b[1].length - a[1].length).map(([k, qs]) => '<div style="margin:8px 0 4px;font-weight:700">' + esc(k) + ' <small class="sub">' + qs.length + '문항</small></div>' + qs.map(qRow).join('')).join(''); })() : '') : '') +
+        (S.unfixOpen !== false ? (() => { const g = {}; S.unfix.forEach(q => (g[q.unfixable] = g[q.unfixable] || []).push(q)); return Object.entries(g).sort((a, b) => b[1].length - a[1].length).map(([k, qs]) => '<div style="margin:8px 0 4px;font-weight:700">' + esc(k) + ' <small class="sub">' + qs.length + '문항</small></div>' + qs.map(qRow).join('')).join(''); })() : '') : '') +
       '</section>' : '') +
-    (S.total != null ? '<section class="card"><h2>오류 확인 <span class="sub">' + (S.flagged.length ? '확인 필요 ' + S.flagged.length + '문항 · 출제에서 빠져 있어요' : '오류 의심 문항 없음') + (S.noAns ? ' · 정답 미확인 ' + S.noAns + '문항' : '') + '</span></h2>' +
-      (S.flagged.length + S.noAns ? '<p class="sub">[내용]으로 문제를 확인하고, 쓸 수 없는 문항은 [삭제]로 문제은행에서 지울 수 있어요 (그림까지 지워지고 되돌릴 수 없어요).</p>' +
-        S.flagged.filter(q => !q.unfixable).concat(S.noAnsList).slice(0, 80).map(qRow).join('') + (S.flagged.length + S.noAns > 80 ? '<p class="sub">외 ' + (S.flagged.length + S.noAns - 80) + '문항</p>' : '') :
-        '<p class="sub">시험지를 넣을 때마다 보기 개수·정답 형식·수식 깨짐·그림 누락 같은 오류를 자동으로 검사하고, 문제를 처음 낼 때 풀이와 정답이 맞는지 한 번 더 확인해요.</p>') + '</section>' : '') +
     '<p class="sub" style="margin-top:8px">접근 키는 원장님 계정에 저장돼 있어요 · <a href="#" data-bk="tokReset">접근 키 다시 설정</a></p>';
 }
