@@ -276,7 +276,11 @@ async function pruneSets() {
     try { await X.deleteDoc(X.doc(X.db, 'fin', st.id)); S.sets = S.sets.filter(x => x.id !== st.id); } catch (e) { }
   }
 }
+// 서술형(보기 없는 문항)은 항상 맨 뒤에 — 선택형 순서는 그대로
+const isEssay = id => { const q = (S.idx || []).find(x => x.id === id); return !!q && q.format === '서술형'; };
+const essayLast = qids => qids.filter(id => !isEssay(id)).concat(qids.filter(isEssay));
 async function saveSet(o) {
+  if (o.qids && o.qids.length) o = Object.assign({}, o, { qids: essayLast(o.qids) });
   const id = 'dr_set_' + Date.now().toString(36);
   const v = Object.assign({ k: 'drset', ts: Date.now() }, o);
   await X.setDoc(X.doc(X.db, 'fin', id), v); S.sets.unshift(Object.assign({ id }, v));
@@ -448,7 +452,7 @@ async function qBlock(qid, no) {
   const sol = (t.solution || '').replace(/\[해설그림:[^\]]+\]/g, '').trim();
   a += sol ? mdHtml(sol, []) : (sf.length ? '' : '<span class="mu">해설 준비 중</span>');
   a += '</div></div></div>';
-  return { q: h, a, ans, aw };
+  return { q: h, a, ans, aw, ess: !sel && !t.image_only };
 }
 // 출제 뒤에 '확인 필요'(잘린 문제·깨진 보기 등)로 바뀐 문항은, 아직 아무도 채점하지 않은 세트라면 같은 단원·유형·난이도의 다른 문항으로 바꿔 저장
 async function swapBroken(st) {
@@ -472,6 +476,7 @@ async function printSet(setId, withAns, sid) {
   w.document.write('<p style="font:16px sans-serif;padding:20px">시험지를 만드는 중…</p>');
   S.cache = {}; Object.keys(imgCache).forEach(k => delete imgCache[k]); await loadBank(true); // 인쇄할 때마다 최신 문제은행(그사이 채워진 해설·고친 문항 반영)
   const swapped = await swapBroken(st);
+  if (!S.res.some(r => r.set === st.id)) { const o2 = essayLast(st.qids); if (o2.join() !== st.qids.join()) { st.qids = o2; try { await X.setDoc(X.doc(X.db, 'fin', st.id), { qids: o2 }, { merge: true }); } catch (e) { console.warn('세트 순서 저장', e); } } }
   const B = []; for (let i = 0; i < st.qids.length; i++) B.push(await qBlock(st.qids[i], i + 1));
   if (swapped) X.toast('문제가 있는 문항 ' + swapped + '개를 같은 유형의 다른 문항으로 바꿔 인쇄했어요');
   const stu = sid ? X.stu(sid) || {} : {}; const nm = stu.name || '';
@@ -492,14 +497,17 @@ async function printSet(setId, withAns, sid) {
     '.qb{flex:1;min-width:0;line-height:1.85;word-break:keep-all}.qi{max-width:100%;display:block}.frow{display:flex;gap:10px;justify-content:center;align-items:flex-start;margin:8px 0}.frow figure{margin:0;flex:1;max-width:48%;position:relative;padding-top:16px}.frow figure img{max-width:100%!important;max-height:32mm!important;display:block;margin:0 auto!important}.fl{position:absolute;top:0;left:0;font-size:10pt}.st img{max-width:72%;max-height:46mm;width:auto;height:auto;object-fit:contain;display:block;margin:8px auto}' +
     '.ch{display:grid;gap:1px 8px;margin-top:4px;text-align:left}.ch span{word-break:keep-all}.ch.c3{grid-template-columns:repeat(3,1fr)}.ch.c2{grid-template-columns:repeat(2,1fr)}.ch.c1{grid-template-columns:1fr}.ch img{max-width:90%;max-height:24mm;vertical-align:top}' +
     '.bx{border:1px solid #999;border-radius:4px;padding:6px 12px;margin:8px 0}.bx.bxt{position:relative;padding:14px 12px 8px;margin-top:14px}.bxh{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:#fff;padding:0 8px;font-size:9.5pt;letter-spacing:2px}.tb{border-collapse:collapse;margin:8px auto}.tb td{border:1px solid #888;padding:3px 12px;text-align:center;min-width:34px;height:26px}' +
-    '.ansp{break-before:page}.ah{font-size:15pt;font-weight:800;margin:0 0 10px}.quick{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid #ccc;border-radius:6px;overflow:hidden;margin-bottom:18px;font-size:9.5pt}.quick span{padding:5px 8px;border-right:1px solid #eee;border-bottom:1px solid #eee}.quick b{color:#1e88e5;margin-right:6px}' +
+    '.ansp{break-before:page}.ah{font-size:15pt;font-weight:800;margin:0 0 10px}.quick{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid #ccc;border-radius:6px;overflow:hidden;margin-bottom:18px;font-size:9.5pt}.quick span{padding:5px 8px;border-right:1px solid #eee;border-bottom:1px solid #eee}.quick b{color:#1e88e5;margin-right:6px}.q.sech{display:block;margin:0 0 12px;font-weight:800;color:#1565c0;border-bottom:1.5px solid #1e88e5;padding-bottom:3px;font-size:11pt}.esa{border:1.5px solid #1e88e5;border-radius:8px;margin:0 0 18px;overflow:hidden}.esh{background:#eaf3fd;color:#1565c0;font-weight:800;padding:6px 12px;font-size:10.5pt}.esr{display:grid;grid-template-columns:34px 1fr;gap:8px;padding:10px 12px;border-top:1px solid #d6e6f8;line-height:1.8;min-height:48px}.esr b{color:#1e88e5;font-size:12pt}' +
     '.ar.wide{grid-template-columns:34px 1fr}.ar.wide .sc{grid-column:2}.ar>div{min-width:0}.av{overflow-wrap:anywhere}.ar{display:grid;grid-template-columns:34px 150px 1fr;gap:10px;padding:12px 0;border-bottom:1px dashed #bbb;break-inside:avoid}.ar .qn{font-size:14pt}.tg{display:inline-block;border:1px solid #888;border-radius:4px;font-size:8pt;padding:0 6px;margin-bottom:5px;color:#333}.av{padding-left:8px;line-height:1.7;font-size:11.5pt}.sv{line-height:1.85}.sv img{max-width:80%;max-height:60mm;display:block;margin:4px 0}.mu{color:#999;font-size:9pt}';
   const head = '<div class="top"><span>' + no + '&nbsp;&nbsp;' + dstr + '</span><span></span></div>' +
     '<div class="hd"><div class="logo"><b>더밀착수학</b><small>The.Milchak.Math</small></div><div class="tt"><h1>' + esc(st.title) + (withAns ? ' <span style="color:#1e88e5">정답·해설</span>' : '') + '</h1><div>' + esc(sub) + '</div></div>' +
     '<div class="box"><div><b>반명</b><span>' + lvl + '</span></div><div><b>학년 · 이름</b><span>' + esc([stu.grade, nm].filter(Boolean).join(' · ')) + '</span></div><div><b>점수</b><span></span></div></div></div>';
-  const ansHtml = withAns ? '<div><div class="ah">빠른 정답</div><div class="quick">' + B.map((b, i) => '<span><b>' + (i + 1) + '</b>' + (b.ans ? (b.aw ? '<small style="color:#888">아래 해설 참고</small>' : mdHtml(b.ans, [])) : '-') + '</span>').join('') + '</div>' + B.map(b => b.a).join('') + '</div>' : '';
+  const E = B.map((b, i) => [b, i + 1]).filter(x => x[0].ess);
+  const ansHtml = withAns ? '<div><div class="ah">빠른 정답</div><div class="quick">' + B.map((b, i) => b.ess ? '' : '<span><b>' + (i + 1) + '</b>' + (b.ans ? (b.aw ? '<small style="color:#888">아래 해설 참고</small>' : mdHtml(b.ans, [])) : '-') + '</span>').join('') + '</div>' +
+    (E.length ? '<div class="esa"><div class="esh">서술형 정답</div>' + E.map(([b, n]) => '<div class="esr"><b>' + n + '</b><div>' + (b.ans ? mdHtml(b.ans.replace(/\s*\((\d)\)\s*/g, (m, k, o) => (o ? '\n' : '') + '(' + k + ') '), []) : '<span style="color:#999">정답 미확인</span>') + '</div></div>').join('') + '</div>' : '') +
+    B.map(b => b.a).join('') + '</div>' : '';
   const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(st.title) + (nm ? ' - ' + esc(nm) : '') + '</title><link rel="stylesheet" href="' + KATEX + 'katex.min.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css"><style>' + css + '.page{width:210mm;height:297mm;padding:14mm 13mm 14mm;position:relative;overflow:hidden;background:#fff;display:flex;flex-direction:column}.rh{display:flex;justify-content:space-between;font-size:8.5pt;color:#555;border-bottom:.6pt solid #bbb;padding-bottom:4pt;margin-bottom:7mm;flex:none}.pg{flex:1;display:flex;min-height:0}.pg .col{flex:1;min-width:0;overflow:hidden}.pg.two{gap:0}.pg.two .col:first-child{padding-right:17px}.pg.two .col+.col{border-left:.6pt solid #ccc;padding-left:17px}.pf{position:absolute;bottom:6mm;left:0;right:0;text-align:center;font-size:10pt;color:#333}#src{position:absolute;left:-10000px;top:0;visibility:hidden}#src .qs{width:calc((184mm - 34px) / 2)}#src .as{width:184mm}@media screen{html{background:#e6e8ee}body{padding:64px 0 30px}.page{margin:0 auto 18px;box-shadow:0 2px 14px rgba(0,0,0,.18)}.tbar{position:fixed;top:0;left:0;right:0;height:52px;background:#1f2a44;color:#fff;display:flex;align-items:center;gap:12px;padding:0 18px;z-index:9;font-size:14px}.tbar b{flex:1;font-weight:600}.tbar button{border:0;border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer}.tbar .pr{background:#1e88e5;color:#fff}.tbar .cl{background:#3a4566;color:#fff}}@media print{.tbar{display:none}.page{break-after:page}.page:last-child{break-after:auto}}' + '</style></head><body>' + '<div class="tbar"><b>' + esc(st.title) + (withAns ? ' · 정답·해설' : '') + (nm ? ' · ' + esc(nm) : '') + ' — 미리보기</b><button class="pr" onclick="print()">🖨 인쇄 · PDF 저장</button><button class="cl" onclick="close()">닫기</button></div>' +
-    '<div id="src"><div class="hd0">' + head + '</div><div class="qs">' + (withAns ? '' : B.map(b => b.q).join('')) + '</div><div class="as">' + ansHtml + '</div></div><div id="pages"></div>' +
+    '<div id="src"><div class="hd0">' + head + '</div><div class="qs">' + (withAns ? '' : B.map((b, i) => (b.ess && (i === 0 || !B[i - 1].ess) ? '<div class="q sech">서술형</div>' : '') + b.q).join('')) + '</div><div class="as">' + ansHtml + '</div></div><div id="pages"></div>' +
     '<script>var RH=' + JSON.stringify({rl: st.title + (withAns ? ' 정답·해설' : '') + '  |  ' + no, rr: '더밀착수학  |  ' + nm}).replace(/</g, '\\u003c') + ';' +
     'function pag(){var P=document.getElementById("pages"),src=document.getElementById("src"),pages=[];' +
     'function mk(two){var p=document.createElement("div");p.className="page";if(!pages.length){p.appendChild(src.querySelector(".hd0"))}else{var r=document.createElement("div");r.className="rh";r.innerHTML="<span></span><span></span>";r.children[0].textContent=RH.rl;r.children[1].textContent=RH.rr;p.appendChild(r)}' +
