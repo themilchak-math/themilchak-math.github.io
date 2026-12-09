@@ -117,7 +117,8 @@ const b64d = c => new TextDecoder().decode(Uint8Array.from(atob(c.replace(/\s/g,
 const b64e = str => { const u = new TextEncoder().encode(str); let b = ''; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(b); };
 async function getText(path) {
   const m = await gh(path + '?ref=' + MAIN); if (!m) return null;
-  const text = m.encoding === 'base64' && m.content ? b64d(m.content) : await gh(path + '?ref=' + MAIN, {}, true); // 1MB 넘으면 raw로
+  // 1MB 넘으면 raw로 — 같은 주소의 메타데이터(JSON) 응답이 브라우저 캐시에서 다시 나오지 않게 주소를 바꾸고 캐시를 끔
+  const text = m.encoding === 'base64' && m.content ? b64d(m.content) : await gh(path + '?ref=' + MAIN + '&raw=' + Date.now(), { cache: 'no-store' }, true);
   return { sha: m.sha, text };
 }
 const putText = (path, text, sha, message) => gh(path, { method: 'PUT', body: JSON.stringify({ message, content: b64e(text), sha, branch: MAIN }) });
@@ -189,7 +190,9 @@ async function delMany(ids) {
           gone.forEach(x => (x.figures || []).concat(x.orig_img ? [x.orig_img] : []).forEach(f => { if (!keep.has(f) && !dels.includes('images/' + f)) dels.push('images/' + f); }));
           files.push([dp, JSON.stringify(d, null, 1) + '\n']);
         }
-        const xf = await getText('index.json'); const idx = JSON.parse(xf.text).filter(x => !set.has(x.id));
+        const xf = await getText('index.json'); let idx = JSON.parse(xf.text);
+        if (!Array.isArray(idx)) throw new Error('문제 목록(index.json)을 제대로 못 읽었어요. 잠시 뒤 다시 눌러 주세요');
+        idx = idx.filter(x => !set.has(x.id));
         idx.forEach(x => { x.similar_to = (x.similar_to || []).filter(v => !set.has(v)); x.also_in = (x.also_in || []).filter(v => !set.has(v)); });
         files.push(['index.json', JSON.stringify(idx, null, 1)]); files.push(['index.csv', indexCsv(idx)]);
         const tree = [];
@@ -199,8 +202,9 @@ async function delMany(ids) {
         const c = await git('commits', { method: 'POST', body: JSON.stringify({ message: '문제은행: 고칠 수 없는 ' + ids.length + '문항 삭제 (관리자)', tree: t.sha, parents: [head] }) });
         await git('refs/heads/' + MAIN, { method: 'PATCH', body: JSON.stringify({ sha: c.sha }) });
         S.bulkMsg = '지웠는지 확인하는 중…'; rerender();
-        const chk = await gh('index.json?ref=' + c.sha, { cache: 'no-store' }, true); // 새 커밋의 index.json에 정말 빠졌는지 확인
-        const left = chk ? JSON.parse(chk).filter(x => set.has(x.id)).length : -1;
+        const chk = await gh('index.json?ref=' + c.sha + '&raw=' + Date.now(), { cache: 'no-store' }, true); // 새 커밋의 index.json에 정말 빠졌는지 확인
+        let ca = null; try { ca = JSON.parse(chk); } catch (e) {}
+        const left = Array.isArray(ca) ? ca.filter(x => set.has(x.id)).length : -1;
         if (left) throw new Error(left < 0 ? '확인용 목록을 못 읽었어요' : left + '문항이 아직 남아 있어요');
         break;
       } catch (e) { if (k === 2 || e.status !== 422) throw e; await new Promise(r => setTimeout(r, 1500)); } // 그사이 매시간 처리가 커밋했으면 다시
