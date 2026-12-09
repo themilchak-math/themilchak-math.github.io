@@ -510,6 +510,7 @@ async function printSet(setId, withAns, sid) {
     '<div id="src"><div class="hd0">' + head + '</div><div class="qs">' + (withAns ? '' : B.map((b, i) => (b.ess && (i === 0 || !B[i - 1].ess) ? '<div class="q sech">서술형</div>' : '') + b.q).join('')) + '</div><div class="as">' + ansHtml + '</div></div><div id="pages"></div>' +
     '<script>var RH=' + JSON.stringify({rl: st.title + (withAns ? ' 정답·해설' : '') + '  |  ' + no, rr: '더밀착수학  |  ' + nm}).replace(/</g, '\\u003c') + ';' +
     'function pag(){var P=document.getElementById("pages"),src=document.getElementById("src"),pages=[];' +
+    '[].slice.call(src.querySelectorAll(".st img")).forEach(function(i){if(i.naturalHeight&&i.naturalWidth/i.naturalHeight>1.8)i.style.maxWidth="100%"});' +
     'function mk(two){var p=document.createElement("div");p.className="page";if(!pages.length){p.appendChild(src.querySelector(".hd0"))}else{var r=document.createElement("div");r.className="rh";r.innerHTML="<span></span><span></span>";r.children[0].textContent=RH.rl;r.children[1].textContent=RH.rr;p.appendChild(r)}' +
     'var g=document.createElement("div");g.className="pg"+(two?" two":"");for(var i=0;i<(two?2:1);i++){var c=document.createElement("div");c.className="col";g.appendChild(c)}p.appendChild(g);P.appendChild(p);pages.push(p);return g}' +
     'function fill(items,two){if(!items.length)return;var g=mk(two),ci=0;items.forEach(function(it){var col=g.children[ci];col.appendChild(it);var H=g.clientHeight;' +
