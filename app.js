@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.24.1';
+const APP_VERSION = '2.24.2';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -99,7 +99,7 @@ function tabsFor(){
 }
 
 
-const hwChip=h=>h.st==='checked'?'<span class="chip c-ok">확인 완료</span>':h.st==='done'?'<span class="chip c-pri">확인 중'+((h.photos||[]).length?' · 사진 '+h.photos.length+'장':'')+'</span>':h.redo?'<span class="chip c-bad">다시 제출</span>':(h.due<TODAY?'<span class="chip c-bad">기한 지남</span>':'<span class="chip c-warn">진행 중</span>');
+const hwChip=h=>h.st==='checked'?'<span class="chip c-ok">확인 완료'+(h.direct?' · 직접 제출':'')+'</span>':h.st==='done'?'<span class="chip c-pri">확인 중'+((h.photos||[]).length?' · 사진 '+h.photos.length+'장':'')+'</span>':h.redo?'<span class="chip c-bad">다시 제출</span>':(h.due<TODAY?'<span class="chip c-bad">기한 지남</span>':'<span class="chip c-warn">진행 중</span>');
 const isIn=r=>!!r&&r.st!=='결석';
 const attChip=a=>!a?'<span class="chip">미등원</span>':a.st==='결석'?'<span class="chip c-bad">결석</span>':'<span style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end"><span class="chip c-ok">등원'+(a.at?' '+a.at:'')+'</span>'+(a.out?'<span class="chip c-pri">하원 '+lateLabel(a.out)+'</span>':'')+'</span>';
 const REL={student:'학생',father:'아버님',mother:'어머님'};
@@ -217,7 +217,7 @@ function hwList(list,mode){
   return list.map(h=>{
     const s=stu(h.sid);
     let act='';
-    if(mode==='teacher'){act=h.st==='done'?'<div style="display:flex;flex-direction:column;gap:6px"><button class="btn sm" data-act="hwChk" data-id="'+h.id+'">확인</button><button class="btn sm ghost" data-act="hwRedo" data-id="'+h.id+'">다시 제출</button></div>':'<button class="btn sm ghost" data-act="hwDel" data-id="'+h.id+'">삭제</button>'}
+    if(mode==='teacher'){act=h.st==='done'?'<div style="display:flex;flex-direction:column;gap:6px"><button class="btn sm" data-act="hwChk" data-id="'+h.id+'">확인</button><button class="btn sm ghost" data-act="hwRedo" data-id="'+h.id+'">다시 제출</button></div>':h.st==='todo'?'<div style="display:flex;flex-direction:column;gap:6px"><button class="btn sm ghost" data-act="hwChk" data-id="'+h.id+'">직접 받음 · 확인</button><button class="btn sm ghost" data-act="hwDel" data-id="'+h.id+'">삭제</button></div>':'<button class="btn sm ghost" data-act="hwDel" data-id="'+h.id+'">삭제</button>'}
     if(mode==='student'&&h.st==='todo'){act='<button class="btn sm" data-act="hwDone" data-id="'+h.id+'">'+(h.redo?'다시 제출':'완료했어요')+'</button>'}
     const redo=h.redo&&h.st==='todo'?'<div class="sub" style="margin-top:4px;color:var(--bad)">↩ 다시 제출 요청'+(h.redo.c?': '+esc(h.redo.c):'')+'</div>':'';
     const pics=(mode==='teacher'||mode==='student')&&h.st==='done'?hwPhotosHtml(h,esc):'';
@@ -1452,9 +1452,9 @@ app.addEventListener('submit',async e=>{
   if(fid==='hwChkF'){
     const h=D.hw.find(x=>x.id===U.hwChk);if(!h)return;const n=(h.photos||[]).length;const wv=g('hwW').trim();
     const res={g:U.hwG||'good',w:wv===''?null:Math.max(0,Math.min(99,+wv|0)),c:g('hwC').trim().slice(0,200)};
-    await updateDoc(doc(db,'hw',h.id),{st:'checked',photos:[],chkAt:now(),res});if(n)clearHwPhotos(auth,h.id);
+    const dir=h.st==='todo';await updateDoc(doc(db,'hw',h.id),Object.assign({st:'checked',photos:[],chkAt:now(),res},dir?{direct:true,subAt:h.subAt||now()}:{}));if(n)clearHwPhotos(auth,h.id);
     const t='[숙제 확인] '+h.title+' · '+resText(res);msg(h.sid+'|student',h.sid,'s',t).catch(()=>{});push([h.sid+'|student'],t,{title:TNAME()+' 숙제',tag:'hw'+h.id});
-    U.hwChk=null;U.sheet=null;return toast('숙제 확인 완료'+(n?' · 사진 '+n+'장 삭제':''))}
+    U.hwChk=null;U.sheet=null;return toast('숙제 확인 완료'+(dir?' · 직접 제출':'')+(n?' · 사진 '+n+'장 삭제':''))}
   if(fid==='hwRedoF'){
     const h=D.hw.find(x=>x.id===U.hwRedo);if(!h)return;const c=g('hwRc').trim();
     await updateDoc(doc(db,'hw',h.id),{st:'todo',photos:[],note:'',redo:{c,at:now()},redoN:(h.redoN||0)+1});clearHwPhotos(auth,h.id);

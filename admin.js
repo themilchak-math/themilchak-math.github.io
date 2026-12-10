@@ -26,7 +26,7 @@ import { drillInit, pDrill } from './drill.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.80.8';
+const ADMIN_VERSION = '2.80.9';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -163,7 +163,7 @@ const pushOn = m => {
 };
 const pushMark = m => { const o = pushOn(m); return o === true ? ' <span title="알림 켜짐">🔔</span>' : o === false ? ' ' + chip('🔕 알림 꺼짐', 'warn') : ''; };
 const memChip = m => !m ? '<span class="sub">번호 없음</span>' : m.st === 'ok' ? chip('연결됨', 'ok') + pushMark(m) : m.st === 'pending' ? chip('승인 대기', 'warn') : m.st === 'block' ? chip('차단', 'bad') : chip('미가입');
-const hwChip = h => h.st === 'checked' ? chip('확인 완료', 'ok') : h.st === 'done' ? chip('확인 중' + ((h.photos || []).length ? ' · 사진 ' + h.photos.length + '장' : ''), 'pri') : h.redo ? chip('다시 제출', 'bad') : h.due < TODAY ? chip('기한 지남', 'bad') : chip('진행 중', 'warn');
+const hwChip = h => h.st === 'checked' ? chip('확인 완료' + (h.direct ? ' · 직접 제출' : ''), 'ok') : h.st === 'done' ? chip('확인 중' + ((h.photos || []).length ? ' · 사진 ' + h.photos.length + '장' : ''), 'pri') : h.redo ? chip('다시 제출', 'bad') : h.due < TODAY ? chip('기한 지남', 'bad') : chip('진행 중', 'warn');
 
 const absOf = (sid, d) => D.abs.find(x => x.sid === sid && x.date === d);
 const clsChip = (r, e, ab) => r && r.st === '결석' ? chip('결석', 'bad') : r && r.out ? chip('완료', 'pri') : r ? chip('수업중', 'ok') : ab ? chip(ab.grp ? '미등원 일정' : '결석 통보', 'bad') : e ? chip('예정', 'warn') : chip('없음');
@@ -730,7 +730,7 @@ function hwTable(list) {
   return '<table><thead><tr><th>학생</th><th>숙제</th><th>범위</th><th>마감</th><th>상태</th><th>학생 메모 · 제출 사진</th><th></th></tr></thead><tbody>' + list.map(h => { const s = stu(h.sid); return '<tr><td><b>' + esc(s ? s.name : '?') + '</b></td><td>' + esc(h.title) + '</td><td>' + esc(h.range) + '</td><td>' + fmtD(h.due) + '</td><td>' + hwChip(h) + (h.redoN ? ' <span class="sub">' + (h.redoN + 1) + '번째</span>' : '') + '</td><td>' + esc(h.note || '') + (h.redo && h.st === 'todo' ? '<div class="sub" style="color:var(--bad)">↩ ' + esc(h.redo.c || '다시 제출 요청') + '</div>' : '') + (h.st === 'done' ? hwPhotosHtml(h, esc) : '') + resHtml(h, esc) +
     (V.hwChk === h.id ? '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center">' + HW_GRADES.map(([k, l, e]) => '<button class="btn xs' + ((V.hwG || 'good') === k ? '' : ' ghost') + '" data-a="hwG" data-v="' + k + '">' + e + ' ' + l + '</button>').join('') + '<input id="hwW" type="number" min="0" max="99" placeholder="틀린 수" style="width:80px"><input id="hwC" placeholder="한 줄 코멘트 (선택)" style="flex:1;min-width:160px"><button class="btn xs" data-a="hwCheck" data-id="' + h.id + '">확인 완료</button><button class="btn xs ghost" data-a="hwChkX">취소</button></div>' : '') +
     (V.hwRedo === h.id ? '<div style="display:flex;gap:6px;margin-top:6px"><input id="hwRc" placeholder="학생에게 남길 말 (예: 3, 7번 풀이 과정 써서)" style="flex:1"><button class="btn xs" data-a="hwRedoGo" data-id="' + h.id + '">요청</button><button class="btn xs ghost" data-a="hwRedoX">취소</button></div>' : '') +
-    '</td><td class="r">' + (h.st === 'done' ? '<button class="btn xs" data-a="hwChk" data-id="' + h.id + '">확인</button> <button class="btn xs ghost" data-a="hwRedo" data-id="' + h.id + '">다시 제출</button> ' : '') + '<button class="btn xs ghost" data-a="hwDel" data-id="' + h.id + '">삭제</button></td></tr>'; }).join('') + '</tbody></table>';
+    '</td><td class="r">' + (h.st === 'done' ? '<button class="btn xs" data-a="hwChk" data-id="' + h.id + '">확인</button> <button class="btn xs ghost" data-a="hwRedo" data-id="' + h.id + '">다시 제출</button> ' : h.st === 'todo' ? '<button class="btn xs ghost" data-a="hwChk" data-id="' + h.id + '" title="사진 없이 공책·프린트를 직접 받았을 때">직접 받음 · 확인</button> ' : '') + '<button class="btn xs ghost" data-a="hwDel" data-id="' + h.id + '">삭제</button></td></tr>'; }).join('') + '</tbody></table>';
 }
 function pHw() {
   // 확인 완료(checked)된 숙제는 [완료된 숙제 보기]를 눌러야 보여요
@@ -1759,9 +1759,10 @@ app.addEventListener('click', async e => {
     if (a === 'hwCheck') {
       const h = D.hw.find(x => x.id === id); if (!h) return; const n = (h.photos || []).length;
       const wv = ((document.getElementById('hwW') || {}).value || '').trim(); const res = { g: V.hwG || 'good', w: wv === '' ? null : Math.max(0, Math.min(99, +wv | 0)), c: ((document.getElementById('hwC') || {}).value || '').trim().slice(0, 200) };
-      await updateDoc(doc(db, 'hw', id), { st: 'checked', photos: [], chkAt: now(), res }); if (n) clearHwPhotos(auth, id);
+      // 학생이 앱으로 안 내고 직접 가져온 숙제(할 일 상태)도 바로 확인 완료 — 직접 제출로 표시
+      const dir = h.st === 'todo'; await updateDoc(doc(db, 'hw', id), Object.assign({ st: 'checked', photos: [], chkAt: now(), res }, dir ? { direct: true, subAt: h.subAt || now() } : {})); if (n) clearHwPhotos(auth, id);
       const t = '[숙제 확인] ' + h.title + ' · ' + resText(res); msg(h.sid + '|student', h.sid, 's', t).catch(() => { }); push([h.sid + '|student'], t, { title: TNAME() + ' 숙제', tag: 'hw' + id });
-      V.hwChk = null; return toast('숙제 확인 완료' + (n ? ' · 사진 ' + n + '장 삭제' : ''));
+      V.hwChk = null; return toast('숙제 확인 완료' + (dir ? ' · 직접 제출' : '') + (n ? ' · 사진 ' + n + '장 삭제' : ''));
     }
     if (a === 'hwStM') { const [y, m] = (V.hwStM || TODAY.slice(0, 7)).split('-').map(Number); const d = new Date(y, m - 1 + (+v), 1); V.hwStM = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); return render(); }
     if (a === 'hwRedo') { V.hwChk = null; V.hwRedo = id; render(); const i = document.getElementById('hwRc'); if (i) i.focus(); return; }
