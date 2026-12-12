@@ -26,7 +26,7 @@ import { drillInit, pDrill } from './drill.js';
 import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.81.1';
+const ADMIN_VERSION = '2.81.2';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -1214,7 +1214,7 @@ function pNotice() {
   const list = [...D.notices].filter(n => f === 'all' || catOf(n) === f).sort((a, b) => (!!b.pin - !!a.pin) || ((b.at || '') > (a.at || '') ? 1 : (b.at || '') < (a.at || '') ? -1 : 0) || ((b.ts || 0) - (a.ts || 0)));
   const canDel = n => own || catOf(n) !== 'notice';
   if (!V.usage && !V.usageLoad) { V.usageLoad = 1; storageUsage(auth).then(u => { V.usage = u; render(); }).catch(() => { V.usage = { err: 1 }; render(); }); }
-  const us = V.usage && !V.usage.err ? '<p class="sub" style="margin-top:10px">저장소 ' + fmtSize(V.usage.bytes) + ' / 무료 10GB 사용 중 (' + V.usage.n + '개 파일)</p>' : V.usage && V.usage.err ? '<p class="sub" style="margin-top:10px;color:var(--acc)">파일 저장소에 연결하지 못했어요 (사진·파일 첨부 불가, 드라이브 링크는 가능)</p>' : '';
+  const us = V.usage && !V.usage.err && typeof V.usage.bytes === 'number' ? '<p class="sub" style="margin-top:10px">저장소 ' + fmtSize(V.usage.bytes) + ' / 무료 10GB 사용 중 (' + V.usage.n + '개 파일)</p>' : V.usage ? '<p class="sub" style="margin-top:10px;color:var(--acc)">파일 저장소에 연결하지 못했어요 (사진·파일 첨부 불가, 드라이브 링크는 가능)</p>' : '';
   const gs = GRADES.filter(g => active().some(x => x.grade === g));
   const toOpts = TO_OPTS.map(o => '<option value="' + o[0] + '">' + o[1] + '</option>').join('');
   const q = V.bf || [], ql = V.bl || [];
@@ -1392,6 +1392,10 @@ function render() {
 let rT = null; const sr = () => { if (rT) return; rT = requestAnimationFrame(() => { rT = null; render(); }); };
 let tt; const toast = m => { V.toast = m; clearTimeout(tt); tt = setTimeout(() => { V.toast = ''; render(); }, 3000); render(); };
 const fail = (e, m) => { console.error(e); toast(m || '저장하지 못했어요. 인터넷 연결을 확인해 주세요.'); };
+// 버튼 처리 중 실패를 아무도 안 잡으면(조용히 묻힘) 화면에 알려요 — 저장·권한·연결 오류만, 5초에 한 번
+let lastErrToast = 0;
+const errMsg = e => { const c = (e && e.code) || ''; return c.includes('permission-denied') ? '권한이 없어 저장하지 못했어요. 다시 로그인해 보세요.' : c.includes('unavailable') || c.includes('network') || (e && e.name === 'TypeError' && /fetch/i.test(e.message || '')) ? '인터넷 연결이 불안정해 처리하지 못했어요. 다시 해 주세요.' : c ? '처리하지 못했어요 (' + c + '). 다시 해 주세요.' : ''; };
+addEventListener('unhandledrejection', ev => { const m = errMsg(ev.reason); if (m && Date.now() - lastErrToast > 5000) { lastErrToast = Date.now(); toast(m); } });
 
 /* ---------- 데이터 ---------- */
 let unsubs = [];

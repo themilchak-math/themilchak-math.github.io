@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.24.2';
+const APP_VERSION = '2.24.3';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -937,6 +937,10 @@ document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.classList&&d.cla
 let rT=null;const sr=()=>{if(rT)return;rT=requestAnimationFrame(()=>{rT=null;render()})};
 let tt;
 const toast=m=>{U.toast=m;clearTimeout(tt);tt=setTimeout(()=>{U.toast='';render()},2800);render()};
+// 처리 중 실패가 조용히 묻히면 화면에 알려요 — 저장·권한·연결 오류만, 5초에 한 번
+let lastErrToast=0;
+const errMsg=e=>{const c=(e&&e.code)||'';return c.includes('permission-denied')?'권한이 없어 처리하지 못했어요. 앱을 다시 열어 주세요.':c.includes('unavailable')||c.includes('network')||(e&&e.name==='TypeError'&&/fetch/i.test(e.message||''))?'인터넷 연결이 불안정해 처리하지 못했어요. 다시 해 주세요.':c?'처리하지 못했어요 ('+c+'). 다시 해 주세요.':''};
+addEventListener('unhandledrejection',ev=>{const m=errMsg(ev.reason);if(m&&Date.now()-lastErrToast>5000){lastErrToast=Date.now();toast(m)}});
 const fail=(e,m)=>{console.error(e);toast(m||('저장하지 못했어요. 인터넷 연결을 확인해 주세요.'))};
 
 /* ================= 데이터 구독 ================= */
