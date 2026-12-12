@@ -734,3 +734,5 @@ export function drillInit(fn, ctx) {
     rr();
   });
 }
+// 문제은행 화면 검사(math-bank tools/audit)가 인쇄와 똑같이 그려 보도록 인쇄용 변환만 내보냄
+export const _print = { mdHtml, choiceCols, prep, CIRC };
