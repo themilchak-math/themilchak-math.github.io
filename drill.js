@@ -15,7 +15,7 @@ const CIRC = '①②③④⑤';
 const SEMC = { 'M1-1': '중1-1', 'M1-2': '중1-2', 'M2-1': '중2-1', 'M2-2': '중2-2', 'M3-1': '중3-1', 'M3-2': '중3-2' };
 const semLabel = s => SEMC[s] || String(s || '').replace(/^H-/, '');
 
-const S = { exAns: {}, tab: 'list', f: null, busy: '', err: '', prog: '', ex: null, sets: null, res: null, idx: null, tax: null, open: '', grade: null, ans: '', stu: '', pick: null, n: 20, cache: {} };
+const S = { badQ: new Set(), exAns: {}, tab: 'list', f: null, busy: '', err: '', prog: '', ex: null, sets: null, res: null, idx: null, tax: null, open: '', grade: null, ans: '', stu: '', pick: null, n: 20, cache: {} };
 let X = null, rr = () => {};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => X.today();
@@ -54,6 +54,18 @@ async function loadBank(force) {
   if (S.idx && !force) return;
   const [i, t] = await Promise.all([rawText('index.json'), S.tax ? null : rawText('taxonomy.json')]);
   S.idx = JSON.parse(i || '[]'); if (t) S.tax = JSON.parse(t);
+}
+// 원장님이 시험지 미리보기에서 [이상해요]로 신고하고 아직 고쳐지지 않은 문항(req/bad_<시각>_<문항id>.json)
+async function loadBad() {
+  try { const L = await ghf('/contents/req?ref=main'); S.badQ = new Set((Array.isArray(L) ? L : []).map(f => f.name).filter(n => /^bad_\d{8}-\d{6}_.+\.json$/.test(n)).map(n => n.replace(/^bad_\d{8}-\d{6}_/, '').replace(/\.json$/, ''))); }
+  catch (e) { console.warn('신고 목록', e); }
+}
+// 신고 저장: 미리보기 창(window.opener.__drBad)에서 부름 → math-bank main의 req/에 남기면 매시간 처리가 원인을 찾아 고치고 오류 장부에 적음
+async function reportBad(r) {
+  const qid = String(r.qid || ''); if (!qid) throw new Error('문항 번호가 없어요');
+  const rec = { qid, reason: String(r.reason || '기타').slice(0, 40), note: String(r.note || '').slice(0, 500), where: r.where === '정답' ? '정답·해설' : '문제', set: r.set || '', title: r.title || '', no: r.no || null, at: new Date().toISOString() };
+  await commit([{ path: 'req/bad_' + stamp() + '_' + qid + '.json', text: JSON.stringify(rec, null, 1) }], '신고: ' + qid + ' · ' + rec.reason);
+  S.badQ.add(qid);
 }
 async function srcData(src) {
   if (!S.cache[src]) S.cache[src] = JSON.parse((await rawText('data/' + src + '.json')) || '{"questions":[]}');
@@ -438,7 +450,7 @@ async function qBlock(qid, no) {
   const d = await srcData(q.source); const t = d.questions.find(x => x.id === qid) || {};
   const figs = await Promise.all((t.figures || []).filter(f => !/-sol\d/.test(f) && (t.image_only || f !== t.orig_img)).map(imgURL));
   const sel = t.choices && t.choices.length;
-  let h = '<div class="q' + (sel || t.image_only ? '' : ' ess') + '"><div class="qn">' + no + '</div><div class="qb">';
+  let h = '<div class="q' + (sel || t.image_only ? '' : ' ess') + '" data-qid="' + esc(qid) + '" data-no="' + no + '"><div class="qn">' + no + '</div><div class="qb">';
   if (t.image_only) h += '<img class="qi" src="' + figs[0] + '">';
   else {
     h += '<div class="st">' + mdHtml(t.stem, figs) + '</div>';
@@ -447,7 +459,7 @@ async function qBlock(qid, no) {
   h += '</div></div>';
   const ans = (t.answer || '').trim();
   const aw = ans.replace(/\$([^$]*)\$/g, (m, x) => x.replace(/\\[a-zA-Z]+|[{}^_\\ ]/g, '')).length > 14 || /\(2\)/.test(ans); // 긴 답·소문항 답은 해설 위에 한 줄로
-  let a = '<div class="ar' + (aw ? ' wide' : '') + '"><div class="qn">' + no + '</div><div class="ac"><span class="tg">정답</span><div class="av">' + (ans ? mdHtml(ans, []) : '<span class="mu">미확인</span>') + '</div></div><div class="sc"><span class="tg">해설</span><div class="sv">';
+  let a = '<div class="ar' + (aw ? ' wide' : '') + '" data-qid="' + esc(qid) + '" data-no="' + no + '"><div class="qn">' + no + '</div><div class="ac"><span class="tg">정답</span><div class="av">' + (ans ? mdHtml(ans, []) : '<span class="mu">미확인</span>') + '</div></div><div class="sc"><span class="tg">해설</span><div class="sv">';
   const sf = (t.figures || []).filter(f => /-sol\d/.test(f)); for (const f of sf) a += '<img src="' + await imgURL(f) + '">';
   const sol = (t.solution || '').replace(/\[해설그림:[^\]]+\]/g, '').trim();
   a += sol ? mdHtml(sol, []) : (sf.length ? '' : '<span class="mu">해설 준비 중</span>');
@@ -459,10 +471,10 @@ async function swapBroken(st) {
   if (S.res.some(r => r.set === st.id)) return 0;
   const by = id => S.idx.find(x => x.id === id); const seen = seenBy(st.sids); let n = 0; const qids = st.qids.slice();
   qids.forEach((id, i) => {
-    const q = by(id); if (q && q.status === '정상' && !q.dup_of) return;
+    const q = by(id); if (q && q.status === '정상' && !q.dup_of && !S.badQ.has(id)) return; // 원장님이 [이상해요]로 신고한 문항도 고쳐지기 전까지는 바꿔 인쇄
     const base = q || {}; const used = new Set(qids);
     const fit = x => q ? x.unit === base.unit : (() => { const u = uOf(x); return u && semLabel(u.sem) === st.course && (!(st.units || []).length || st.units.includes(u.big)); })(); // 지워진 문항이면 세트의 과정·단원 안에서
-    const c = S.idx.filter(x => !x.dup_of && x.status === '정상' && !used.has(x.id) && !seen.has(x.id) && fit(x) && (x.subject || '수학') === (base.subject || '수학'))
+    const c = S.idx.filter(x => !x.dup_of && x.status === '정상' && !S.badQ.has(x.id) && !used.has(x.id) && !seen.has(x.id) && fit(x) && (x.subject || '수학') === (base.subject || '수학'))
       .map(x => ({ x, s: (x.type === base.type ? 0 : 2) + Math.abs((x.level || 3) - (base.level || 3)) + (x.solution_source ? 0 : 0.5) + Math.random() * 0.3 }))
       .sort((a, b) => a.s - b.s);
     if (c.length) { qids[i] = c[0].x.id; n++; }
@@ -470,11 +482,42 @@ async function swapBroken(st) {
   if (n) { st.qids = qids; try { await X.setDoc(X.doc(X.db, 'fin', st.id), { qids }, { merge: true }); } catch (e) { console.warn('세트 저장', e); } }
   return n;
 }
+// 미리보기 창 안에서 도는 코드(문자열로 넣음): 문항마다 [⚑ 이상해요] → 이유 고르기 → 관리자 창(window.opener.__drBad)이 문제은행에 신고 저장
+function rpInit() {
+  var M = window.RPMETA || {}, RS = ['그림이 빠지거나 깨짐', '수식이 이상함', '문제가 잘리거나 다른 문제와 섞임', '보기가 이상함', '표가 깨짐', '정답이 틀림', '해설이 틀리거나 이상함', '배치·인쇄 모양', '기타'];
+  var st = document.createElement('style');
+  st.textContent = '.rp{position:absolute;top:-2px;right:0;z-index:3;border:1px solid #e0a3a3;background:#fff5f5;color:#c62828;border-radius:6px;font:600 11px sans-serif;padding:2px 7px;cursor:pointer;opacity:.55}.rp:hover{opacity:1}.q,.ar{position:relative}.rpd{outline:2px solid #e53935;outline-offset:3px}.rpd>.rp{opacity:1;background:#e53935;color:#fff;border-color:#e53935}' +
+    '#rpbox{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:20;display:flex;align-items:center;justify-content:center;font:14px "Pretendard",sans-serif}#rpbox .w{background:#fff;border-radius:12px;padding:18px;width:380px;box-shadow:0 8px 30px rgba(0,0,0,.3)}#rpbox h3{margin:0 0 10px;font-size:16px}#rpbox label{display:block;padding:6px 8px;border-radius:8px;cursor:pointer}#rpbox label:hover{background:#f3f5f9}#rpbox textarea{width:100%;height:60px;margin-top:8px;border:1px solid #ccc;border-radius:8px;padding:6px;font:inherit}#rpbox .b{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}#rpbox button{border:0;border-radius:8px;padding:8px 14px;font:inherit;font-weight:700;cursor:pointer}#rpbox .ok{background:#e53935;color:#fff}#rpbox .no{background:#eee}#rpbox .msg{color:#c62828;font-size:12px;margin-top:6px}' +
+    '@media print{.rp,#rpbox{display:none!important}.rpd{outline:0!important}}';
+  document.head.appendChild(st);
+  [].slice.call(document.querySelectorAll('#pages [data-qid]')).forEach(function (el) {
+    var b = document.createElement('button'); b.className = 'rp'; b.textContent = '⚑ 이상해요'; b.title = '이 문항에 문제가 있으면 눌러 주세요(Claude가 원인을 찾아 고쳐요)';
+    if ((M.bad || []).indexOf(el.getAttribute('data-qid')) >= 0) { el.classList.add('rpd'); b.textContent = '⚑ 신고됨'; }
+    b.onclick = function () { open(el, b); }; el.appendChild(b);
+  });
+  function open(el, b) {
+    var no = el.getAttribute('data-no'), isA = el.classList.contains('ar');
+    var d = document.createElement('div'); d.id = 'rpbox';
+    d.innerHTML = '<div class="w"><h3>' + no + '번 ' + (isA ? '정답·해설' : '문제') + '에 어떤 문제가 있나요?</h3>' + RS.map(function (r, i) { return '<label><input type="radio" name="rr" value="' + r + '"' + (i === (isA ? 5 : 0) ? ' checked' : '') + '> ' + r + '</label>'; }).join('') +
+      '<textarea placeholder="(선택) 짧게 적어 주세요. 예: 그림에 점 P가 없어요 / 정답은 ③이에요"></textarea><div class="msg"></div><div class="b"><button class="no">취소</button><button class="ok">신고하기</button></div></div>';
+    document.body.appendChild(d);
+    var ms = d.querySelector('.msg');
+    d.querySelector('.no').onclick = function () { d.remove(); };
+    d.onclick = function (e) { if (e.target === d) d.remove(); };
+    d.querySelector('.ok').onclick = function () {
+      var op = window.opener; if (!op || op.closed || !op.__drBad) { ms.textContent = '관리자 화면이 닫혀 있어서 보낼 수 없어요. 관리자 [문제 출제]에서 미리보기를 다시 열어 주세요.'; return; }
+      var bt = this; bt.disabled = true; bt.textContent = '보내는 중…';
+      op.__drBad({ qid: el.getAttribute('data-qid'), no: +no, where: isA ? '정답' : '문제', reason: d.querySelector('input[name=rr]:checked').value, note: d.querySelector('textarea').value, set: M.set, title: M.title })
+        .then(function () { d.remove(); el.classList.add('rpd'); b.textContent = '⚑ 신고됨'; })
+        .catch(function (e) { bt.disabled = false; bt.textContent = '신고하기'; ms.textContent = '보내지 못했어요: ' + (e && e.message || e); });
+    };
+  }
+}
 const WD = '일월화수목금토';
 async function printSet(setId, withAns, sid) {
   const st = S.sets.find(x => x.id === setId); const w = window.open('', '_blank'); if (!w) return X.toast('팝업이 막혀 있어요. 주소창 오른쪽에서 팝업을 허용해 주세요');
   w.document.write('<p style="font:16px sans-serif;padding:20px">시험지를 만드는 중…</p>');
-  S.cache = {}; Object.keys(imgCache).forEach(k => delete imgCache[k]); await loadBank(true); // 인쇄할 때마다 최신 문제은행(그사이 채워진 해설·고친 문항 반영)
+  S.cache = {}; Object.keys(imgCache).forEach(k => delete imgCache[k]); await loadBank(true); await loadBad(); // 인쇄할 때마다 최신 문제은행(그사이 채워진 해설·고친 문항 반영)·신고 목록
   const swapped = await swapBroken(st);
   if (!S.res.some(r => r.set === st.id)) { const o2 = essayLast(st.qids); if (o2.join() !== st.qids.join()) { st.qids = o2; try { await X.setDoc(X.doc(X.db, 'fin', st.id), { qids: o2 }, { merge: true }); } catch (e) { console.warn('세트 순서 저장', e); } } }
   const B = []; for (let i = 0; i < st.qids.length; i++) B.push(await qBlock(st.qids[i], i + 1));
@@ -521,7 +564,8 @@ async function printSet(setId, withAns, sid) {
     'fill([].slice.call(src.querySelectorAll(".qs > .q, .qs > .qg")),true);var A=src.querySelector(".as > div");if(A){fill([].slice.call(A.children),false)}' +
     'if(!pages.length)mk(true);pages.forEach(function(p,i){var f=document.createElement("div");f.className="pf";f.textContent=(i+1)+" / "+pages.length;p.appendChild(f)});src.remove()}' +
     '</script>' +
-    '<script src="' + KATEX + 'katex.min.js"></script><script src="' + KATEX + 'contrib/auto-render.min.js"></script><script>window.onload=function(){try{renderMathInElement(document.getElementById("src"),{delimiters:[{left:"$",right:"$",display:false}],throwOnError:false})}catch(e){};var go=function(){pag();document.title=document.title};(document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(function(){setTimeout(go,60)})}</script></body></html>';
+    '<script>window.RPMETA=' + JSON.stringify({ set: setId, title: st.title, bad: st.qids.filter(id => S.badQ.has(id)) }).replace(/</g, '\\u003c') + ';window.rpInit=' + rpInit.toString() + '</script>' +
+    '<script src="' + KATEX + 'katex.min.js"></script><script src="' + KATEX + 'contrib/auto-render.min.js"></script><script>window.onload=function(){try{renderMathInElement(document.getElementById("src"),{delimiters:[{left:"$",right:"$",display:false}],throwOnError:false})}catch(e){};var go=function(){pag();try{rpInit()}catch(e){console.warn(e)}document.title=document.title};(document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(function(){setTimeout(go,60)})}</script></body></html>';
   w.document.open(); w.document.write(html); w.document.close();
 }
 
@@ -625,6 +669,7 @@ export function pDrill() {
 }
 export function drillInit(fn, ctx) {
   rr = fn; X = ctx;
+  window.__drBad = r => reportBad(r); // 시험지 미리보기 창의 [⚑ 이상해요]가 부름
   document.addEventListener('change', e => {
     const k = e.target.dataset && e.target.dataset.drf; if (k && e.target.files[0]) { S.f[k] = e.target.files[0]; S.ex = null; S.err = ''; rr(); }
   });
