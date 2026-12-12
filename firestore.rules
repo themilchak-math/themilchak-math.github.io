@@ -65,8 +65,10 @@ service cloud.firestore {
     }
     match /members/{id} {
       // 번호 등록·삭제는 원장님만, 가입 승인은 부원장도 가능
-      // 본인 번호만 보여요. 아직 가입 안 한 등록 정보(학생 이름 등)는 그 번호로 문자 인증을 마쳐야 볼 수 있어요
-      allow read: if isTeacher() || (signedIn() && resource.data.phone == myPhone() && (phoneOk() || resource.data.st != 'none'));
+      // 본인 번호만 보여요. 등록 정보(학생 이름 등)는 그 번호로 문자 인증을 마쳤거나, 이미 내 계정으로 신청·연결된 것만 볼 수 있어요
+      // (번호만 알고 문자 인증 없이 만든 계정으로 남의 아이 이름을 보지 못하게 — 2026-12-12)
+      allow read: if isTeacher() || (signedIn() && resource.data.phone == myPhone()
+        && (phoneOk() || (resource.data.st != 'none' && resource.data.get('uid', '') == request.auth.uid)));
       allow create, delete: if isOwner();
       allow update: if isTeacher() || (phoneOk() && resource.data.phone == myPhone()
         && resource.data.st == 'none' && request.resource.data.st == 'pending'
@@ -175,7 +177,9 @@ service cloud.firestore {
     }
     match /staff/{phone} {
       // 부원장: 원장님이 이름·번호 등록 → 부원장이 그 번호로 가입·문자 인증하면 바로 사용
-      allow read: if isTeacher() || (signedIn() && phone == myPhone());
+      // 본인 번호 것만: 문자 인증을 마쳤거나 이미 내 계정으로 신청·연결된 것 (번호만으로 부원장 이름을 보지 못하게 — 2026-12-12)
+      allow read: if isTeacher() || (signedIn() && phone == myPhone()
+        && (phoneOk() || (resource != null && resource.data.get('uid', '') == request.auth.uid)));
       allow create, delete: if isOwner();
       allow update: if isOwner() || (phoneOk() && phone == myPhone() && resource.data.st == 'none'
         && request.resource.data.st == 'pending' && request.resource.data.uid == request.auth.uid && onlyKeys(['st', 'uid', 'at']))

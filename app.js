@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.24.3';
+const APP_VERSION = '2.24.4';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -1059,7 +1059,7 @@ function watchMembers(){
   if(memUnsub)return;
   // 문자 인증을 마친 번호만 아직 가입 안 한 등록을 보고 가입 신청할 수 있어요. 인증 전이면 이미 신청한 등록만 보여요
   const ok=phoneOk();
-  memUnsub=onSnapshot(ok?query(collection(db,'members'),where('phone','==',ME.phone)):query(collection(db,'members'),where('phone','==',ME.phone),where('st','in',['pending','ok','block'])),async s=>{
+  memUnsub=onSnapshot(ok?query(collection(db,'members'),where('phone','==',ME.phone)):query(collection(db,'members'),where('phone','==',ME.phone),where('uid','==',ME.uid),where('st','in',['pending','ok','block'])),async s=>{
     const ms=docs(s);U.wait=ms;
     if(ok&&ms.some(m=>m.st==='none'||(m.st==='pending'&&m.uid===ME.uid))&&!U.claimed){U.claimed=true;await claim(ms)}
     sr();
