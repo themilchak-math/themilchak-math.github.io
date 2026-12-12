@@ -322,7 +322,14 @@ function mk(s,tag,at){ const e=document.createElementNS(NS,tag); for(const k in 
 (function(){ const box=$('signals'), s=L.signals||{};
   const row=(t,nodes)=>{ box.appendChild(el('dt',t)); const dd=el('dd'); nodes.forEach(n=>dd.appendChild(typeof n==='string'?document.createTextNode(n):n)); box.appendChild(dd); };
   const k=t=>el('span',t,'k');
-  if(s.mix) row('나눠 담기', Object.entries(s.mix).map(([a,v])=>k(({domestic:'국내',multi:'다자산',laa:'안전배분'}[a]||a)+' '+Math.round(v*100)+'%')));
+  const SL={domestic:'국내',multi:'다자산',laa:'안전배분'}, won=v=>Math.round(v).toLocaleString('ko-KR')+'원';
+  const used=(s.tilt&&s.tilt.used)||s.mix;
+  if(used) row('나눠 담기', Object.entries(used).map(([a,v])=>k((SL[a]||a)+' '+Math.round(v*100)+'%')));
+  if(s.tilt&&s.tilt.base&&s.tilt.used){ const p=s.tilt['perf_6m%']||{}, ch=Object.keys(s.tilt.used).filter(a=>Math.abs(s.tilt.used[a]-(s.tilt.base[a]||0))>1e-6);
+    row('이번 달 기울이기', ch.length? [...ch.map(a=>k((SL[a]||a)+' '+(s.tilt.used[a]>s.tilt.base[a]?'+':'−')+Math.round(Math.abs(s.tilt.used[a]-s.tilt.base[a])*100)+'%p')), ' 지난 6개월 '+Object.entries(p).map(([a,v])=>(SL[a]||a)+' '+(v>0?'+':'')+v+'%').join(' · ')] : ['기본 비중 그대로']); }
+  if(s.lock){ const e=Object.entries(s.lock); const on=e.filter(([c,x])=>x.locked);
+    row('수익 잠금', e.length? [...e.map(([c,x])=>k((names[c]||c)+(x.locked?' 🔒 잠금':' 최고 '+((x.peak/x.entry-1)*100>=0?'+':'')+((x.peak/x.entry-1)*100).toFixed(1)+'%'))), on.length?' 잠금은 최고점에서 18% 빠지면 정리':' +20% 벌면 잠금 시작'] : ['지켜보는 종목 없음']); }
+  if(s.harvest) row('연말 수익 실현', [s.harvest.harvested? `올해 실행함 · 미국 ETF 확정 이익 ${won(s.harvest.realized_krw||0)} (공제 250만원)` : `아직 · 12월 10일 이후 첫 미국 매매 때 (지금 확정 이익 ${won(s.harvest.realized_krw||0)})`]);
   if(s.domestic){ const d=Object.keys(s.domestic); row('국내', d.length? d.map(c=>k(names[c]||c)) : ['단기채로 대피 중']); }
   if(s.multi_mom){ const e=Object.entries(s.multi_mom).sort((a,b)=>b[1]-a[1]).slice(0,6); row('1년 수익 순위', e.map(([a,v])=>k(a+' '+(v>0?'+':'')+v+'%'))); if(s.multi_asof) $('sigsub').textContent=`기준 ${String(s.multi_asof).slice(5)}`; }
   if(s.laa_signal) row('안전배분', [(s.laa_signal['S&P200일선아래']?'미국 추세 약함':'미국 추세 양호')+' · '+(s.laa_signal['실업률상승']?'실업률 상승':'실업률 안정')+' → ', ...Object.keys(s.laa||{}).map(c=>k(names[c]||c))]);
