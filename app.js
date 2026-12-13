@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.24.4';
+const APP_VERSION = '2.24.5';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -290,12 +290,13 @@ function tHome(){
   const notYet=P.exp.filter(x=>!a[x.id]);const rg=notYet.filter(x=>!P.exSet.has(x.id)),sp=notYet.filter(x=>P.exSet.has(x.id));
   const cand=D.students.filter(x=>P.rk(x)<2&&!(a[x.id]&&a[x.id].st!=='결석'));
   const toCheck=D.hw.filter(h=>h.st==='done');const hwOpen=D.hw.filter(h=>h.st==='todo'&&stu(h.sid)&&!stu(h.sid).left),hwLate=hwOpen.filter(h=>h.due<TODAY).length;
-  const notYetH=notYet.length?'<div class="card"><h3>'+(day<off(0)?'오지 않은 학생':'아직 안 온 학생')+' <small>'+notYet.length+'명</small></h3><div>'+rg.map(x=>'<b>'+esc(x.name)+'</b>'+noshowBtn(x,day)).join(' · ')+(sp.length?(rg.length?' &nbsp; ':'')+'<span class="chip c-pri">보충</span> '+sp.map(x=>'<b>'+esc(x.name)+'</b>'+noshowBtn(x,day)+' <button class="btn sm ghost" style="padding:2px 8px" data-act="exDel" data-id="'+x.id+'">×</button>').join(' · '):'')+'</div></div>':'';
+  const inB=x=>' <button class="btn sm" style="padding:2px 8px" data-act="forceIn" data-id="'+x.id+'">등원</button>';
+  const notYetH=notYet.length?'<div class="card"><h3>'+(day<off(0)?'오지 않은 학생':'아직 안 온 학생')+' <small>'+notYet.length+'명</small></h3><div>'+rg.map(x=>'<b>'+esc(x.name)+'</b>'+inB(x)+noshowBtn(x,day)).join(' · ')+(sp.length?(rg.length?' &nbsp; ':'')+'<span class="chip c-pri">보충</span> '+sp.map(x=>'<b>'+esc(x.name)+'</b>'+inB(x)+noshowBtn(x,day)+' <button class="btn sm ghost" style="padding:2px 8px" data-act="exDel" data-id="'+x.id+'">×</button>').join(' · '):'')+'</div></div>':'';
   const pushLine=pushCard()?'<div class="card slim"><span>🔔 이 폰은 알림이 꺼져 있어요</span><button class="btn sm" data-act="page" data-v="set">켜기</button><button class="btn sm ghost" data-act="pushHide">나중에</button></div>':'';
   // ① 할 일: 지금 처리할 게 있을 때만 한 상자에
   const todo=[((D.calls||[]).filter(callOpen).length?'<div class="card hl"><h3>📞 전화 상담 요청 '+D.calls.filter(callOpen).length+'</h3>'+callsHtml(D.calls.filter(callOpen),{attr:'data-act',sm:'sm',esc,fmtD,fmtP})+'</div>':''),(isOwnerMe()&&stPending().length?'<div class="card" style="border-color:var(--warn)"><h3>부원장 가입 승인 <small>'+stPending().length+'건</small></h3>'+staffRows().replace(/<div class="row"/g,'<div class="row"')+'</div>':''),(mPending().length?'<div class="card" style="border-color:var(--warn)"><h3>가입 승인 대기 <small>'+mPending().length+'건</small></h3>'+mReqRows()+'</div>':''),
     pending().length?'<div class="card"><h3>등원 승인 대기 <small>'+pending().length+'건</small></h3>'+reqRows()+'</div>':'',
-    notYetH,(isOwnerMe()&&(D.apply||[]).length?'<div class="card" style="border-color:var(--acc)"><h3>신규 등록 신청 <small>'+D.apply.length+'건</small></h3>'+D.apply.map(a=>'<div class="row"><div class="grow"><div class="nm">'+esc(a.name)+' <small class="sub">'+esc(a.school)+' '+esc(a.grade)+'</small></div><div class="sub">'+esc(a.memo||'')+'</div></div></div>').join('')+'<p class="sub" style="margin:8px 0 0">PC 관리자 › 학생 관리에서 [승인]을 누르면 등록이 한 번에 끝나요.</p></div>':''),absTeacherCard(),mealCardApp(),
+    notYetH,(()=>{const ol=inL.filter(s=>!a[s.id].out&&loggedOn(s.id,day));return ol.length?'<div class="card hl"><h3>하원 안 누른 학생 <small>'+ol.length+'명</small></h3><div>'+ol.map(s=>'<b>'+esc(s.name)+'</b> <span class="sub">등원 '+esc(a[s.id].at||'')+'</span> <button class="btn sm" style="padding:2px 8px" data-act="tOut" data-id="'+s.id+'" data-v="'+day+'">하원</button>').join(' · ')+'</div></div>':''})(),(isOwnerMe()&&(D.apply||[]).length?'<div class="card" style="border-color:var(--acc)"><h3>신규 등록 신청 <small>'+D.apply.length+'건</small></h3>'+D.apply.map(a=>'<div class="row"><div class="grow"><div class="nm">'+esc(a.name)+' <small class="sub">'+esc(a.school)+' '+esc(a.grade)+'</small></div><div class="sub">'+esc(a.memo||'')+'</div></div></div>').join('')+'<p class="sub" style="margin:8px 0 0">PC 관리자 › 학생 관리에서 [승인]을 누르면 등록이 한 번에 끝나요.</p></div>':''),absTeacherCard(),mealCardApp(),
     leadHomeCard()].filter(Boolean);
   const chips=P.order.filter(s=>!P.plan||P.rk(s)>0||a[s.id]).map(s=>'<span class="sb1" data-act="stuOpen" data-id="'+s.id+'" style="cursor:pointer"><b>'+esc(s.name)+'</b>'+(a[s.id]?attChip(a[s.id]):P.plan?P.tag(s):attChip(a[s.id]))+(loggedOn(s.id,day)?'<i class="lgok">기록✓</i>':'')+'</span>').join('');
   const rest=P.plan?P.order.filter(s=>P.rk(s)===0&&!a[s.id]).length:0;
@@ -436,6 +437,7 @@ function tAtt(){
     // 버튼은 꼭 필요한 하나만, 나머지(결석 처리·기록 삭제)는 ⋯ 눌러서
     let act='',more='';
     if(r&&r.st!=='결석'&&!r.out&&!lg&&isT)act='<button class="btn sm" data-act="logFor" data-id="'+s.id+'">학습 정리</button> <button class="btn sm ghost" data-act="selfOut" data-id="'+s.id+'" title="자습만 하고 가는 학생: 하원 알림만">자습 하원</button>';
+    else if(r&&r.st!=='결석'&&!r.out&&lg)act='<button class="btn sm" data-act="tOut" data-id="'+s.id+'" data-v="'+curDay()+'">하원</button>';
     else if(!r){act='<button class="btn sm" data-act="forceIn" data-id="'+s.id+'">등원</button>';more='<button class="btn sm ghost" data-act="absent" data-id="'+s.id+'">결석 처리</button>'}
     else if(r.st==='결석')act='<button class="btn sm ghost" data-act="unabsent" data-id="'+s.id+'">결석 취소</button>';
     if(r&&r.st!=='결석')more+='<button class="btn sm ghost" style="color:var(--acc)" data-act="attDel" data-id="'+s.id+'">'+(U.attDelArm===s.id?'한 번 더 누르면 삭제':'기록 삭제')+'</button>';
@@ -551,6 +553,7 @@ function stuDetail(s){
   // 오늘 출결
   let act='';if(!r)act='<button class="btn sm" data-act="forceIn" data-id="'+s.id+'">등원</button><button class="btn sm ghost" data-act="absent" data-id="'+s.id+'">결석</button>';
   else if(r.st!=='결석'&&!r.out&&!lg)act='<button class="btn sm" data-act="stuDo" data-v="log" data-id="'+s.id+'">학습 정리</button><button class="btn sm ghost" data-act="selfOut" data-id="'+s.id+'">자습 하원</button>';
+  else if(r.st!=='결석'&&!r.out&&lg)act='<button class="btn sm" data-act="tOut" data-id="'+s.id+'" data-v="'+TODAY+'">하원</button>';
   else if(r.st==='결석')act='<button class="btn sm ghost" data-act="unabsent" data-id="'+s.id+'">결석 취소</button>';
   const ab=absOf(s.id,TODAY);const line=!r&&ab?(ab.grp?'미등원 일정 · ':'결석 통보 · ')+ab.reason:!r?'등원 전':r.st==='결석'?'결석':'등원 '+r.at+(r.out?' · 하원 '+lateLabel(r.out):lg?' · 학습 정리 완료':' · 수업 중');
   let c=[0,0];Object.keys(D.att).filter(d=>d>=off(-28)).forEach(d=>{const x=D.att[d][s.id];if(x)c[isIn(x)?0:1]++});
@@ -1353,7 +1356,14 @@ app.addEventListener('click',async e=>{
     if(myReq(s.id))return toast('이미 요청했어요');const t=hm();await addDoc(collection(db,'reqs'),{sid:s.id,uid:ME.uid,at:t,date:TODAY,st:'pending',ts:now()});push(['teacher'],'[등원 요청] '+s.name+' 학생 '+t+' 등원'+(plannedToday(s.id)?'':' · 오늘 수업 예정 아님')+' · 승인해 주세요',{tag:'req'});return toast('원장님께 등원 승인 요청을 보냈어요')}
   if(a==='forceIn'){const s=stu(id);const pq=(D.req||[]).find(x=>x.sid===id&&x.st==='pending'&&x.date===curDay());const t=pq&&pq.at?pq.at:curDay()===TODAY?hm():(s.time||'16:00');await setDoc(doc(db,'att',curDay()+'_'+id),{sid:id,date:curDay(),st:'출석',at:t,by:'teacher',logged:loggedOn(id,curDay())});const q=(D.req||[]).find(x=>x.sid===id&&x.st==='pending');if(q)updateDoc(doc(db,'reqs',q.id),{st:'ok'}).catch(()=>{});const noti=curDay()===TODAY&&confirm(s.name+' 학생 등원 처리했어요.\n학부모님께 등원 알림을 보낼까요?');if(noti){const tx='[등원 알림] '+s.name+' 학생이 '+t+'에 등원했습니다.';push([id+'|parent'],tx);await msg(id+'|parent',id,'s',tx).catch(()=>{})}return toast(s.name+' 등원 처리 '+t+(noti?' · 학부모 알림 발송':''))}
   // 자습 하원: 수업 기록 없이 하원 → 하원 알림만 (수업 내용·평가 결과 없이), 수업 기록 목록에서 빠져요
-  if(a==='selfOut'){const s=stu(id);const d=curDay();const r=(D.att[d]||{})[id];if(!r||r.st==='결석'||r.out)return;if(loggedOn(id,d))return toast('수업 기록이 있어요 · 학생 앱에서 하원하거나 PC에서 하원 처리해 주세요');const t=hm();await updateDoc(doc(db,'att',d+'_'+id),{out:t,self:true});const on=!(D.cfg&&D.cfg.autoNotify===false);if(on)await notifyParent(id,'[하원 알림] '+s.name+' 학생이 '+lateLabel(t)+'에 하원했습니다.');return toast(s.name+' 자습 하원 '+t+(on?' · 하원 알림 발송':''))}
+  if(a==='selfOut'){const s=stu(id);const d=curDay();const r=(D.att[d]||{})[id];if(!r||r.st==='결석'||r.out)return;if(loggedOn(id,d))return toast('수업 기록이 있어요 · [하원] 버튼으로 처리해 주세요');const t=hm();await updateDoc(doc(db,'att',d+'_'+id),{out:t,self:true});const on=!(D.cfg&&D.cfg.autoNotify===false);if(on)await notifyParent(id,'[하원 알림] '+s.name+' 학생이 '+lateLabel(t)+'에 하원했습니다.');return toast(s.name+' 자습 하원 '+t+(on?' · 하원 알림 발송':''))}
+  // 원장님 폰에서 하원 처리 (학습 정리 올린 학생): PC [하원 처리]와 같게 — 하원 알림(+수업 내용) → 평가 결과. 지난 날짜는 시각을 묻고 하원 알림은 안 보냄
+  if(a==='tOut'){const s=stu(id);const d=v||curDay();const r=(D.att[d]||{})[id];if(!s||!r||r.st==='결석'||r.out)return;
+    let t=d===TODAY?hm():prompt('하원 시각 (예: 22:00)','22:00');if(!t)return;t=t.trim();if(!/^\d{1,2}:\d\d$/.test(t))return toast('시각을 22:00 처럼 적어 주세요');t=t.padStart(5,'0');
+    await updateDoc(doc(db,'att',d+'_'+id),{out:t});let ho=false;
+    if(D.autoNotify&&d===TODAY){const sm=lessonSummary(D.logs.filter(l=>l.sid===id&&l.date===d&&l.sh));await notifyParent(id,'[하원 알림] '+s.name+' 학생이 '+lateLabel(t)+'에 하원했습니다.'+(sm?'\n'+sm:''));ho=true}
+    const tn=D.autoNotify?testsNotice(D.tests.filter(x=>x.sid===id&&x.date===d),s.name,D.tests):'';if(tn)await notifyParent(id,tn);
+    return toast(s.name+' 하원 처리 '+lateLabel(t)+(ho?' · 하원 알림':'')+(tn?(ho?'·':' · ')+'평가 결과 알림':''))}
   if(a==='cancelReq'){await deleteDoc(doc(db,'reqs',id));return toast('요청을 취소했어요')}
   if(a==='checkout'){
     const s=stu(U.me);const r=(D.att[TODAY]||{})[s.id];if(!r||!r.logged)return toast('아직 하원할 수 없어요');
