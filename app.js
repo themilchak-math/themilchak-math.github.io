@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.24.5';
+const APP_VERSION = '2.24.6';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -254,11 +254,13 @@ function regOf(day,fb){ // 정산 등원 요일(원장님만) → 정규 예정 
   if((D.exams||[]).some(e=>evKind(e)==='off'&&onDay(e,day)))return [];
   let m=(D.fin||{})[day.slice(0,7)];if(fb&&!(m&&(m.rows||[]).length)){const ks=Object.keys(D.fin||{}).filter(k=>((D.fin[k]||{}).rows||[]).length).sort();m=ks.length?D.fin[ks[ks.length-1]]:null}if(!m||!(m.rows||[]).length)return null;const w=new Date(day+'T00:00').getDay();if(w===0)return [];
   return D.students.filter(s=>(m.rows||[]).some(r=>(r.sid===s.id||(!r.sid&&r.name===s.name))&&(r.d||[])[w-1])).map(s=>s.id)}
+const attGrp=(r,planned)=>r&&r.st!=='결석'?(r.out?0:1):!r&&planned?2:3;
 function dayPlan(day){
   const a=D.att[day]||{};const reg=regOf(day);const ex=((D.extra[day]||{}).sids||[]).filter(id=>stu(id)&&!(reg||[]).includes(id));
   const exSet=new Set(ex),regSet=new Set(reg||[]),absD=new Set(D.abs.filter(x=>x.date===day).map(x=>x.sid));
   const rk=x=>regSet.has(x.id)&&!(absD.has(x.id)&&!a[x.id])?3:exSet.has(x.id)?2:absD.has(x.id)?1:0;
-  const order=[...D.students].sort((x,y)=>(rk(y)-rk(x))||(exSet.has(x.id)&&exSet.has(y.id)?ex.indexOf(x.id)-ex.indexOf(y.id):x.name.localeCompare(y.name,'ko')));
+  // 하원함 → 등원함(수업 중) → 등원 예정 → 나머지(결석·예정 없음)
+  const order=[...D.students].sort((x,y)=>(attGrp(a[x.id],rk(x)>=2)-attGrp(a[y.id],rk(y)>=2))||(rk(y)-rk(x))||(exSet.has(x.id)&&exSet.has(y.id)?ex.indexOf(x.id)-ex.indexOf(y.id):x.name.localeCompare(y.name,'ko')));
   const plan=!!(reg||ex.length);const exp=D.students.filter(x=>rk(x)>=2);
   const tag=x=>{const r=a[x.id];const C=(t,c)=>'<span class="chip '+(c||'')+'">'+t+'</span>';
     if(exSet.has(x.id))return !r?C('보충 예정','c-pri'):r.st==='결석'?C('결석','c-bad'):r.out?C('완료','c-pri'):C('수업중','c-ok');
@@ -537,7 +539,7 @@ const stuBadges=s=>{const un=['mother','father','student'].reduce((a,r)=>a+fthre
   return (un?'<span class="chip c-bad">💬 '+un+'</span>':'')+(hw?'<span class="chip c-pri">숙제 확인 '+hw+'</span>':'')+(late?'<span class="chip c-warn">숙제 지남 '+late+'</span>':'')+(unpaid?'<span class="chip c-bad">미납</span>':'')};
 function tStu(){
   if(U.stuD&&stu(U.stuD))return stuDetail(stu(U.stuD));
-  const a=D.att[TODAY]||{};const list=D.students.filter(s=>!s.left).sort((x,y)=>(x.grade||'').localeCompare(y.grade||'','ko')||x.name.localeCompare(y.name,'ko'));
+  const a=D.att[TODAY]||{};const ex=new Set(dayPlan(TODAY).exp.map(x=>x.id));const list=D.students.filter(s=>!s.left).sort((x,y)=>(attGrp(a[x.id],ex.has(x.id))-attGrp(a[y.id],ex.has(y.id)))||(x.grade||'').localeCompare(y.grade||'','ko')||x.name.localeCompare(y.name,'ko'));
   return header('학생','눌러서 한 학생의 모든 것을 한 화면에서')+'<div class="body">'+
     list.map(s=>'<div class="row stuR" data-act="stuOpen" data-id="'+s.id+'" style="cursor:pointer;flex-wrap:wrap"><div class="av">'+esc(s.name.slice(-2))+'</div><div class="grow"><div class="nm">'+esc(s.name)+' <small class="sub">'+esc([s.grade,s.school].filter(Boolean).join(' · '))+'</small></div><div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px">'+attChip(a[s.id])+stuBadges(s)+'</div></div><span class="sub">›</span></div>').join('')+
     '</div>';
