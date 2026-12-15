@@ -26,7 +26,14 @@ function pAtt() {
   const [y, m] = V.calM.split('-').map(Number); const nd = new Date(y, m, 0).getDate();
   const days = Array.from({ length: nd }, (_, i) => y + '-' + pad(m) + '-' + pad(i + 1));
   const head = days.map(d => { const w = new Date(d + 'T00:00').getDay(); return '<th class="' + (w === 0 ? 'sun' : w === 6 ? 'sat' : '') + (d === TODAY ? ' tdy' : '') + (d === day && d !== TODAY ? ' tdy' : '') + '">' + (+d.slice(8)) + '<br><small>' + WD[w] + '</small></th>'; }).join('');
-  const rows = active().map(s => {
+  const today = D.att[day] || {};
+  const exB = expectedToday(day), st = active(); const ex = ((D.extra[day] || {}).sids || []).filter(id => st.some(x => x.id === id) && !(exB || []).includes(id)); const exSet = new Set(ex); const regSet = new Set(exB || []);
+  const absD = new Set(D.abs.filter(x => x.date === day).map(x => x.sid));
+  const rk = x => regSet.has(x.id) && !(absD.has(x.id) && !today[x.id]) ? 3 : exSet.has(x.id) ? 2 : absD.has(x.id) ? 1 : 0;
+  // 하원함 → 등원함(수업 중) → 등원 예정 → 나머지(결석·결석 통보·예정 없음) — 폰 앱과 같은 순서, 아래 월 표도 이 순서
+  const grp = s => { const r = today[s.id]; return r && r.st !== '결석' ? (r.out ? 0 : 1) : !r && rk(s) >= 2 ? 2 : 3; };
+  const ord = [...st].sort((x, y) => (grp(x) - grp(y)) || (rk(y) - rk(x)) || (exSet.has(x.id) && exSet.has(y.id) ? ex.indexOf(x.id) - ex.indexOf(y.id) : x.name.localeCompare(y.name, 'ko')));
+  const rows = ord.map(s => {
     const c = [0, 0];
     const cells = days.map(d => {
       const r = (D.att[d] || {})[s.id]; if (r) c[isIn(r) ? 0 : 1]++;
@@ -37,16 +44,11 @@ function pAtt() {
     }).join('');
     return '<tr><th class="nm">' + esc(s.name) + '</th>' + cells + '<td class="sum">' + c[0] + '</td><td class="sum">' + c[1] + '</td></tr>';
   }).join('');
-  const today = D.att[day] || {};
-  const exB = expectedToday(day), st = active(); const ex = ((D.extra[day] || {}).sids || []).filter(id => st.some(x => x.id === id) && !(exB || []).includes(id)); const exSet = new Set(ex); const regSet = new Set(exB || []);
-  const absD = new Set(D.abs.filter(x => x.date === day).map(x => x.sid));
-  const rk = x => regSet.has(x.id) && !(absD.has(x.id) && !today[x.id]) ? 3 : exSet.has(x.id) ? 2 : absD.has(x.id) ? 1 : 0;
-  const ord = [...st].sort((x, y) => (rk(y) - rk(x)) || (exSet.has(x.id) && exSet.has(y.id) ? ex.indexOf(x.id) - ex.indexOf(y.id) : x.name.localeCompare(y.name, 'ko')));
   const plan = exB || ex.length;
   const tag = s => { const r = today[s.id]; if (exSet.has(s.id)) return !r ? chip('보충 예정', 'pri') : r.st === '결석' ? chip('결석', 'bad') : r.out ? chip('완료', 'pri') : chip('수업중', 'ok'); const e = regSet.has(s.id); const ab = !r && absD.has(s.id); return clsChip(r, e, ab); };
   let prevG = null;
-  const todayRows = ord.map(s => { const r = today[s.id]; const ab = !r && absOf(s.id, day); const g = rk(s); const dim = plan && g === 0 && !r;
-    const sep = plan && g !== prevG && (g === 2 || (g === 0 && prevG !== null)) ? '<tr><td colspan="4" class="sub" style="padding-top:10px;font-weight:700">' + (g === 2 ? '보충' : '그 외 학생') + '</td></tr>' : ''; prevG = g;
+  const todayRows = ord.map(s => { const r = today[s.id]; const ab = !r && absOf(s.id, day); const g = grp(s); const dim = plan && rk(s) === 0 && !r;
+    const sep = g !== prevG ? '<tr><td colspan="4" class="sub" style="padding-top:10px;font-weight:700">' + ['하원', '수업 중', '등원 예정', '그 외 학생'][g] + '</td></tr>' : ''; prevG = g;
     return sep + '<tr' + (dim ? ' style="opacity:.5"' : '') + '><td><b>' + esc(s.name) + '</b></td>' + (plan ? '<td>' + tag(s) + '</td>' : '') + '<td>' + (ab ? chip(ab.grp ? '미등원 일정' : '결석 통보', 'bad') + ' <span class="sub">' + esc(ab.reason) + '</span>' : attChip(r)) + '</td><td class="r">' + (day === off(0) ? (!r ? '<button class="btn xs" data-a="fIn" data-id="' + s.id + '" title="지금 시각으로 등원 처리하고 등원 알림만 보내요">강제 등원</button> ' : r.st !== '결석' && !r.out ? '<button class="btn xs" data-a="fOut" data-id="' + s.id + '" title="수업 기록이 없으면(자습) 하원 알림만 보내고 수업 기록 목록에서 빠져요">강제 하원</button> ' : '') : '') + '<button class="btn xs ghost" data-a="attEdit" data-id="' + s.id + '" data-v="' + day + '">' + (r ? '수정' : '입력') + '</button></td></tr>'; }).join('');
   return '<h1>출결' + tip('달력 칸이나 [수정]을 누르면 등원·하원 시각을 직접 입력·수정·삭제할 수 있어요. 학부모 자동 알림·와이파이 자동 등원·출결 태블릿은 [설정]에 있어요.') + '</h1>' + dayBar(day, isT) +
     (pending().length ? '<section class="card hl"><h2>등원 승인 대기 ' + pending().length + '</h2>' + reqRows() + '</section>' : '') +
