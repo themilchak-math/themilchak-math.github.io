@@ -131,7 +131,12 @@ function wPaint(bar) {
   bar.querySelectorAll('.wseg').forEach((sg, i) => { sg.style.left = acc + '%'; sg.style.width = v[i] + '%'; const u = document.getElementById('lu_' + ks[i]); const m = document.getElementById('lm_' + ks[i]); sg.querySelector('.wnm').textContent = (u && u.value) || (m && m.value) || ''; sg.querySelector('i').textContent = v[i] + '%'; sg.title = CIRC[i] + ' ' + v[i] + '%'; acc += v[i]; });
   let a2 = 0; bar.querySelectorAll('.wh').forEach((h, i) => { a2 += v[i]; h.style.left = a2 + '%'; });
 }
-function logPaint() { document.querySelectorAll('.cpr').forEach(cpPaint); document.querySelectorAll('.wbar').forEach(wPaint); }
+// 화면을 다시 그릴 때 줄 수가 바뀌었는데(평가 결과로 채운 줄이 늘거나 줄어듦 등) 예전 비중 값이 남아 합이 100이 아니면 → 고르게 다시 나눔
+function wFix(bar) {
+  const ks = logKeys(bar.dataset.sid); const v = wVals(bar.dataset.sid); if (v.reduce((a, b) => a + b, 0) === 100 && v.every(x => x >= 10)) return;
+  const n = ks.length, wb = Math.floor(100 / n / 10) * 10; ks.forEach((k, i) => { const el = document.getElementById('lw_' + k); if (el) el.value = String(wb + (i < (100 - wb * n) / 10 ? 10 : 0)); });
+}
+function logPaint() { document.querySelectorAll('.cpr').forEach(cpPaint); document.querySelectorAll('.wbar').forEach(b => { wFix(b); wPaint(b); }); }
 
 
 function pLog() {

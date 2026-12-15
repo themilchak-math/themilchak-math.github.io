@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.81.4';
+const ADMIN_VERSION = '2.81.5';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -741,6 +741,7 @@ app.addEventListener('click', async e => {
       if (v === TODAY) await notifyParent(id, '[출결 알림] ' + s.name + ' 학생이 오늘 결석으로 처리되었습니다.');
       return toast(s.name + ' ' + fmtD(v) + ' 결석 처리');
     }
+    if (a === 'logAdd' && logCount(id) >= 8) return toast('단원·과목은 한 학생에 8개까지 넣을 수 있어요');
     if (a === 'logAdd' || a === 'logDelRow') document.querySelectorAll('input.lw').forEach(x => { if (realSid(x.dataset.sid) === id) x.remove(); });
     if (a === 'logAdd') { V.logN = V.logN || {}; V.logN[id] = logCount(id) + 1; const ck = document.getElementById('lk_' + id); if (ck) ck.checked = true; return render(); }
     if (a === 'logDelRow') { V.logN = V.logN || {}; V.logN[id] = Math.max(1, logCount(id) - 1); return render(); }
