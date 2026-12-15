@@ -14,7 +14,7 @@ import { LEAD_SRC, LEAD_ST, LEAD_REACT, stLabel, leadPhone, leadTodo, leadSummar
 import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { nvGroups, addNv, delNv, editNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
-import { runAlerts } from './alerts.js';
+import { runAlerts, lateList, lateTxt } from './alerts.js';
 import { TEST_KINDS, RANGE_TAGS, testData, testsHtml, testText, testsNotice, reData, retriesOf, numPick, scoreOf } from './tests.js';
 const TSUBJS = SUBJS.filter(x => x !== ACT);
 import { readXlsx, writeXlsx, xlDate, download } from './xlsx.js';
@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.81.5';
+const ADMIN_VERSION = '2.81.6';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -153,8 +153,11 @@ const thsOf = (sid, rel) => rel === 'student' ? [sid + '|student'] : [sid + '|pa
 
 /* ---------- 화면 조각 ---------- */
 // 미등원 안내: 오늘 이미 보냈으면 보낸 시각
-const noshowAt = sid => { const m = [sid + '|parent', sid + '|mother', sid + '|father'].flatMap(k => thread(k)).sort((a, b) => (a.ts || 0) - (b.ts || 0)).filter(x => /^\[미등원 안내\]/.test(x.t || '') && (x.at || '').startsWith(TODAY)).pop(); return m ? (m.at || '').slice(11, 16) : ''; };
+const noshowAt = sid => { const m = [sid + '|parent', sid + '|mother', sid + '|father'].flatMap(k => thread(k)).sort((a, b) => (a.ts || 0) - (b.ts || 0)).filter(x => /^\[(미등원 안내|등원 확인)\]/.test(x.t || '') && (x.at || '').startsWith(TODAY)).pop(); return m ? (m.at || '').slice(11, 16) : ''; };
 const noshowTxt = s => '[미등원 안내] ' + s.name + ' 학생이 아직 등원하지 않았어요. 혹시 늦거나 못 오게 되면 원장님께 알려 주세요.';
+// 평소보다 30분 넘게 안 온 학생: 자동 알림 대신 대시보드에 띄우고 원장님이 눌러서 보냄 (오늘만)
+const lateNow = day => day !== off(0) || !D.sched ? [] : lateList({ day, nowHm: hm(), students: active(), att: D.att[day] || {}, sched: D.sched, absSids: new Set(D.abs.filter(x => x.date === day).map(x => x.sid)), offDay: D.exams.some(e => evKind(e) === 'off' && onDay(e, day)) });
+const lateCard = day => { const l = lateNow(day); return l.length ? '<section class="card hl"><h2>⏰ 평소보다 늦은 학생 ' + l.length + '명 <span class="sub">평소 등원 시각보다 30분 넘게 지남 · 확인하고 눌러서 보내요</span></h2><p>' + l.map(({ s, usual, min }) => '<b>' + esc(s.name) + '</b> <span class="sub">평소 ' + usual + ' · ' + min + '분 지남</span>' + (noshowAt(s.id) ? ' ' + chip('보냄 ' + noshowAt(s.id), 'ok') : ' <button class="btn xs" data-a="lateSend" data-id="' + s.id + '" data-v="' + usual + '">등원 확인 보내기</button>')).join('<span style="margin:0 10px"></span>') + '</p></section>' : ''; };
 const noshowBtn = (x, day) => day !== TODAY ? '' : (noshowAt(x.id) ? ' <span class="chip ok" title="부모님께 미등원 안내를 보냈어요">안내 ' + noshowAt(x.id) + '</span>' : ' <button class="btn xs ghost" data-a="noshow" data-id="' + x.id + '">미등원 안내</button>');
 const chip = (t, c) => '<span class="chip ' + (c || '') + '">' + esc(t) + '</span>';
 const isIn = r => !!r && r.st !== '결석';
@@ -262,7 +265,7 @@ function pDash() {
   const rk = x => exSet.has(x.id) ? 2 : expSet.has(x.id) ? 3 : absT.has(x.id) ? 1 : 0; const order = exp ? [...st].sort((x, y) => (rk(y) - rk(x)) || (exSet.has(x.id) && exSet.has(y.id) ? ex.indexOf(x.id) - ex.indexOf(y.id) : x.name.localeCompare(y.name, 'ko'))) : st;
   const exAddSel = () => { const cand = st.filter(x => !expSet.has(x.id) && !(exB || []).includes(x.id) && !(a[x.id] && a[x.id].st !== '결석')); return cand.length ? '<span style="display:inline-flex;gap:6px;align-items:center;margin-left:10px;vertical-align:middle"><select id="exSel" style="width:auto;font-size:13px;padding:4px 8px"><option value="">보충 올 학생</option>' + cand.map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</select><button class="btn xs" data-a="exAdd">+ 보충 추가</button></span>' : ''; };
   // ① 할 일: 지금 처리할 것만 한 상자에 (없으면 한 줄)
-  const todo = [purgeAlert(), leadDash(), (D.calls.filter(callOpen).length ? '<section class="card hl"><h2>📞 전화 상담 요청 ' + D.calls.filter(callOpen).length + '</h2>' + callsHtml(D.calls.filter(callOpen), { attr: 'data-a', sm: 'xs', esc, fmtD, fmtP }) + '</section>' : ''), (() => { const cand = st.filter(x => !expSet.has(x.id) && !(exB || []).includes(x.id) && !(a[x.id] && a[x.id].st !== '결석'));
+  const todo = [purgeAlert(), leadDash(), (D.calls.filter(callOpen).length ? '<section class="card hl"><h2>📞 전화 상담 요청 ' + D.calls.filter(callOpen).length + '</h2>' + callsHtml(D.calls.filter(callOpen), { attr: 'data-a', sm: 'xs', esc, fmtD, fmtP }) + '</section>' : ''), lateCard(day), (() => { const cand = st.filter(x => !expSet.has(x.id) && !(exB || []).includes(x.id) && !(a[x.id] && a[x.id].st !== '결석'));
       exAddHtml = cand.length ? '<span style="display:inline-flex;gap:6px;align-items:center;margin-left:10px;vertical-align:middle"><select id="exSel" style="width:auto;font-size:13px;padding:4px 8px"><option value="">보충 올 학생</option>' + cand.map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</select><button class="btn xs" data-a="exAdd">+ 보충 추가</button></span>' : '';
       if (!notYet.length) return ''; // 예정된 학생이 다 오면 숨김 (보충 추가는 아래 출결 제목 옆으로)
       exAddHtml = '';
@@ -308,7 +311,7 @@ function pSet() {
     '<section class="card"><h2>알림</h2><table class="kv"><tbody>' +
     '<tr><td style="width:180px"><b>이 PC 알림</b>' + tip('등원·가입 요청, 숙제 완료, 학생·학부모 메시지가 오면 이 PC에도 알림이 떠요. 폰 앱 알림은 폰에서 따로 켜요.') + '</td><td>' + pcN + '</td></tr>' +
     '<tr><td><b>학부모 등·하원 알림</b></td><td><label class="sw" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="autoN" ' + (D.cfg && D.cfg.autoNotify !== false ? 'checked' : '') + '> 등·하원 시 학부모님께 알림 자동 발송</label></td></tr>' +
-    '<tr><td><b>등원 지연 안심 알림</b>' + tip('수업 예정일에 평소 등원 시각(최근 8주 같은 요일 가운데 값)보다 30분 넘게 등원 기록이 없으면 학부모님께 한 번 알려요. 미등원 일정·결석 통보가 있는 날, 휴무일, 밤 9시 이후에는 안 보내요. 밤 10시 반에 하원을 안 누른 학생이 있으면 원장님께도 알려요.') + '</td><td><label class="sw" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="lateN" ' + (D.cfg && D.cfg.lateAlert === false ? '' : 'checked') + '> 평소보다 30분 넘게 안 오면 학부모님께 알림</label></td></tr>' +
+    '<tr><td><b>등원 확인</b></td><td><span class="sub">학부모님께 자동으로 보내지 않아요. 평소 등원 시각(최근 8주 같은 요일)보다 30분 넘게 안 온 학생은 대시보드 위에 ⏰ 로 떠요 → 확인하고 [등원 확인 보내기]. 밤 10시 반에 하원을 안 누른 학생이 있으면 원장님께는 알려요.</span></td></tr>' +
     '</tbody></table></section>' + wifiSection() + kioskCard();
 }
 
@@ -326,25 +329,6 @@ document.addEventListener('pointerdown', e => {
   const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); bar.classList.remove('drag'); const ck = document.getElementById('lk_' + sid); if (ck) ck.checked = true; };
   document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
 });
-setInterval(() => { if (!D.attLoaded || !D.students.length || !D.sched) return; const day = off(0);
-  runAlerts(db, { day, nowHm: hm(), students: active(), att: D.att[day] || {}, sched: D.sched, absSids: new Set(D.abs.filter(x => x.date === day).map(x => x.sid)), offDay: D.exams.some(e => evKind(e) === 'off' && onDay(e, day)), cfg: D.cfg }, 'pc', {
-    late: async (s, u, tx) => { push([s.id + '|parent'], tx, { tag: 'late' }); await sysP(s.id, tx).catch(() => { }); },
-    noout: async (l, tx) => { push(['teacher'], tx, { tag: 'noout' }); } }); }, 60000);
-setInterval(() => { if (isOwnerMe() && D.finLoaded && D.students.length) syncDinner(db, auth, dinnerDays(), nextWeekdays(TODAY, 14)); }, 30000);
-document.addEventListener('click', e => { const im = e.target.closest && e.target.closest('[data-lb]'); if (im) lightbox(im.dataset.lb, (im.dataset.g || '').split(',').filter(Boolean)); });
-setInterval(() => { if (auth.currentUser) freshToken(auth, true).then(render).catch(() => { }); }, 40 * 60e3);
-document.addEventListener('input', e => { if (e.target && e.target.id === 'tT') tfLive(); });
-document.addEventListener('change', e => { if (e.target && ['tN', 'tW', 'tT'].includes(e.target.id)) tfLive(); });
-document.addEventListener('change', e => { if (e.target && e.target.id === 'msgF') { mqAdd([...e.target.files]); e.target.value = ''; } });
-document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mq]'); if (b) { e.preventDefault(); V.mFiles = (V.mFiles || []).filter((_, i) => i !== +b.dataset.mq); const el = document.getElementById('msgFq'); if (el) el.innerHTML = msgQueueHtml(V.mFiles, esc); } });
-document.addEventListener('paste', e => { if (!e.target || e.target.id !== 'msgIn') return; const fs = [...((e.clipboardData && e.clipboardData.files) || [])]; if (fs.length) { e.preventDefault(); mqAdd(fs); } });
-document.addEventListener('dragover', e => { if (e.target.closest && e.target.closest('#chatBody,#sendF')) e.preventDefault(); });
-document.addEventListener('drop', e => { if (!(e.target.closest && e.target.closest('#chatBody,#sendF')) || !e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); mqAdd([...e.dataTransfer.files]); });
-document.addEventListener('input', e => { if (e.target && e.target.id === 'msgIn') { if (e.target.value.trim()) TY.ping(); else TY.stop(); } });
-document.addEventListener('focusout', e => { if (e.target && e.target.id === 'msgIn') setTimeout(() => { const x = document.activeElement; if (!x || x.id !== 'msgIn') TY.stop(); }, 300); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && V.modal) { V.modal = null; V.editId = null; render(); } });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && off(0) !== TODAY && !window.__bankBusy) return location.reload(); if (document.visibilityState === 'visible' && V.chat && V.page === 'msg') markRead(V.chat); if (document.visibilityState === 'visible') wifiAutoSync(false); });
-setInterval(async () => { const v = await serverAdminVer(); const nv = v && v !== ADMIN_VERSION ? v : null; if (nv !== (V.newVer || null)) { V.newVer = nv; render(); } }, 300000);
 
 /* ---------- 그리기 ---------- */
 function loginView() {
@@ -402,7 +386,11 @@ addEventListener('unhandledrejection', ev => { const m = errMsg(ev.reason); if (
 
 /* ---------- 데이터 ---------- */
 let unsubs = [];
-// 등원 지연 안심 알림·하원 누락 알림: 1분마다 확인 (태블릿·폰과 겹쳐도 한 번만 가요)
+// 하원 누락 알림: 1분마다 확인 (태블릿·폰과 겹쳐도 한 번만 가요) · 등원 확인은 자동 발송 안 함(대시보드 ⏰)
+// 예전 버전 기기(태블릿·폰)가 아직 자동으로 보내지 않게 원장님 기기가 설정을 꺼 둠 (예전 코드는 lateAlert===false면 안 보냄)
+// 늦은 학생 목록이 바뀌면(30분 넘는 순간) 대시보드 다시 그리기
+setInterval(() => { if (V.page !== 'dash' || !D.attLoaded) return; const sg = lateNow(off(0)).map(x => x.s.id).join(','); if (sg !== V.lateSig) { V.lateSig = sg; render(); } }, 60000);
+setInterval(() => { if (isOwnerMe() && D.cfg && D.cfg.lateAlert !== false && !V.lateOffing) { V.lateOffing = true; updateDoc(doc(db, 'config', 'main'), { lateAlert: false }).catch(() => { }).finally(() => { V.lateOffing = false; }); } }, 60000);
 setInterval(() => { if (!D.attLoaded || !D.students.length || !D.sched) return; const day = off(0);
   runAlerts(db, { day, nowHm: hm(), students: active(), att: D.att[day] || {}, sched: D.sched, absSids: new Set(D.abs.filter(x => x.date === day).map(x => x.sid)), offDay: D.exams.some(e => evKind(e) === 'off' && onDay(e, day)), cfg: D.cfg }, 'pc', {
     late: async (s, u, tx) => { push([s.id + '|parent'], tx, { tag: 'late' }); await sysP(s.id, tx).catch(() => { }); },
@@ -578,6 +566,9 @@ app.addEventListener('click', async e => {
     if (a === 'schF') { V.schF = v; return render(); }
     if (a === 'exDel') { if (!confirm('이 일정을 삭제할까요?')) return; await deleteDoc(doc(db, 'exams', id)); return toast('일정을 삭제했어요'); }
     if (a === 'msgDel') { if (!confirm('이 메시지를 삭제할까요?\n학생·학부모님 화면에서도 처음부터 없었던 것처럼 사라져요.')) return; remindCancel(auth, [id]); const mm = Object.values(D.threads || {}).flat().find(x => x.id === id); await deleteDoc(doc(db, 'msgs', id)); if (mm && mm.files) deleteFiles(auth, mm.files.map(x => x.k)); return toast('메시지를 삭제했어요'); }
+    if (a === 'lateSend') { const s = stu(id); if (!s) return; const ps = D.members.filter(m => m.sid === id && m.rel !== 'student' && m.st === 'ok').map(m => REL[m.rel]); const tx = lateTxt(s, v);
+      if (!confirm(s.name + ' 학생 부모님께 등원 확인을 보낼까요?\n\n받는 분: ' + (ps.length ? ps.join('·') : '앱에 가입한 부모님이 아직 없어요 (가입하면 대화에서 볼 수 있어요)') + '\n\n' + tx)) return;
+      await sysP(id, tx); push([id + '|parent'], tx, { title: '등원 확인', tag: 'late' }); return toast(s.name + ' 부모님께 등원 확인을 보냈어요'); }
     if (a === 'noshow') { const s = stu(id); if (!s) return; const ps = D.members.filter(m => m.sid === id && m.rel !== 'student' && m.st === 'ok').map(m => REL[m.rel]); const tx = noshowTxt(s);
       if (!confirm(s.name + ' 학생 부모님께 미등원 안내를 보낼까요?\n\n받는 분: ' + (ps.length ? ps.join('·') : '앱에 가입한 부모님이 아직 없어요 (가입하면 대화에서 볼 수 있어요)') + '\n\n' + tx)) return;
       await sysP(id, tx); push([id + '|parent'], tx, { title: '미등원 안내', tag: 'ns' + id }); return toast(s.name + ' 부모님께 미등원 안내를 보냈어요'); }

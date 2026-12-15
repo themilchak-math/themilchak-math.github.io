@@ -1,5 +1,5 @@
 // 자동 확인 알림 두 가지 (출결 태블릿·원장님 PC·원장님 폰 앱 중 켜져 있는 곳에서 1분마다 확인)
-// ① 등원 지연 안심 알림(학부모): 오늘 수업 예정인데 평소 등원 시각 + 30분이 지나도 등원 기록이 없으면 한 번
+// ① 등원 확인(학부모): 자동 발송 안 함(2026-12-15) — lateList로 대시보드·폰 홈에 띄우고 원장님이 [등원 확인 보내기]
 //    - 평소 등원 시각 = 최근 8주 같은 요일 등원 시각의 가운데 값(sched.usual, 원장님 기기가 맞춰 둠). 2번 이상 온 요일만
 //    - 미등원 일정·결석 통보가 있는 날, 교습소 휴무, 밤 9시 이후, 학부모 자동 알림 끔(또는 지연 알림 끔)이면 안 보내요
 // ② 하원 누락 알림(원장님): 밤 10시 반에 등원했는데 하원을 안 누른 학생이 있으면 한 번
@@ -23,18 +23,22 @@ export function usualTimes(sid, attByDate, today) {
 }
 
 // 지금 보낼 것 계산 · o: { day, nowHm, students, att(sid→기록), sched(sid→문서), absSids(Set), offDay(bool), cfg }
+// 평소보다 늦은 학생 (대시보드·폰 홈 표시용): 오늘 수업 예정, 미등원 일정·결석 통보 없음, 평소 등원 시각 + 30분 지남, 아직 기록 없음
+export function lateList(o) {
+  const now = toMin(o.nowHm); const out = []; if (now == null) return out;
+  const w = String(new Date(o.day + 'T00:00').getDay());
+  (o.students || []).forEach(s => {
+    if (s.left || (o.att || {})[s.id] || (o.absSids && o.absSids.has(s.id))) return;
+    const sc = (o.sched || {})[s.id]; if (!plannedOn(sc, o.day, o.offDay)) return;
+    const u = toMin(((sc || {}).usual || {})[w]); if (u == null) return;
+    if (now >= u + LATE_MIN) out.push({ s, usual: toHm(u), min: now - u });
+  });
+  return out;
+}
+export const lateTxt = (s, usual) => '[등원 확인] ' + s.name + ' 학생이 평소 등원 시각(' + usual + ')보다 ' + LATE_MIN + '분 넘게 지났는데 아직 등원 전이에요. 늦는 거라면 괜찮지만, 한 번 확인 부탁드려요.';
+// 2026-12-15 원장님 요청: 등원 확인은 자동으로 보내지 않음 → 대시보드에 띄우고 원장님이 눌러서 보냄 (late는 항상 빈 목록)
 export function dueAlerts(o) {
-  const now = toMin(o.nowHm); const res = { late: [], noout: [] }; if (now == null) return res;
-  const parentOn = !(o.cfg && (o.cfg.autoNotify === false || o.cfg.lateAlert === false));
-  if (parentOn && now < 21 * 60) {
-    const w = String(new Date(o.day + 'T00:00').getDay());
-    (o.students || []).forEach(s => {
-      if (s.left || (o.att || {})[s.id] || (o.absSids && o.absSids.has(s.id))) return;
-      const sc = (o.sched || {})[s.id]; if (!plannedOn(sc, o.day, o.offDay)) return;
-      const u = toMin(((sc || {}).usual || {})[w]); if (u == null) return;
-      if (now >= u + LATE_MIN && now <= u + 180) res.late.push({ s, usual: toHm(u) });
-    });
-  }
+  const res = { late: [], noout: [] }; if (toMin(o.nowHm) == null) return res;
   if (o.nowHm >= NOOUT_AT) res.noout = (o.students || []).filter(s => { const r = (o.att || {})[s.id]; return r && r.st !== '결석' && r.at && !r.out; });
   return res;
 }
@@ -61,7 +65,7 @@ export async function runAlerts(db, o, by, send) {
     for (const { s, usual } of d.late) {
       if (!(await reallyAbsent(db, o.day, s.id))) continue;
       if (!(await lock(db, 'late_' + o.day + '_' + s.id, by))) continue;
-      await send.late(s, usual, '[등원 확인] ' + s.name + ' 학생이 평소 등원 시각(' + usual + ')보다 ' + LATE_MIN + '분 넘게 지났는데 아직 등원 전이에요. 늦는 거라면 괜찮지만, 한 번 확인 부탁드려요.');
+      await send.late(s, usual, lateTxt(s, usual));
     }
     if (d.noout.length && (await lock(db, 'noout_' + o.day, by)))
       await send.noout(d.noout, '[하원 확인] 하원을 안 누른 학생이 있어요: ' + d.noout.map(s => s.name).join(', ') + ' · 하원 처리해야 학부모님께 하원·평가 결과 알림이 가요');

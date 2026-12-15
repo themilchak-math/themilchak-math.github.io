@@ -13,7 +13,7 @@ import { billYm, billCardHtml, computeBills, writeBills } from './bills.js';
 import { openScanner } from './scan.js';
 import { nvGroups, addNv, delNv, editNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
-import { runAlerts } from './alerts.js';
+import { runAlerts, lateList, lateTxt } from './alerts.js';
 import { enrollLead, adoptForms, billOf } from './enroll.js';
 import { leadTodo, leadPhone, stLabel, LEAD_REACT } from './leads.js';
 import { TEST_KINDS, RANGE_TAGS, testData, testsHtml, testText, testsNotice, reData, retriesOf } from './tests.js';
@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.24.6';
+const APP_VERSION = '2.24.7';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -52,8 +52,11 @@ const PCT=[0,10,20,30,40,50,60,70,80,90,100];
 
 const stu=id=>D.students.find(s=>s.id===id);
 const thread=k=>D.threads[k]||(D.threads[k]=[]);
-const noshowAt=sid=>{const m=[sid+'|parent',sid+'|mother',sid+'|father'].flatMap(k=>thread(k)).sort((a,b)=>(a.ts||0)-(b.ts||0)).filter(x=>/^\[미등원 안내\]/.test(x.t||'')&&(x.at||'').startsWith(TODAY)).pop();return m?(m.at||'').slice(11,16):''};
+const noshowAt=sid=>{const m=[sid+'|parent',sid+'|mother',sid+'|father'].flatMap(k=>thread(k)).sort((a,b)=>(a.ts||0)-(b.ts||0)).filter(x=>/^\[(미등원 안내|등원 확인)\]/.test(x.t||'')&&(x.at||'').startsWith(TODAY)).pop();return m?(m.at||'').slice(11,16):''};
 const noshowTxt=s=>'[미등원 안내] '+s.name+' 학생이 아직 등원하지 않았어요. 혹시 늦거나 못 오게 되면 원장님께 알려 주세요.';
+// 평소보다 30분 넘게 안 온 학생: 자동 알림 대신 홈 할 일에 띄우고 원장님이 눌러서 보냄 (오늘만)
+const lateNow=day=>day!==TODAY||!D.sched?[]:lateList({day,nowHm:hm(),students:D.students,att:D.att[day]||{},sched:D.sched,absSids:new Set((D.abs||[]).filter(x=>x.date===day).map(x=>x.sid)),offDay:(D.exams||[]).some(e=>evKind(e)==='off'&&onDay(e,day))});
+const lateCardApp=day=>{const l=lateNow(day);return l.length?'<div class="card hl"><h3>⏰ 평소보다 늦은 학생 <small>'+l.length+'명</small></h3><div>'+l.map(({s,usual,min})=>'<b>'+esc(s.name)+'</b> <span class="sub">평소 '+usual+' · '+min+'분 지남</span>'+(noshowAt(s.id)?' <span class="chip c-ok">보냄 '+noshowAt(s.id)+'</span>':' <button class="btn sm" style="padding:2px 8px" data-act="lateSend" data-id="'+s.id+'" data-v="'+usual+'">등원 확인 보내기</button>')).join('<br>')+'</div></div>':''};
 const noshowBtn=(x,day)=>day!==TODAY?'':(noshowAt(x.id)?' <span class="chip c-ok">안내 '+noshowAt(x.id)+'</span>':' <button class="btn sm ghost" style="padding:2px 8px" data-act="noshow" data-id="'+x.id+'">미등원 안내</button>');
 // 형제: 같은 학부모 번호로 연결된 학생들 → 학부모 대화는 하나로 묶어 보여요 ("홍길동/길순 학부모님")
 const famSids=sid=>{let l;if(U.role==='teacher'){const ph=new Set((D.members||[]).filter(m=>m.sid===sid&&m.rel!=='student'&&m.phone).map(m=>m.phone));l=[...new Set([sid,...(D.members||[]).filter(m=>m.rel!=='student'&&ph.has(m.phone)).map(m=>m.sid)])]}else l=U.role==='parent'&&ME&&ME.sids?ME.sids.filter(x=>ME.rels[x]!=='student'):[sid];l=l.filter(x=>stu(x));if(!l.includes(sid)&&stu(sid))l.push(sid);return l.sort((a,b)=>stu(a).name.localeCompare(stu(b).name,'ko'))};
@@ -298,7 +301,7 @@ function tHome(){
   // ① 할 일: 지금 처리할 게 있을 때만 한 상자에
   const todo=[((D.calls||[]).filter(callOpen).length?'<div class="card hl"><h3>📞 전화 상담 요청 '+D.calls.filter(callOpen).length+'</h3>'+callsHtml(D.calls.filter(callOpen),{attr:'data-act',sm:'sm',esc,fmtD,fmtP})+'</div>':''),(isOwnerMe()&&stPending().length?'<div class="card" style="border-color:var(--warn)"><h3>부원장 가입 승인 <small>'+stPending().length+'건</small></h3>'+staffRows().replace(/<div class="row"/g,'<div class="row"')+'</div>':''),(mPending().length?'<div class="card" style="border-color:var(--warn)"><h3>가입 승인 대기 <small>'+mPending().length+'건</small></h3>'+mReqRows()+'</div>':''),
     pending().length?'<div class="card"><h3>등원 승인 대기 <small>'+pending().length+'건</small></h3>'+reqRows()+'</div>':'',
-    notYetH,(()=>{const ol=inL.filter(s=>!a[s.id].out&&loggedOn(s.id,day));return ol.length?'<div class="card hl"><h3>하원 안 누른 학생 <small>'+ol.length+'명</small></h3><div>'+ol.map(s=>'<b>'+esc(s.name)+'</b> <span class="sub">등원 '+esc(a[s.id].at||'')+'</span> <button class="btn sm" style="padding:2px 8px" data-act="tOut" data-id="'+s.id+'" data-v="'+day+'">하원</button>').join(' · ')+'</div></div>':''})(),(isOwnerMe()&&(D.apply||[]).length?'<div class="card" style="border-color:var(--acc)"><h3>신규 등록 신청 <small>'+D.apply.length+'건</small></h3>'+D.apply.map(a=>'<div class="row"><div class="grow"><div class="nm">'+esc(a.name)+' <small class="sub">'+esc(a.school)+' '+esc(a.grade)+'</small></div><div class="sub">'+esc(a.memo||'')+'</div></div></div>').join('')+'<p class="sub" style="margin:8px 0 0">PC 관리자 › 학생 관리에서 [승인]을 누르면 등록이 한 번에 끝나요.</p></div>':''),absTeacherCard(),mealCardApp(),
+    lateCardApp(day),notYetH,(()=>{const ol=inL.filter(s=>!a[s.id].out&&loggedOn(s.id,day));return ol.length?'<div class="card hl"><h3>하원 안 누른 학생 <small>'+ol.length+'명</small></h3><div>'+ol.map(s=>'<b>'+esc(s.name)+'</b> <span class="sub">등원 '+esc(a[s.id].at||'')+'</span> <button class="btn sm" style="padding:2px 8px" data-act="tOut" data-id="'+s.id+'" data-v="'+day+'">하원</button>').join(' · ')+'</div></div>':''})(),(isOwnerMe()&&(D.apply||[]).length?'<div class="card" style="border-color:var(--acc)"><h3>신규 등록 신청 <small>'+D.apply.length+'건</small></h3>'+D.apply.map(a=>'<div class="row"><div class="grow"><div class="nm">'+esc(a.name)+' <small class="sub">'+esc(a.school)+' '+esc(a.grade)+'</small></div><div class="sub">'+esc(a.memo||'')+'</div></div></div>').join('')+'<p class="sub" style="margin:8px 0 0">PC 관리자 › 학생 관리에서 [승인]을 누르면 등록이 한 번에 끝나요.</p></div>':''),absTeacherCard(),mealCardApp(),
     leadHomeCard()].filter(Boolean);
   const chips=P.order.filter(s=>!P.plan||P.rk(s)>0||a[s.id]).map(s=>'<span class="sb1" data-act="stuOpen" data-id="'+s.id+'" style="cursor:pointer"><b>'+esc(s.name)+'</b>'+(a[s.id]?attChip(a[s.id]):P.plan?P.tag(s):attChip(a[s.id]))+(loggedOn(s.id,day)?'<i class="lgok">기록✓</i>':'')+'</span>').join('');
   const rest=P.plan?P.order.filter(s=>P.rk(s)===0&&!a[s.id]).length:0;
@@ -415,7 +418,7 @@ function setView(){
   const pc=pushCard();
   return header('설정','',true)+'<div class="body">'+
   (pc?pc.replace(/<button class="btn sm ghost" data-act="pushHide"[^>]*>나중에<\/button>/,''):'<div class="card"><h3>알림 <span class="chip c-ok">켜짐</span></h3><p class="sub" style="margin:0">이 폰에서 등원·가입 요청, 숙제 제출, 메시지 알림을 받고 있어요.</p></div>')+
-  (isOwnerMe()?'<div class="card"><h3>등원 지연 안심 알림</h3><label style="display:flex;align-items:center;gap:8px;font-weight:600"><input type="checkbox" id="lateN" '+(D.cfg&&D.cfg.lateAlert===false?'':'checked')+'> 평소보다 30분 넘게 안 오면 학부모님께 알림</label><p class="sub" style="margin:6px 0 0">평소 등원 시각은 최근 8주 같은 요일 기록으로 정해요. 미등원 일정·결석 통보가 있는 날, 휴무일, 밤 9시 이후에는 안 보내요. 밤 10시 반에 하원을 안 누른 학생이 있으면 원장님께도 알려요.</p></div>':'')+
+  (isOwnerMe()?'<div class="card"><h3>등원 확인</h3><p class="sub" style="margin:0">학부모님께 자동으로 보내지 않아요. 평소 등원 시각(최근 8주 같은 요일)보다 30분 넘게 안 온 학생은 홈 \'할 일\'에 ⏰ 로 떠요 → 확인하고 [등원 확인 보내기]. 밤 10시 반에 하원을 안 누른 학생이 있으면 원장님께는 알려요.</p></div>':'')+
   (isOwnerMe()?'<div class="card"><h3>학부모 알림</h3><label style="display:flex;align-items:center;justify-content:flex-start;gap:8px;font-weight:600"><input type="checkbox" id="hwLateN"'+(D.cfg&&D.cfg.hwLate===false?'':' checked')+'> 기한 지나면 학부모님께 알림</label><p class="sub" style="margin:6px 0 0">기한 전날 저녁 8시 반에 학생에게 "내일까지 숙제" 알림이 가요. 켜 두면 기한이 지나도 안 낸 숙제를 다음 날 저녁 학부모님께도 한 번 알려요.</p></div>':'')+
   wifiCard()+
   '<div class="card"><h3>PC 관리자 페이지</h3><p class="sub" style="margin:0 0 10px">폰 앱은 밖에서 빨리 하는 일(출결·진단·납부 확인·메시지)만 해요. 수업 기록·숙제·평가 입력, 정산, 일정, 학생명부, 백업은 PC에서 해요. 폰으로 열어도 아래 탭과 [☰ 전체 메뉴]로 편하게 쓸 수 있어요.</p><a class="btn ghost" style="display:flex;justify-content:center;text-decoration:none" href="./admin.html">관리자 페이지 열기 ›</a></div>'+
@@ -958,7 +961,11 @@ const sortMsgs=l=>l.sort((a,b)=>(a.ts||0)-(b.ts||0));
 const sortStu=()=>D.students.sort((a,b)=>a.name.localeCompare(b.name,'ko'));
 function resetD(){D.attLoaded=false;Object.assign(D,{tests:[],sched:{},calls:[],students:[],att:{},threads:{},hw:[],logs:[],notices:[],req:[],members:[],exams:[],staff:[],abs:[],fin:{},extra:{}})}
 
-// 등원 지연 안심 알림·하원 누락 알림: 원장님·부원장 앱이 열려 있으면 1분마다 확인 (태블릿·PC와 겹쳐도 한 번만)
+// 하원 누락 알림: 원장님·부원장 앱이 열려 있으면 1분마다 확인 (태블릿·PC와 겹쳐도 한 번만) · 등원 확인은 자동 발송 안 함(홈 ⏰)
+// 예전 버전 기기가 자동으로 보내지 않게 원장님 기기가 설정을 꺼 둠 (예전 코드는 lateAlert===false면 안 보냄)
+// 늦은 학생 목록이 바뀌면(30분 넘는 순간) 홈 다시 그리기
+setInterval(()=>{if(U.role!=='teacher'||U.tab!=='home'||U.sheet||!D.attLoaded)return;const sg=lateNow(TODAY).map(x=>x.s.id).join(',');if(sg!==U.lateSig){U.lateSig=sg;render()}},60000);
+setInterval(()=>{if(U.role==='teacher'&&isOwnerMe()&&D.cfg&&D.cfg.lateAlert!==false&&!U.lateOffing){U.lateOffing=true;updateDoc(doc(db,'config','main'),{lateAlert:false}).catch(()=>{}).finally(()=>{U.lateOffing=false})}},60000);
 setInterval(()=>{if(U.role!=='teacher'||!D.attLoaded||!D.students.length||!D.sched)return;const day=off(0);
   runAlerts(db,{day,nowHm:hm(),students:D.students,att:D.att[day]||{},sched:D.sched,absSids:new Set((D.abs||[]).filter(x=>x.date===day).map(x=>x.sid)),offDay:(D.exams||[]).some(e=>evKind(e)==='off'&&onDay(e,day)),cfg:D.cfg},'app',{
     late:async(s,u,tx)=>{await notifyParent(s.id,tx)},noout:async(l,tx)=>{await sendPush(db,auth,['teacher'],tx,{tag:'noout'})}})},60000);
@@ -1338,6 +1345,9 @@ app.addEventListener('click',async e=>{
   if(a==='msgSel'){U.msgSel=U.msgSel===id?null:id;return render()}
   if(a==='msgDel'&&U.role!=='teacher'){const m=Object.values(D.threads).flat().find(x=>x.id===id);if(!m||m.r)return toast('이미 읽은 메시지는 지울 수 없어요');if(!confirm('이 메시지를 삭제할까요?'))return;U.msgSel=null;await updateDoc(doc(db,'msgs',id),{del:true,delAt:now()});return toast('삭제했어요')}
   if(a==='msgDel'){if(!confirm('이 메시지를 삭제할까요?\n상대방 화면에서도 처음부터 없었던 것처럼 사라져요.'))return;U.msgSel=null;remindCancel(auth,[id]);const mm=Object.values(D.threads).flat().find(x=>x.id===id);await deleteDoc(doc(db,'msgs',id));if(mm&&mm.files)deleteFiles(auth,mm.files.map(x=>x.k));return toast('메시지를 삭제했어요')}
+  if(a==='lateSend'){const s=stu(id);if(!s)return;const ps=(D.members||[]).filter(m=>m.sid===id&&m.rel!=='student'&&m.st==='ok').map(m=>REL[m.rel]);const tx=lateTxt(s,v);
+    if(!confirm(s.name+' 학생 부모님께 등원 확인을 보낼까요?\n\n받는 분: '+(ps.length?ps.join('·'):'앱에 가입한 부모님이 아직 없어요')+'\n\n'+tx))return;
+    await sysP(id,tx);push([id+'|parent'],tx,{title:'등원 확인',tag:'late'});return toast(s.name+' 부모님께 등원 확인을 보냈어요')}
   if(a==='noshow'){const s=stu(id);if(!s)return;const ps=(D.members||[]).filter(m=>m.sid===id&&m.rel!=='student'&&m.st==='ok').map(m=>REL[m.rel]);const tx=noshowTxt(s);
     if(!confirm(s.name+' 학생 부모님께 미등원 안내를 보낼까요?\n\n받는 분: '+(ps.length?ps.join('·'):'앱에 가입한 부모님이 아직 없어요')+'\n\n'+tx))return;
     await sysP(id,tx);push([id+'|parent'],tx,{title:'미등원 안내',tag:'ns'+id});return toast(s.name+' 부모님께 미등원 안내를 보냈어요')}
