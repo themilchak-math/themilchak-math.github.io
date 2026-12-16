@@ -5,6 +5,7 @@ import { leadSummary } from './leads.js';
 import { CLASSES } from './forms.js';
 
 const digits = x => String(x || '').replace(/\D/g, '');
+const now = () => Date.now();
 const GRADES = ['초4', '초5', '초6', '중1', '중2', '중3', '고1', '고2', '고3'];
 const DEF_COURSE = { 초4: '중1-1', 초5: '중1-1', 초6: '중1-1', 중1: '중1-2', 중2: '중2-2', 중3: '중3-2', 고1: '공통수학2', 고2: '대수', 고3: '미적분Ⅰ' };
 const DAYS_IDX = { 월: 0, 화: 1, 수: 2, 목: 3, 금: 4, 토: 5 };
