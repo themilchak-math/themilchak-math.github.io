@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.81.6';
+const ADMIN_VERSION = '2.81.7';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -404,6 +404,9 @@ const p4Of = sid => { const ms = (D.members || []).filter(m => m.sid === sid && 
 async function syncP4() {
   if (!isOwnerMe() || !D.students.length || !D.membersLoaded) return;
   for (const st of D.students) { if (st.left) continue; const want = p4Of(st.id); if (JSON.stringify(want) !== JSON.stringify(st.p4 || [])) await updateDoc(doc(db, 'students', st.id), { p4: want }).catch(e => console.warn('p4', e)); }
+  // 퇴원생 가족 연결 끊기: [퇴원] 버튼 말고 학생명부 표·엑셀로 '퇴원'이 된 경우도 같이 처리
+  const cut = D.members.filter(m => m.st !== 'none' && m.st !== 'block' && (stu(m.sid) || {}).left);
+  if (cut.length) { const b = writeBatch(db); cut.forEach(m => { b.update(doc(db, 'members', m.id), { st: 'block' }); if (m.uid) b.set(doc(db, 'users', m.uid), { sids: arrayRemove(m.sid), ths: arrayRemove(...thsOf(m.sid, m.rel)) }, { merge: true }); }); await b.commit().catch(e => console.warn('leftCut', e)); }
 }
 // 숙제 기한 알림 목록 맞추기 + 하루 한 번 주인 없는 숙제 사진 정리
 let hwT = null; const hwSoon = () => { clearTimeout(hwT); hwT = setTimeout(() => { if (!D.hwLoaded || !D.students.length) return; syncHwReminders(auth, D.hw, D.students, !(D.cfg && D.cfg.hwLate === false)).catch(() => { }); cleanHwOrphans(auth, D.hw).catch(() => { }); }, 4000); };
