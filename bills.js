@@ -26,6 +26,9 @@ export function billCardHtml(b, name, d = new Date()) {
       '<p class="sub" style="margin:8px 0 0;' + (late ? 'color:#e5484d' : '') + '">' + (late ? '매월 4일까지 납부예요. 결제선생 청구서로 납부해 주세요. 이미 내셨다면 확인 후 바로 반영할게요.' : '결제선생 청구서로 4일까지 납부해 주세요.') + '</p>' : '<p class="sub" style="margin:8px 0 0">감사합니다.</p>') + '</div>';
 }
 
+// 새 달로 넘길 때 납부 표시(원비·식대·교재비, 예전 paid)는 지워요: 새 달은 미납으로 시작
+export const unpaidRow = r => { const o = { ...r }; delete o.paid; delete o.paidFee; delete o.paidMeal; delete o.paidBook; return o; };
+
 /* ---------- 납부 안내 계산 (PC 관리자·원장님 폰 앱 공용 — 정산과 같은 계산) ---------- */
 // fin: { 'YYYY-MM': 정산 문서 }, settings: fin/settings, students: 학생 목록
 // 그 달 정산이 아직 없으면 '새 달 만들기'처럼 가장 최근 달 원비를 복사해서 계산만 해요
@@ -34,7 +37,8 @@ export function computeBills({ fin, settings, students, ym }) {
   const months = Object.keys(fin || {}).sort().reverse(); if (!months.length) return [];
   const byId = new Map((students || []).map(s => [s.id, s]));
   const live = r => { const s = r.sid ? byId.get(r.sid) : (students || []).find(x => x.name === r.name); return !s || !s.left; };
-  const m = fin[ym] || { ym, rows: JSON.parse(JSON.stringify((fin[months[0]] || {}).rows || [])).filter(live) };
+  // 아직 안 만든 달은 지난달 줄을 복사해 계산만 하는데, 납부 표시는 새 달로 넘기지 않아요 (미납으로 시작)
+  const m = fin[ym] || { ym, rows: JSON.parse(JSON.stringify((fin[months[0]] || {}).rows || [])).filter(live).map(unpaidRow) };
   const pm = fin[ymPrev(ym)] || {}; const meals = pm.meals || {};
   const books = {}; (pm.rows || []).forEach(r => { const v = +r.bookAmt || 0; if (v && r.name) { const k = r.sid || 'n:' + r.name; books[k] = (books[k] || 0) + v; } });
   const paidK = (r, k) => r[k] || r.paid || '';

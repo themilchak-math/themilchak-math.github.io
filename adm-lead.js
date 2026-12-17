@@ -1,7 +1,7 @@
 // 더밀착수학 관리자 — 정산·진단·상담 (admin.js에서 나눔, 공통 상태·도우미는 admin.js에서 가져옴)
 import { CLASSES } from './forms.js';
 import { adoptForms, enrollLead as enrollFromLead } from './enroll.js';
-import { billYm, computeBills, writeBills } from './bills.js';
+import { billYm, computeBills, unpaidRow, writeBills } from './bills.js';
 import { doc, setDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { leadPhone, leadTodo, stLabel } from './leads.js';
 import { D, TODAY, V, WD, active, chip, db, digits, ds, esc, fail, famSids, fmtD, fmtP, isIOSdev, isOwnerMe, msg, off, pad, sr, stu, tip } from './admin.js';
@@ -275,7 +275,8 @@ function finNewMonth() {
   const ms = finMonths(); let ym;
   if (!ms.length) ym = ymOf(TODAY); else { const [y, mo] = ms[0].split('-').map(Number); ym = mo === 12 ? (y + 1) + '-01' : y + '-' + pad(mo + 1); }
   const prev = ms.length ? D.fin[ms[0]] : null;
-  const rows = prev ? clone(prev.rows).filter(r => { const s = r.sid ? stu(r.sid) : D.students.find(x => x.name === r.name); return !s || !s.left; }) : D.students.filter(s => !s.left).slice(0, FIN_MAX).map(s => ({ name: s.name, sid: s.id, course: '', d: [0, 0, 0, 0, 0, 0], price: '', disc: '', extra: '', book: '', memo: '' }));
+  // 지난달 학생·원비는 복사하되 납부 표시는 넘기지 않아요 (새 달은 미납으로 시작)
+  const rows = prev ? clone(prev.rows).filter(r => { const s = r.sid ? stu(r.sid) : D.students.find(x => x.name === r.name); return !s || !s.left; }).map(unpaidRow) : D.students.filter(s => !s.left).slice(0, FIN_MAX).map(s => ({ name: s.name, sid: s.id, course: '', d: [0, 0, 0, 0, 0, 0], price: '', disc: '', extra: '', book: '', memo: '' }));
   return { ym, rows, meals: {} };
 }
 
