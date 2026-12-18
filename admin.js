@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.81.8';
+const ADMIN_VERSION = '2.82.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -706,7 +706,15 @@ app.addEventListener('click', async e => {
     if (a === 'testReSave') { const p = D.tests.find(x => x.id === id); if (!p) return; const v = x => ((document.getElementById(x) || {}).value || ''); let t; try { t = reData(p, D.tests, { date: off(0), total: v('rN'), wrong: v('rW'), memo: v('rM'), by: TNAME() }); } catch (e) { return toast(e.message); }
       V.reOpen = null; const { nm, later } = await saveTest(t); return toast(nm + ' 오답 다시 풀기 저장 · ' + (later ? '하원할 때 학부모님께 함께 알려요' : '학부모님께 알렸어요')); }
     if (a === 'nvAdd') { const sid = (document.getElementById('nvS') || {}).value, A = (document.getElementById('nvA') || {}).value, B = (document.getElementById('nvB') || {}).value || A, R = ((document.getElementById('nvR') || {}).value || '').trim();
-      if (!sid) return toast('학생을 골라 주세요'); if (!A) return toast('시작 날짜를 골라 주세요'); if (B < A) return toast('끝 날짜가 시작보다 빨라요'); if (!R) return toast('사유를 적어 주세요');
+      if (!sid) return toast('학생을 골라 주세요'); if (!A) return toast('시작 날짜를 골라 주세요'); if (B < A) return toast('끝 날짜가 시작보다 빨라요');
+      if (sid === '__off') { // 교습소 전체 휴무 → 일정(kind off)으로 저장, 모든 가족에게 휴무 안내 (일정 등록의 '교습소 휴무'와 같음)
+        if (A < TODAY) return toast('지난 날짜는 휴무로 등록할 수 없어요');
+        const title = R || '교습소 휴무'; await addDoc(collection(db, 'exams'), { kind: 'off', school: '', title, start: A, end: B, memo: '', ts: now() });
+        const kids = active(); const body = title + ' · ' + fmtD(A) + (B !== A ? ' ~ ' + fmtD(B) : '');
+        if (kids.length) push(kids.flatMap(x => [x.id + '|student', x.id + '|parent']), body, { title: '교습소 휴무 안내', tag: 'exam' });
+        const nr0 = document.getElementById('nvR'); if (nr0) nr0.value = ''; const ns0 = document.getElementById('nvS'); if (ns0) ns0.value = '';
+        return toast('교습소 휴무 등록 · ' + kids.length + '명 가족에게 알림'); }
+      if (!R) return toast('사유를 적어 주세요');
       const r = await addNv({ writeBatch, doc }, db, { sid, from: A, to: B, reason: R, who: TNAME(), uid: auth.currentUser.uid, abs: D.abs });
       const nr = document.getElementById('nvR'); if (nr) nr.value = '';
       return toast((stu(sid) || {}).name + ' 미등원 일정 ' + r.n + '일 등록' + (r.skip ? ' (이미 결석 통보된 ' + r.skip + '일은 그대로)' : '') + (A > B || r.n + r.skip >= NV_MAX ? ' · 한 번에 최대 ' + NV_MAX + '일' : '')); }

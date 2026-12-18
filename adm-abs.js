@@ -3,17 +3,20 @@ import { ACT, BY_SUBJ, CUR, SUBJS, defCourse, subjOf } from './subjects.js';
 import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { nvGroups } from './absplan.js';
 import { D, TODAY, TSUBJS, V, WD, absOf, active, attChip, chip, clsChip, courseOpts, curDay, dayBar, db, ds, esc, expectedToday, fmtD, isIn, isOwnerMe, lastOf, lateLabel, latest, latestIn, off, pad, pending, reqRows, sortLogs, stu, tip, toast, unitPick, unitsOf } from './admin.js';
-import { recentLogs, testCard } from './adm-tests.js';
+import { evKind, recentLogs, testCard } from './adm-tests.js';
 
 /* ---------- 미등원 일정 (원장님·부원장이 기간·사유 등록 → 그 기간 등원 예정·식사 인원에서 빠짐) ---------- */
 function nvCard() {
   const gs = nvGroups(D.abs, TODAY);
   const fr = r => fmtD(r.from) + (r.to !== r.from ? ' ~ ' + fmtD(r.to) + ' <span class="sub">(' + r.ids.length + '일)</span>' : '');
-  return '<section class="card"><h2>미등원 일정' + tip('여행·병원·시험 준비처럼 미리 정해진 미등원을 학생별로 등록해요. 그 기간엔 등원 예정 인원에서 빠지고, 오지 않으니 저녁 식사 명단에도 안 들어가요. 학부모님이 앱에서 알린 결석도 여기 함께 보여요.') + '</h2>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><select id="nvS" style="width:auto"><option value="">학생</option>' + active().map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</select>' +
+  // 교습소 전체 휴무(일정 kind 'off') — 오늘 이후 것만 위에 함께 보여요
+  const offs = D.exams.filter(e => evKind(e) === 'off' && (e.end || e.start) >= TODAY).sort((x, y) => x.start < y.start ? -1 : 1);
+  const offRows = offs.map(e => '<tr style="background:#fff4f4"><td style="width:110px"><b>🏫 교습소 휴무</b></td><td>' + fmtD(e.start) + (e.end && e.end !== e.start ? ' ~ ' + fmtD(e.end) : '') + (e.start <= TODAY ? ' ' + chip('진행 중', 'bad') : '') + '</td><td>' + esc(e.title || '') + (e.memo ? ' <span class="sub">' + esc(e.memo) + '</span>' : '') + '</td><td class="sub">전체 학생</td><td class="r"><button class="btn sm ghost" data-a="exDel" data-id="' + e.id + '">삭제</button></td></tr>').join('');
+  return '<section class="card"><h2>미등원 일정' + tip('여행·병원·시험 준비처럼 미리 정해진 미등원을 학생별로 등록해요. 그 기간엔 등원 예정 인원에서 빠지고, 오지 않으니 저녁 식사 명단에도 안 들어가요. 학부모님이 앱에서 알린 결석도 여기 함께 보여요. 맨 위 [🏫 교습소 전체 휴무]를 고르면 교습소 임시 휴무로 등록돼요: 모든 가족에게 휴무 안내 알림이 가고, 그날은 등원 예정·식사·늦음 알림에서 빠지며 와이파이 자동 등원 대신 승인 요청으로 바뀌어요.') + '</h2>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><select id="nvS" style="width:auto"><option value="">학생</option><option value="__off">🏫 교습소 전체 휴무</option>' + active().map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</select>' +
     '<input type="date" id="nvA" value="' + TODAY + '" style="width:auto"> ~ <input type="date" id="nvB" value="' + TODAY + '" style="width:auto">' +
     '<input id="nvR" placeholder="사유 (예: 가족 여행, 입원, 시험 공부)" maxlength="60" style="flex:1;min-width:200px"><button class="btn sm" data-a="nvAdd">등록</button></div>' +
-    (gs.length ? '<table><tbody>' + gs.map(g => { const st = stu(g.sid) || { name: '?' };
+    (gs.length || offs.length ? '<table><tbody>' + offRows + gs.map(g => { const st = stu(g.sid) || { name: '?' };
       if (V.nvEdit === g.key) return '<tr style="background:var(--soft)"><td style="width:110px"><b>' + esc(st.name) + '</b></td><td colspan="3"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
         (g.from < TODAY ? '<span class="sub">' + fmtD(g.from) + '부터 (지난 날짜는 그대로)</span><input type="hidden" id="nvEA" value="' + g.from + '">' : '<input type="date" id="nvEA" value="' + g.from + '" min="' + TODAY + '" style="width:auto">') +
         ' ~ <input type="date" id="nvEB" value="' + g.to + '" min="' + TODAY + '" style="width:auto"><input id="nvER" value="' + esc(g.reason) + '" maxlength="60" placeholder="사유" style="flex:1;min-width:160px"></div></td>' +
