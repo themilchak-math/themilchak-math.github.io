@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.25.0';
+const APP_VERSION = '2.25.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -351,7 +351,7 @@ function leadCardA(l){
     l.fresh?'<button class="btn sm" data-act="leadOkA" data-id="'+l.id+'">✓ 예약 확인</button>':'',
     liveL(l)&&!(f&&(f.apply||f.st==='remote'))&&(l.pMother||l.pFather)?'<button class="btn sm ghost" data-act="formSmsA" data-w="apply" data-id="'+l.id+'">📝 입학신청서 문자</button>':'',
     liveL(l)&&!(f&&(f.parent||f.st==='remote'))&&(l.pMother||l.pFather)?'<button class="btn sm ghost" data-act="formSmsA" data-w="parent" data-id="'+l.id+'">💬 학부모 설문 문자</button>':'',
-    '<button class="btn sm ghost" data-act="sheet" data-s="leadMemo" data-id="'+l.id+'">✏️ 메모</button>',
+    '<button class="btn sm ghost" data-act="sheet" data-s="leadMemo" data-id="'+l.id+'">✏️ 이름·번호·메모</button>',
     !(f&&f.st==='remote')&&(f&&(f.student||f.parent)||leadHasResult(l))?'<a class="btn sm ghost" href="./brief.html?id='+l.id+(leadHasResult(l)&&!l.share?'&send=1':'')+'" target="_blank">📊 결과 보고서</a>':'',
     l.st==='booked'?'<button class="btn sm ghost" style="color:var(--bad)" data-act="leadNoA" data-id="'+l.id+'">🚫 노쇼·취소</button>':'',
     l.st==='lost'&&l.noshow?'<button class="btn sm ghost" data-act="leadBackA" data-id="'+l.id+'">다시 예약 중으로</button>':'',
@@ -725,7 +725,9 @@ function sheetHtml(){
     '<div style="display:flex;gap:10px"><label class="f" style="flex:1"><span>전체 문제 수</span><input id="tN" type="number" inputmode="numeric" min="1" max="500" placeholder="20"></label><label class="f" style="flex:1"><span>틀린 문제 수</span><input id="tW" type="number" inputmode="numeric" min="0" max="500" placeholder="3"></label></div>'+
     '<label class="f"><span>메모 (선택 · 학부모님도 봐요)</span><input id="tM" maxlength="200" placeholder="예: 서술형 2문제 감점, 계산 실수 주의"></label>'+
     '<p class="sub" style="margin:0 0 10px">저장하면 학부모님께 알림이 가고, 학부모·학생 앱 학습기록에 정답률과 함께 보여요.</p>'}
-  if(t==='leadMemo'){const l=(D.leads||[]).find(x=>x.id===U.leadId)||{};h='<h3>'+esc(l.name||'')+' 상담 메모</h3><label class="f"><span>메모 (통화·상담 내용)</span><textarea id="lmT" rows="4" maxlength="1000" placeholder="예: 어머님 통화, 다음 주 화요일 다시 연락">'+esc(l.memo||'')+'</textarea></label>'+
+  if(t==='leadMemo'){const l=(D.leads||[]).find(x=>x.id===U.leadId)||{};h='<h3>'+esc(l.name||'')+' 상담 메모</h3><label class="f"><span>학생 이름 (보고서에 나와요)</span><input id="lmNm" value="'+esc(l.name||'')+'" maxlength="20"></label>'+
+    '<div style="display:flex;gap:6px"><label class="f" style="flex:1"><span>어머님 번호</span><input id="lmPM" inputmode="numeric" value="'+esc(fmtP(digits(l.pMother)))+'" placeholder="010-0000-0000"></label><label class="f" style="flex:1"><span>아버님 번호</span><input id="lmPF" inputmode="numeric" value="'+esc(fmtP(digits(l.pFather)))+'" placeholder="010-0000-0000"></label></div>'+
+    '<label class="f"><span>메모 (통화·상담 내용)</span><textarea id="lmT" rows="4" maxlength="1000" placeholder="예: 어머님 통화, 다음 주 화요일 다시 연락">'+esc(l.memo||'')+'</textarea></label>'+
     (l.st==='booked'&&!l.remote?'<label class="f"><span>진단 날짜·시간 (바꿀 때만)</span><div style="display:flex;gap:6px"><input type="date" id="lmD" value="'+esc(l.date||'')+'" style="flex:1"><input type="time" id="lmTm" value="'+esc(l.time||'')+'" step="600" style="width:120px"></div></label>':'')+
     '<label class="f"><span>반응</span><select id="lmR"><option value="">-</option>'+LEAD_REACT.map(r=>'<option'+(l.react===r?' selected':'')+'>'+esc(r)+'</option>').join('')+'</select></label>'+
     '<label class="f"><span>다음에 연락할 날</span><input type="date" id="lmN" value="'+esc(l.next||'')+'"></label><p class="sub" style="margin:0">진단 결과(수준·약점·처방) 입력은 PC 진단·상담에서 해요</p>'}
@@ -1552,7 +1554,8 @@ app.addEventListener('submit',async e=>{
     U.sheet=null;U.tf=null;U.logS=t.sid;return toast(nm+' '+t.kind+' 저장 · '+(later?'하원할 때 학부모님께 함께 알려요':'학부모님께 알렸어요'));
   }
   if(U.sheet==='leadMemo'){const l=(D.leads||[]).find(x=>x.id===U.leadId);if(!l){U.sheet=null;return render()}
-    const up={memo:g('lmT').trim(),react:g('lmR'),next:g('lmN'),up:TODAY,fresh:false};if(document.getElementById('lmD')){up.date=g('lmD');up.time=g('lmTm')}
+    const nm=g('lmNm').trim(),pM=digits(g('lmPM')),pF=digits(g('lmPF'));if(!nm)return toast('학생 이름을 적어 주세요');if([pM,pF].some(p=>p&&!/^01\d{8,9}$/.test(p)))return toast('휴대폰 번호를 확인해 주세요');
+    const up={name:nm,pMother:pM,pFather:pF,memo:g('lmT').trim(),react:g('lmR'),next:g('lmN'),up:TODAY,fresh:false};if(document.getElementById('lmD')){up.date=g('lmD');up.time=g('lmTm')}
     await updateDoc(doc(db,'leads',l.id),up);U.sheet=null;return toast('저장했어요');
   }
   if(U.sheet==='nv'&&U.nvEdit){const g0=nvGroups(D.abs,TODAY).find(x=>x.key===U.nvEdit);if(!g0){U.sheet=null;return render()}

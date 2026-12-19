@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.84.0';
+const ADMIN_VERSION = '2.84.1';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -887,6 +887,10 @@ app.addEventListener('submit', async e => {
       const l = D.leads.find(x => x.id === V.editId); if (!l) return;
       const goWin = e.submitter && e.submitter.dataset.go ? window.open('about:blank', '_blank') : null;
       const rec = { date: g('ldD') || TODAY, school: g('ldS').trim(), level: g('ldLv').trim(), rec: g('ldRec').trim(), strong: g('ldStr').trim(), weak: g('ldWk').trim(), course: g('ldCo').trim(), score: g('ldSc').trim(), pts: g('ldPts').trim(), mins: g('ldMin').trim(), logic: LOGIC.filter((x, i) => (document.getElementById('ldLg' + i) || {}).checked), stuck: g('ldStk'), sum: g('ldSum').trim(), book: g('ldBk').trim(), fix: g('ldFix').trim(), talk: g('ldTalk').trim(), memo: g('ldM').trim(), react: g('ldRe'), next: g('ldNx'), quick: true, fresh: false, noshow: false, up: TODAY };
+      const nm = g('ldN').trim(), pM = digits(g('p_ldM')), pF = digits(g('p_ldF')); // 이름·학부모 번호도 여기서 고쳐요
+      if (!nm) { if (goWin) goWin.close(); return toast('학생 이름을 적어 주세요'); }
+      if ([pM, pF].some(p => p && !/^01\d{8,9}$/.test(p))) { if (goWin) goWin.close(); return toast('휴대폰 번호를 확인해 주세요'); }
+      Object.assign(rec, { name: nm, grade: g('ldG') || l.grade || '', pMother: pM, pFather: pF });
       if (!leadHasResult(rec)) { if (goWin) goWin.close(); return toast('점수나 소견을 하나 이상 적어 주세요'); }
       if (l.st === 'booked' || l.st === 'lost') rec.st = 'done';
       try { await updateDoc(doc(db, 'leads', l.id), rec); } catch (er) { if (goWin) goWin.close(); throw er; }

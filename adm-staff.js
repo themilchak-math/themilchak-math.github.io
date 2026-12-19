@@ -117,6 +117,9 @@ function modalHtml() {
     const inp = (id, v, ph, ex) => '<input id="' + id + '" value="' + esc(v || '') + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + (ex || '') + '>';
     return '<div class="mbg" data-a="close"><form class="modal wide" id="leadQF"><h2>⚡ ' + esc(l.name) + ' 테스트 + 대화 상담 → 바로 보고서</h2>' +
       '<p class="sub" style="margin:0 0 8px">학생·학부모 설문 없이 <b>진단 테스트 + 어머님과 대화 상담</b>만 한 경우예요. 결과와 상담 내용을 적고 [저장하고 보고서 보내기]를 누르면 보고서 화면이 열리고, 위쪽 [💬 문자로 보내기]로 어머님(' + esc(fmtP(l.pMother || l.pFather || '') || '번호 없음') + ')께 바로 보낼 수 있어요. 등록하시면 카드의 [📝 입학신청서 문자]로 신청서만 받으면 돼요.</p>' +
+      '<div class="row2"><label>학생 이름 <span class="sub" style="font-weight:400">(보고서에 나와요)</span>' + inp('ldN', l.name, '예: 홍길동') + '</label><label>학년<select id="ldG">' + GRADES.map(g => opt(g, l.grade || '중1')).join('') + '</select></label></div>' +
+      '<div class="row2"><label>어머님 번호' + inp('p_ldM', fmtP(l.pMother || ''), '010-0000-0000', ' inputmode="numeric"') + '</label><label>아버님 번호' + inp('p_ldF', fmtP(l.pFather || ''), '010-0000-0000', ' inputmode="numeric"') + '</label></div>' +
+      '<p class="sub" style="margin:-2px 0 6px">보고서 문자는 어머님 번호로, 없으면 아버님 번호로 가요.</p>' +
       '<div class="row2"><label>진단 날짜<input type="date" id="ldD" value="' + esc(l.date || TODAY) + '"></label><label>학교 (선택)' + inp('ldS', l.school, '예: 한백중') + '</label></div>' +
       testFields(l, inp) +
       '<h3 style="margin:14px 0 6px">대화 상담 <span class="sub" style="font-weight:400">(원장님만 봐요 · 보고서에 안 나와요)</span></h3>' +
