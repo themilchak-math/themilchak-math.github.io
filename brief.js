@@ -17,7 +17,7 @@ const v = x => { const t = ans(x); return t ? esc(t) : '<span class="empty">—<
 let L = null, F = null;
 
 const head = (title, sub) => '<div class="hd"><img src="./icon-192.png?v=2" alt=""><div><h1>' + title + '</h1><small>더(The)밀착수학교습소 · 소수정예 1:1 밀착 수학</small></div><div class="r"><div class="who">' + esc(L.name) + '<span>' + esc([(F && F.apply && F.apply.school) || L.school, (F && F.apply && F.apply.grade) || L.grade].filter(Boolean).join(' ')) + '</span></div>' + esc(sub || '') + '</div></div>';
-const foot = () => '<div class="foot"><span>더(The)밀착수학교습소 · 화성시 동탄구 영천동 · 010-4318-0075</span><span>원장 김동진</span></div>';
+const foot = () => '<div class="foot"><span>더(The)밀착수학교습소 · 화성시 동탄구 영천동 · <a href="tel:01043180075">010-4318-0075</a></span><span>원장 김동진</span></div>';
 
 /* ---------- 결과 브리핑 ---------- */
 function brief() {
@@ -53,9 +53,9 @@ function applyBox(N) {
   if (F && F.apply) return '<div class="sec noprint"><h2>' + N() + '입학신청서</h2><div class="box">✓ 입학신청서가 접수됐어요. 교습비 결제 안내(결제선생 청구서)를 보내 드릴게요.</div></div>';
   const u = applyUrl();
   return '<div class="sec apply-cta"><h2>' + N() + '함께하기로 하셨다면</h2><div class="box hl" style="text-align:center;padding:16px 12px">' +
-    '<p style="margin:0 0 10px">아래 버튼을 눌러 <b>입학신청서</b>를 작성해 주세요. (약 5분)<br><span class="mut" style="font-size:13px">반, 희망 요일, 등원 시각을 고르고 서명하시면 접수돼요. 접수되면 교습비 결제 안내를 보내 드려요.</span></p>' +
+    '<p style="margin:0 0 10px">아래 버튼을 눌러 <b>입학신청서</b>를 작성해 주세요. <span style="white-space:nowrap">(약 5분)</span><br><span class="mut" style="font-size:13px">반, 희망 요일, 등원 시각을 고르고 서명하시면 접수돼요. 접수되면 교습비 결제 안내를 보내 드려요.</span></p>' +
     (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener" style="display:inline-block;background:#1f4fd8;color:#fff;font-weight:700;padding:12px 22px;border-radius:12px;text-decoration:none">📝 입학신청서 작성하기</a>' : '<span class="mut">[보내기]를 누르면 신청서 링크가 여기에 만들어져요</span>') +
-    '<p class="mut" style="margin:10px 0 0;font-size:13px">더 고민해 보셔도 괜찮아요. 궁금한 점은 010-4318-0075로 편하게 연락 주세요.</p></div></div>';
+    '<p class="mut" style="margin:10px 0 0;font-size:13px">더 고민해 보셔도 괜찮아요. 궁금한 점은 <a class="tel" href="tel:01043180075">010-4318-0075</a>로 편하게 연락 주세요.</p></div></div>';
 }
 
 /* ---------- 입학신청서 출력 ---------- */
@@ -129,8 +129,12 @@ const msg = t => { app.innerHTML = '<div class="msg">' + t + '</div>'; };
 if (SID) {
   getDoc(doc(db, 'shares', SID)).then(d => { const x = d.exists() ? d.data() : null;
     if (!x || !x.html) return msg('브리핑을 찾을 수 없어요. 링크를 다시 확인해 주세요.');
-    document.title = (x.name || '') + ' · 정밀진단 결과 브리핑 · 더밀착수학';
-    app.innerHTML = '<div class="tool view"><b>더밀착수학 · 정밀진단 결과 브리핑</b><button class="pr" onclick="print()">🖨 저장·인쇄</button></div>' + x.html;
+    document.title = (x.name || '') + ' 상담 분석 결과 · 더밀착수학';
+    app.innerHTML = '<div class="tool view"><b>더밀착수학 · ' + esc(x.name || '') + ' 상담 분석 결과</b><button class="pr" onclick="print()">🖨 저장·인쇄</button></div>' + x.html;
+    // 폰에서 끝까지 내리지 않아도 되게: 아래에 [입학신청서 작성하기]·[전화] 고정, 맨 아래 신청서 칸이 보이면 숨김
+    const cta = app.querySelector('.apply-cta a[href*="w=apply"]');
+    if (cta) { const bar = document.createElement('div'); bar.className = 'applybar'; bar.innerHTML = '<a class="call" href="tel:01043180075">📞 전화</a><a href="' + esc(cta.getAttribute('href')) + '" target="_blank" rel="noopener">📝 입학신청서 작성하기</a>'; document.body.appendChild(bar); document.body.classList.add('hasbar');
+      if ('IntersectionObserver' in window) new IntersectionObserver(es => es.forEach(e => bar.classList.toggle('hide', e.isIntersecting))).observe(app.querySelector('.apply-cta')); }
   }).catch(() => msg('링크 기간(90일)이 지났거나 열 수 없는 주소예요.<br>교습소(010-4318-0075)로 연락 주시면 다시 보내드릴게요.'));
 } else
 onAuthStateChanged(auth, u => {
