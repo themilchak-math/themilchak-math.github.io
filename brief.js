@@ -7,7 +7,7 @@ import { firebaseConfig } from './firebase-config.js';
 import { PARENT, STUDENT, COMPARE, CLASSES, RULES, CONSENT, ans } from './forms.js';
 
 const fb = initializeApp(firebaseConfig); const auth = getAuth(fb); const db = getFirestore(fb);
-const P = new URLSearchParams(location.search); const ID = P.get('id') || ''; const SID = P.get('s') || ''; let VIEW = P.get('doc') || 'brief';
+const P = new URLSearchParams(location.search); const ID = P.get('id') || ''; const SID = P.get('s') || ''; let VIEW = P.get('doc') || 'brief'; const SEND = P.get('send') === '1'; // 관리자 [⚡ 바로 보고서]에서 열면 보내기 칸을 눈에 띄게
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtP = d => { d = String(d || '').replace(/\D/g, ''); return d.length === 11 ? d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7) : d; };
@@ -74,7 +74,7 @@ function render() {
   if (!L) return;
   const t = [['brief', '결과 브리핑'], ['all', '설문 전체 답변'], ['apply', '입학신청서']];
   app.innerHTML = '<div class="tool"><b>' + esc(L.name) + ' · 상담 자료</b>' + t.map(([k, n]) => '<button data-v="' + k + '" class="' + (VIEW === k ? 'on' : '') + '">' + n + '</button>').join('') + '<button class="pr" data-v="print">🖨 인쇄 · PDF</button></div>' +
-    (VIEW === 'brief' ? '<div class="send"><div><b>📨 학부모님께 결과 브리핑 보내기</b><small>아래 화면 그대로 어머님 폰에서 열려요 (로그인 없이 · 90일 동안). 내용을 고친 뒤에는 다시 보내기를 누르면 최신 내용으로 바뀌어요.</small></div>' +
+    (VIEW === 'brief' ? '<div class="send' + (SEND && !L.share ? ' go' : '') + '"><div>' + (SEND && !L.share ? '<b style="color:#e5484d">① 아래 보고서 내용을 확인하고 → ② [💬 문자로 보내기]를 누르세요</b><br>' : '') + '<b>📨 학부모님께 결과 브리핑 보내기</b><small>아래 화면 그대로 어머님 폰에서 열려요 (로그인 없이 · 90일 동안). 내용을 고친 뒤에는 다시 보내기를 누르면 최신 내용으로 바뀌어요.</small></div>' +
       '<button data-s="sms">💬 문자로 보내기' + (sendTo() ? ' <small>' + esc(fmtP(sendTo())) + '</small>' : '') + '</button><button data-s="copy">📋 문구+링크 복사</button><button data-s="url">🔗 주소만 복사</button>' +
       (L.share ? '<span class="sent">✓ 보낸 링크 있음' + (L.shareAt ? ' · ' + esc(L.shareAt) : '') + '</span>' : '') + '</div>' : '') +
     (VIEW === 'apply' ? applyDoc() : VIEW === 'all' ? allAns() : brief());
@@ -83,7 +83,7 @@ function render() {
 const BASE = 'https://themilchak-math.github.io/brief.html';
 const sendTo = () => String(L.pMother || L.pFather || '').replace(/\D/g, '');
 const shareUrl = tok => BASE + '?s=' + tok;
-const sendText = tok => '[더밀착수학교습소] ' + L.name + ' 학생 정밀진단 결과 안내\n\n안녕하세요, 더밀착수학교습소입니다.\n' + L.name + ' 학생 정밀진단 결과 브리핑을 보내드려요.\n진단 점수, 풀이 습관, 어머님과 아이가 본 모습, 맞춤 학습 처방을 한 장에 정리했어요.\n\n▶ ' + shareUrl(tok) + '\n\n천천히 읽어 보시고 궁금하신 점은 편하게 연락 주세요.\n☎ 010-4318-0075\n※ 링크는 90일 동안 열려요.';
+const sendText = tok => '[더밀착수학교습소] ' + L.name + ' 학생 정밀진단 결과 안내\n\n안녕하세요, 더밀착수학교습소입니다.\n' + L.name + ' 학생 정밀진단 결과 브리핑을 보내드려요.\n' + (F && (F.parent || F.student) ? '진단 점수, 풀이 습관, 어머님과 아이가 본 모습, 맞춤 학습 처방을 한 장에 정리했어요.' : '진단 점수, 풀이 습관, 맞춤 학습 처방을 한 장에 정리했어요.') + '\n\n▶ ' + shareUrl(tok) + '\n\n천천히 읽어 보시고 궁금하신 점은 편하게 연락 주세요.\n☎ 010-4318-0075\n※ 링크는 90일 동안 열려요.';
 const newTok = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 26);
 const today = () => { const d = new Date(); return (d.getMonth() + 1) + '/' + d.getDate(); };
 async function publish() {

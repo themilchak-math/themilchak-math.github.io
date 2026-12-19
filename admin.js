@@ -10,7 +10,7 @@ import { createTyping, TYPING_CSS, typingHtml } from './typing.js';
 import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from './meal.js';
 import { CLASSES } from './forms.js';
 import { enrollLead as enrollFromLead, adoptForms } from './enroll.js';
-import { LEAD_SRC, LEAD_ST, LEAD_REACT, stLabel, leadPhone, leadTodo, leadSummary } from './leads.js';
+import { LEAD_SRC, LEAD_ST, LEAD_REACT, stLabel, leadHasResult, leadPhone, leadTodo, leadSummary } from './leads.js';
 import { callOpen, hh, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { nvGroups, addNv, delNv, editNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.82.0';
+const ADMIN_VERSION = '2.83.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -615,6 +615,12 @@ app.addEventListener('click', async e => {
     if (a === 'billCopy') { const l = D.leads.find(x => x.id === id); const b = l && billOf(l); if (!b || !b.amt) return; const t = String(b.amt); try { await navigator.clipboard.writeText(t); toast(won(b.amt) + '원 복사했어요 · 결제선생 청구 금액에 붙여넣으세요'); } catch (e) { prompt('청구 금액', t); } return; }
     if (a === 'billSent') { await updateDoc(doc(db, 'leads', id), { billSent: TODAY, up: TODAY }); return toast('청구서 보냄 · 결제가 들어오면 [✓ 납부 완료]를 누르세요. 학생 등록이 자동으로 돼요'); }
     if (a === 'leadT') { V.leadT = v; return render(); }
+    if (a === 'leadNoshow') { const l = D.leads.find(x => x.id === id); if (!l) return;
+      if (V.confirmNoshow !== id) { V.confirmNoshow = id; render(); setTimeout(() => { if (V.confirmNoshow === id) { V.confirmNoshow = null; render(); } }, 4000); return; }
+      V.confirmNoshow = null; await updateDoc(doc(db, 'leads', id), { st: 'lost', noshow: true, fresh: false, up: TODAY });
+      if (l.tok && D.forms[l.tok] && D.forms[l.tok].st === 'open') await updateDoc(doc(db, 'forms', l.tok), { st: 'closed', up: Date.now() }).catch(() => { });
+      return toast(l.name + ' · 노쇼·취소로 정리했어요 (등록률에서 빠져요 · [등록 안 함·노쇼] 탭에서 [다시 진행])'); }
+    if (a === 'leadReopen') { const l = D.leads.find(x => x.id === id); if (l && l.noshow) { await updateDoc(doc(db, 'leads', id), { st: leadHasResult(l) ? 'done' : 'booked', noshow: false, up: TODAY }); return toast(l.name + ' · 다시 예약 중으로 옮겼어요 · 날짜는 [기록]에서 고쳐요'); } }
     if (a === 'leadLost' || a === 'leadReopen') { const l = D.leads.find(x => x.id === id); if (!l) return; await updateDoc(doc(db, 'leads', id), { st: a === 'leadLost' ? 'lost' : 'done', up: TODAY }); if (a === 'leadLost' && l.tok && D.forms[l.tok] && D.forms[l.tok].st === 'open') await updateDoc(doc(db, 'forms', l.tok), { st: 'closed', up: Date.now() }).catch(() => { }); return toast(l.name + (a === 'leadLost' ? ' · 등록 안 함으로 정리했어요' : ' · 다시 진행 중으로 옮겼어요')); }
     if (a === 'leadDel') { if (!isOwnerMe()) return toast('삭제는 원장님만 할 수 있어요'); { const l0 = D.leads.find(x => x.id === id); const why = l0 && leadDelWhen(l0); if (why) return toast(why); } if (V.confirmLeadDel !== id) { V.confirmLeadDel = id; render(); setTimeout(() => { if (V.confirmLeadDel === id) { V.confirmLeadDel = null; render(); } }, 4000); return; } V.confirmLeadDel = null; { const l = D.leads.find(x => x.id === id); if (l && l.tok && l.st !== 'enrolled') await deleteDoc(doc(db, 'forms', l.tok)).catch(() => { }); if (l && l.share) await deleteDoc(doc(db, 'shares', l.share)).catch(() => { }); } await deleteDoc(doc(db, 'leads', id)); V.modal = null; V.editId = null; render(); return toast('진단 기록을 삭제했어요'); }
     if (a === 'mealT') { const k = el.dataset.k; if (V.mealNo.has(k)) V.mealNo.delete(k); else V.mealNo.add(k); return render(); }
@@ -876,6 +882,17 @@ app.addEventListener('submit', async e => {
       const wasEdit = !!V.bEdit; ['bT', 'bB', 'bD'].forEach(x => { document.getElementById(x).value = ''; }); V.bf = []; V.bl = []; V.bKeep = []; V.bEdit = null; V.bBusy = ''; V.usage = null; V.usageLoad = 0; render(); { const nt = document.getElementById('bNoti'); if (nt) nt.checked = true; }
       return toast(catLabel(cat) + (wasEdit ? ' 글을 수정했어요' : ' 글을 올렸어요') + (files.length ? (wasEdit ? ' (새 첨부 ' : ' (첨부 ') + files.length + '개)' : '') + (noti ? ' · 알림 보냄' : ' · 알림 없이'));
     }
+    if (f === 'leadQF') { // ⚡ 테스트 결과만 적고 바로 보고서
+      const l = D.leads.find(x => x.id === V.editId); if (!l) return;
+      const goWin = e.submitter && e.submitter.dataset.go ? window.open('about:blank', '_blank') : null;
+      const rec = { date: g('ldD') || TODAY, school: g('ldS').trim(), level: g('ldLv').trim(), rec: g('ldRec').trim(), strong: g('ldStr').trim(), weak: g('ldWk').trim(), course: g('ldCo').trim(), score: g('ldSc').trim(), pts: g('ldPts').trim(), mins: g('ldMin').trim(), logic: LOGIC.filter((x, i) => (document.getElementById('ldLg' + i) || {}).checked), stuck: g('ldStk'), sum: g('ldSum').trim(), book: g('ldBk').trim(), fix: g('ldFix').trim(), quick: true, fresh: false, noshow: false, up: TODAY };
+      if (!leadHasResult(rec)) { if (goWin) goWin.close(); return toast('점수나 소견을 하나 이상 적어 주세요'); }
+      if (l.st === 'booked' || l.st === 'lost') rec.st = 'done';
+      try { await updateDoc(doc(db, 'leads', l.id), rec); } catch (er) { if (goWin) goWin.close(); throw er; }
+      V.modal = null; V.editId = null; render();
+      if (goWin) { goWin.location.href = './brief.html?id=' + l.id + '&send=1'; return toast('저장했어요 · 열린 보고서 화면 위쪽 [💬 문자로 보내기]를 누르세요'); }
+      return toast(l.name + ' 테스트 결과를 저장했어요 · 카드의 [📊 결과 보고서]로 언제든 보낼 수 있어요');
+    }
     if (f === 'leadF') {
       const goWin = !V.editId && e.submitter && e.submitter.dataset.go ? window.open('about:blank', '_blank') : null;
       const name = g('ldN').trim(); if (!name) return toast('학생 이름을 적어 주세요');
@@ -883,6 +900,7 @@ app.addEventListener('submit', async e => {
       if ([pM, pF, pS].some(p => p && !/^01\d{8,9}$/.test(p))) return toast('휴대폰 번호를 확인해 주세요');
       const rec = { name, grade: g('ldG'), school: g('ldS').trim(), src: g('ldSrc'), pMother: pM, pFather: pF, pStudent: pS, date: g('ldD'), time: g('ldT'), level: g('ldLv').trim(), rec: g('ldRec').trim(), strong: g('ldStr').trim(), weak: g('ldWk').trim(), course: g('ldCo').trim(), score: g('ldSc').trim(), pts: g('ldPts').trim(), mins: g('ldMin').trim(), logic: LOGIC.filter((x, i) => (document.getElementById('ldLg' + i) || {}).checked), stuck: g('ldStk'), sum: g('ldSum').trim(), book: g('ldBk').trim(), fix: g('ldFix').trim(), memo: g('ldM').trim(), react: g('ldRe'), next: g('ldNx'), up: TODAY };
       rec.fresh = false; let st = g('ldSt') || 'booked'; if (st === 'booked' && (rec.level || rec.weak || rec.strong || rec.rec || rec.react || rec.pts || rec.sum)) st = 'done'; rec.st = st;
+      if (V.editId) { const l0 = D.leads.find(x => x.id === V.editId); rec.noshow = st === 'lost' && !!(l0 && l0.noshow); }
       if (V.editId) await updateDoc(doc(db, 'leads', V.editId), rec);
       else { if (!pM || !pS) { if (goWin) goWin.close(); return toast('어머님 번호와 학생 번호를 적어 주세요'); }
         const keep = ['name', 'grade', 'src', 'pMother', 'pStudent', 'date', 'time', 'st', 'up']; const r0 = Object.fromEntries(keep.map(k => [k, rec[k] ?? ''])); r0.st = 'booked';

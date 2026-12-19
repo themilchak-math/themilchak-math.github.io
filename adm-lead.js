@@ -3,7 +3,7 @@ import { CLASSES } from './forms.js';
 import { adoptForms, enrollLead as enrollFromLead } from './enroll.js';
 import { billYm, computeBills, unpaidRow, writeBills } from './bills.js';
 import { doc, setDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import { leadPhone, leadTodo, stLabel } from './leads.js';
+import { leadHasResult, leadPhone, leadStLabel, leadTodo } from './leads.js';
 import { D, TODAY, V, WD, active, chip, db, digits, ds, esc, fail, famSids, fmtD, fmtP, isIOSdev, isOwnerMe, msg, off, pad, sr, stu, tip } from './admin.js';
 import { addYear, docLinks } from './adm-students.js';
 
@@ -125,12 +125,16 @@ function payRow(l, dash) {
   if (dash) return '<div class="row" style="flex-wrap:wrap;gap:6px"><div class="grow"><b>' + esc(l.name) + '</b> <span class="sub">' + esc(l.grade || '') + '</span><div class="sub">' + msg + ' · ' + info + '</div></div>' + btns + '</div>';
   return '<div class="payx"><div class="sub">' + msg + ' · ' + info + '</div><div class="bar" style="margin:6px 0 0">' + btns + '</div></div>';
 }
+// 상담이 사람마다 달라서: 설문·입학신청서 없이 테스트 결과만 적고 바로 결과 보고서(브리핑)를 보내는 짧은 길
+const quickBtn = (l, cls) => '<button type="button" class="btn ' + cls + (cls === 'sm' ? '' : ' ghost') + '" data-a="modal" data-v="leadQ" data-id="' + l.id + '" title="설문 없이 테스트 결과만 적고 바로 학부모님께 보고서를 보내요">⚡ 테스트 결과 → 바로 보고서</button>';
+// 노쇼·예약 취소: 진단 예약만 하고 안 온 기록 정리 (등록률에서 빠짐 · [다시 진행]으로 되돌림)
+const noshowBtn = l => '<button type="button" class="btn xs ghost danger" data-a="leadNoshow" data-id="' + l.id + '"' + (V.confirmNoshow === l.id ? ' style="background:var(--acc);color:#fff"' : '') + ' title="예약하고 안 오셨거나 취소하셨을 때">' + (V.confirmNoshow === l.id ? '한 번 더 누르면 노쇼·취소' : '🚫 노쇼·취소') + '</button>';
 function leadDash() {
   const t = leadTodo(D.leads, TODAY, off(1)); const pay = payLeads(); t.remote = t.remote.filter(l => !pay.includes(l)); if (!t.n && !pay.length) return '';
   const row = (l, sub) => '<div class="row" style="flex-wrap:wrap;gap:6px"><div class="grow"><b>' + esc(l.name) + '</b> <span class="sub">' + esc(l.grade || '') + ' ' + esc(l.school || '') + '</span><div class="sub">' + sub + '</div></div>' + leadTel(l) + '<button class="btn xs" data-a="modal" data-v="lead" data-id="' + l.id + '">기록</button></div>';
   return '<section class="card hl"><h2>🔎 진단·상담</h2>' +
     t.soon.map(l => row(l, (l.date === TODAY ? '<b>오늘</b> ' : '내일 ') + (l.time || '') + ' 정밀진단 예약 · ' + esc(l.src || ''))).join('') +
-    t.late.map(l => row(l, fmtD(l.date) + ' 진단 · <b style="color:var(--warn)">결과를 아직 안 적었어요</b>')).join('') +
+    t.late.map(l => '<div class="row" style="flex-wrap:wrap;gap:6px"><div class="grow"><b>' + esc(l.name) + '</b> <span class="sub">' + esc(l.grade || '') + ' ' + esc(l.school || '') + '</span><div class="sub">' + fmtD(l.date) + ' 진단 · <b style="color:var(--warn)">결과를 아직 안 적었어요</b> · 안 왔으면 [노쇼]</div></div>' + leadTel(l) + quickBtn(l, 'xs') + noshowBtn(l) + '<button class="btn xs ghost" data-a="modal" data-v="lead" data-id="' + l.id + '">기록</button></div>').join('') +
     (t.fresh || []).map(l => row(l, '<b style="color:var(--pri)">📅 학부모님이 진단을 신청했어요</b>' + (l.date ? ' · 희망 ' + fmtD(l.date) + ' ' + (l.time || '') : '') + ' · 날짜 확정 후 [기록]에서 저장')).join('') +
     t.remote.map(l => row(l, '<b style="color:var(--pri)">📝 비대면 입학신청서가 들어왔어요</b> · [진단·상담]에서 확인 후 등록 처리')).join('') +
     pay.map(l => payRow(l, true)).join('') +
@@ -147,15 +151,16 @@ function pLeads() {
   const groups = { open: all.filter(l => l.st === 'booked' || l.st === 'done'), enrolled: all.filter(l => l.st === 'enrolled'), lost: all.filter(l => l.st === 'lost'), all };
   const ord = l => l.st === 'booked' ? '0' + (l.date || '9') : l.st === 'done' ? '1' + (l.next || '9') : '2' + String(9e15 - (l.ts || 0));
   const list = groups[t].slice().sort((a, b) => ord(a).localeCompare(ord(b)));
-  const ym = TODAY.slice(0, 7); const mon = all.filter(l => (l.date || '').startsWith(ym) && l.st !== 'booked'); const monE = mon.filter(l => l.st === 'enrolled').length;
-  const tot = all.filter(l => l.st === 'enrolled' || l.st === 'lost'); const totE = tot.filter(l => l.st === 'enrolled').length;
+  const ym = TODAY.slice(0, 7); const mon = all.filter(l => (l.date || '').startsWith(ym) && l.st !== 'booked' && !l.noshow); const monE = mon.filter(l => l.st === 'enrolled').length;
+  const nsN = all.filter(l => l.noshow && (l.date || '').startsWith(ym)).length;
+  const tot = all.filter(l => l.st === 'enrolled' || (l.st === 'lost' && !l.noshow)); const totE = tot.filter(l => l.st === 'enrolled').length;
   const old = all.filter(leadExpired);
   const stc = { booked: 'pri', done: 'warn', enrolled: 'ok', lost: '' };
-  const tabs = '<div class="seg">' + ['open', 'enrolled', 'lost', 'all'].map(k => '<button class="' + (t === k ? 'on' : '') + '" data-a="leadT" data-v="' + k + '">' + { open: '진행 중', enrolled: '등록함', lost: '등록 안 함', all: '전체' }[k] + ' <b>' + groups[k].length + '</b></button>').join('') + '</div>';
+  const tabs = '<div class="seg">' + ['open', 'enrolled', 'lost', 'all'].map(k => '<button class="' + (t === k ? 'on' : '') + '" data-a="leadT" data-v="' + k + '">' + { open: '진행 중', enrolled: '등록함', lost: '등록 안 함·노쇼', all: '전체' }[k] + ' <b>' + groups[k].length + '</b></button>').join('') + '</div>';
   // 한 학생 = 카드 한 장: 위(누구·언제·상태) / 가운데(진단 결과) / 아래(지금 할 일 버튼 하나 + 나머지는 작게)
   const card = l => {
     const f = formOf(l); const live = l.st === 'booked' || l.st === 'done';
-    const st = chip(l.remote && l.st === 'booked' ? '신청서 접수' : l.selfBook && l.st === 'booked' ? (l.date ? '희망 ' : '') + '예약 신청' : stLabel(l.st), stc[l.st]) + (l.fresh ? ' ' + chip('새 신청', 'warn') : '');
+    const st = chip(l.remote && l.st === 'booked' ? '신청서 접수' : l.selfBook && l.st === 'booked' ? (l.date ? '희망 ' : '') + '예약 신청' : leadStLabel(l), l.noshow ? 'bad' : stc[l.st]) + (l.fresh ? ' ' + chip('새 신청', 'warn') : '');
     const res = [l.level && '수준 ' + l.level, l.weak && '약점 ' + l.weak, l.rec && '추천 ' + l.rec].filter(Boolean).join(' · ');
     // 지금 할 일(파란 버튼 하나)
     let main = '';
@@ -167,12 +172,15 @@ function pLeads() {
     }
     const sub = [];
     if (live && f && f.st !== 'remote') { if (l.st !== 'booked') sub.push('<a class="btn xs ghost" target="_blank" href="' + esc(formUrl(l.tok)) + '">📋 태블릿</a>'); sub.push('<a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + '" title="브리핑 화면에서 문자·링크로 학부모님께 보낼 수 있어요">📊 결과 브리핑 · 보내기</a>' + (l.share ? ' ' + chip('브리핑 보냄' + (l.shareAt ? ' ' + l.shareAt : ''), 'ok') : '')); if (f.apply) sub.push('<a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + '&doc=apply">🖨 신청서</a>'); }
+    if (live && !(f && f.st === 'remote')) sub.unshift(quickBtn(l, l.st === 'booked' ? 'sm' : 'xs'));
+    if (live && !(f && f.st === 'remote') && !f && leadHasResult(l)) sub.push('<a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + '&send=1">📊 결과 보고서 · 보내기</a>' + (l.share ? ' ' + chip('보고서 보냄' + (l.shareAt ? ' ' + l.shareAt : ''), 'ok') : ''));
     if (live && !(f && f.st === 'remote')) sub.push(smsBtns(l, 'xs'));
     if (!live && f) sub.push(docLinks(l, 'xs'));
     if (!main.includes('상담 기록')) sub.push('<button class="btn xs ghost" data-a="modal" data-v="lead" data-id="' + l.id + '">✏️ 기록</button>');
     const end = [];
     const pb = live && billOf(l);
     if (live && isOwnerMe()) end.push(pb ? '<button class="btn xs ghost" data-a="leadEnroll" data-id="' + l.id + '" title="현금 등 결제선생 밖에서 받은 경우">결제 없이 등록</button>' : l.st === 'done' ? '<button class="btn sm" style="background:var(--ok)" data-a="leadEnroll" data-id="' + l.id + '">✓ 등록 처리</button>' : '<button class="btn xs ghost" data-a="leadEnroll" data-id="' + l.id + '">등록 처리</button>');
+    if (l.st === 'booked') end.push(noshowBtn(l));
     if (live) end.push('<button class="btn xs ghost" data-a="leadLost" data-id="' + l.id + '">등록 안 함</button>');
     if (l.st === 'lost') end.push('<button class="btn xs ghost" data-a="leadReopen" data-id="' + l.id + '">다시 진행</button>');
     end.push(leadDelBtn(l, 'xs'));
@@ -184,7 +192,7 @@ function pLeads() {
   };
   return '<h1>진단·상담' + tip('무료 정밀진단 예약 → 진단 결과·상담 기록 → 등록하면 학생으로 바로 넘어가요') + '</h1>' +
     '<div class="bar"><button class="btn" data-a="modal" data-v="lead">+ 진단 직접 입력</button><span class="grp"><span class="sub">예약 신청 링크</span><a class="btn sm ghost" href="' + esc(bookSms()) + '" title="어머님께 진단 예약 신청 링크를 문자로 보내요">💬 문자로 보내기</a><button class="btn sm ghost" data-a="bookCopy" title="카톡·블로그 등에 붙여넣기">🔗 복사</button></span><button class="btn sm ghost" data-a="guidePrint">🖨 교습소 안내문 인쇄</button></div>' +
-    '<div class="bar">' + tabs + '<span style="flex:1"></span><span class="sub">이번 달 진단 ' + mon.length + '건 · 등록 ' + monE + '건' + (tot.length ? ' · 누적 등록률 ' + Math.round(totE / tot.length * 100) + '%' : '') + '</span></div>' +
+    '<div class="bar">' + tabs + '<span style="flex:1"></span><span class="sub">이번 달 진단 ' + mon.length + '건 · 등록 ' + monE + '건' + (tot.length ? ' · 누적 등록률 ' + Math.round(totE / tot.length * 100) + '%' : '') + (nsN ? ' · 노쇼·취소 ' + nsN + '건' : '') + '</span></div>' +
     (list.length ? list.map(card).join('') : '<section class="card"><p class="empty">' + (t === 'open' ? '진행 중인 진단이 없어요. 위 [💬 문자로 보내기]로 어머님께 예약 신청 링크를 보내거나 [+ 진단 직접 입력]을 쓰세요' : '없어요') + '</p></section>') +
     (old.length && isOwnerMe() ? '<p class="sub">등록하지 않고 1년이 지난 진단 기록 ' + old.length + '건이 있어요 (개인정보 처리방침: 1년 후 파기) <button class="btn xs ghost danger" data-a="leadClean">정리하기</button></p>' : '');
 }

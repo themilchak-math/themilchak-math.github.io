@@ -112,6 +112,15 @@ function modalHtml() {
       pv.map(m => '<details style="margin-top:8px"><summary class="sub">' + (m.st === 'ok' ? '알림 켜기 안내' : '가입 안내') + ' 문구 미리보기</summary><pre style="white-space:pre-wrap;font:inherit;background:var(--soft);padding:10px;border-radius:10px">' + esc(inviteText(m)) + '</pre></details>').join('') + '<div class="mf"><span style="flex:1"></span><button type="button" class="btn" data-a="close">닫기</button></div></div></div>';
   }
   if (V.modal === 'smsqr' && V.smsQR) return '<div class="mbg" data-a="close"><div class="modal"><h2>💬 ' + esc(V.smsQR.who) + '께 ' + esc(V.smsQR.what || '') + '문자 보내기</h2><p class="sub">PC에서는 문자를 바로 보낼 수 없어요. <b>폰 기본 카메라로 아래 QR을 찍으면</b> 번호(' + esc(fmtP(V.smsQR.ph)) + ')와 링크가 채워진 문자 화면이 열려요 → [보내기]. 관리자 페이지를 폰에서 열면 버튼 한 번에 문자 화면으로 바로 가요.</p><div style="text-align:center"><div id="smsQRBox" style="display:inline-block;padding:12px;background:#fff;border:1px solid var(--line);border-radius:14px"></div></div><details style="margin-top:8px"><summary class="sub">보내는 문구</summary><pre style="white-space:pre-wrap;font:inherit;background:var(--soft);padding:10px;border-radius:10px">' + esc(V.smsQR.txt) + '</pre></details><div class="mf"><span style="flex:1"></span><button type="button" class="btn ghost" data-a="smsCopy">문구 복사</button><button type="button" class="btn" data-a="close">닫기</button></div></div></div>';
+  if (V.modal === 'leadQ') {
+    const l = D.leads.find(x => x.id === V.editId); if (!l) return '';
+    const inp = (id, v, ph, ex) => '<input id="' + id + '" value="' + esc(v || '') + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + (ex || '') + '>';
+    return '<div class="mbg" data-a="close"><form class="modal wide" id="leadQF"><h2>⚡ ' + esc(l.name) + ' 테스트 결과 → 바로 보고서</h2>' +
+      '<p class="sub" style="margin:0 0 8px">설문·입학신청서 없이 진단 테스트 결과만 적어요. [저장하고 보고서 보내기]를 누르면 결과 보고서 화면이 열리고, 위쪽 [💬 문자로 보내기]로 어머님(' + esc(fmtP(l.pMother || l.pFather || '') || '번호 없음') + ')께 바로 보낼 수 있어요.</p>' +
+      '<div class="row2"><label>진단 날짜<input type="date" id="ldD" value="' + esc(l.date || TODAY) + '"></label><label>학교 (선택)' + inp('ldS', l.school, '예: 한백중') + '</label></div>' +
+      testFields(l, inp) +
+      '<div class="mf"><span style="flex:1"></span><button type="button" class="btn ghost" data-a="close">닫기</button><button class="btn ghost" type="submit">저장만</button><button class="btn" type="submit" data-go="1">저장하고 보고서 보내기 →</button></div></form></div>';
+  }
   if (V.modal === 'lead') {
     const l = D.leads.find(x => x.id === V.editId) || { st: 'booked', date: '', src: LEAD_SRC[0], grade: '중1' };
     const inp = (id, v, ph, ex) => '<input id="' + id + '" value="' + esc(v || '') + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + (ex || '') + '>';
@@ -129,14 +138,7 @@ function modalHtml() {
       '<div class="row2"><label>학생 번호 (선택)' + inp('p_ldP', fmtP(l.pStudent || ''), '010-0000-0000', ' inputmode="numeric"') + '</label><label>상태<select id="ldSt">' + LEAD_ST.filter(x => x[0] !== 'enrolled' || l.st === 'enrolled').map(([v, t]) => opt(v, l.st, t)).join('') + '</select></label></div>' +
       '<div class="row2"><label>진단 날짜<input type="date" id="ldD" value="' + esc(l.date || '') + '"></label><label>시간<input type="time" id="ldT" step="1800" value="' + esc(l.time || '') + '"></label></div>' +
       (V.editId ? formBox(l) : '') +
-      '<h3 style="margin:14px 0 6px">진단 테스트 결과 <span class="sub" style="font-weight:400">(원장 기재 · 결과 브리핑에 그대로 나와요)</span></h3>' +
-      '<div class="row2"><label>응시 과정' + inp('ldCo', l.course, '예: 중2-1 전 범위') + '</label><label>현재 수준·진도' + inp('ldLv', l.level, '예: 중2-1 마무리, 연산 실수 잦음') + '</label></div>' +
-      '<div class="row3" style="grid-template-columns:1fr 1fr 1fr"><label>득점 / 문항' + inp('ldSc', l.score, '예: 18/25') + '</label><label>점수' + inp('ldPts', l.pts, '예: 72', ' inputmode="numeric"') + '</label><label>소요 시간 (분 / 60)' + inp('ldMin', l.mins, '예: 55', ' inputmode="numeric"') + '</label></div>' +
-      '<label>풀이 논리</label><div class="bar" style="flex-wrap:wrap;margin:-2px 0 8px">' + LOGIC.map((x, i) => '<label style="display:inline-flex;gap:5px;align-items:center;font-weight:400;margin:0 12px 0 0;white-space:nowrap"><input type="checkbox" style="width:auto;min-height:0;margin:0" id="ldLg' + i + '"' + ((l.logic || []).includes(x) ? ' checked' : '') + '> ' + esc(x) + '</label>').join('') + '</div>' +
-      '<label>막힐 때<select id="ldStk">' + STUCK.map(x => opt(x, l.stuck || '', x || '-')).join('') + '</select></label>' +
-      '<div class="row2"><label>강점' + inp('ldStr', l.strong, '예: 개념 이해 빠름') + '</label><label>보완 우선' + inp('ldWk', l.weak, '예: 일차함수 그래프, 서술형 풀이 과정') + '</label></div>' +
-      '<label>종합 소견<textarea id="ldSum" rows="2" placeholder="브리핑에서 어머님께 드릴 한두 문장">' + esc(l.sum || '') + '</textarea></label>' +
-      '<div class="row3" style="grid-template-columns:1fr 1fr 1fr"><label>추천 반·요일' + inp('ldRec', l.rec, '예: B반 · 월수금') + '</label><label>배정 교재' + inp('ldBk', l.book, '예: 개념원리 중2-2') + '</label><label>보충 포인트' + inp('ldFix', l.fix, '예: 중1 일차방정식') + '</label></div>' +
+      testFields(l, inp) +
       '<label>상담 메모<textarea id="ldM" rows="3" placeholder="학부모님 고민, 다니는 학원, 원하는 점, 비용 이야기 등">' + esc(l.memo || '') + '</textarea></label>' +
       '<div class="row2"><label>학부모 반응<select id="ldRe">' + LEAD_REACT.map(x => opt(x, l.react || '', x || '-')).join('') + '</select></label><label>다음 연락할 날<input type="date" id="ldNx" value="' + esc(l.next || '') + '"></label></div>' +
       '<p class="sub" style="margin:6px 0 0">진단을 마치고 결과를 적으면 상태가 자동으로 "진단 완료"가 돼요. 다음 연락할 날이 되면 대시보드에 떠요.</p>' +
@@ -151,5 +153,17 @@ function modalHtml() {
   return '';
 }
 
+
+// 진단 테스트 결과 칸 (기록 창 · 바로 보고서 창 공통)
+function testFields(l, inp) {
+  return '<h3 style="margin:14px 0 6px">진단 테스트 결과 <span class="sub" style="font-weight:400">(원장 기재 · 결과 브리핑에 그대로 나와요)</span></h3>' +
+    '<div class="row2"><label>응시 과정' + inp('ldCo', l.course, '예: 중2-1 전 범위') + '</label><label>현재 수준·진도' + inp('ldLv', l.level, '예: 중2-1 마무리, 연산 실수 잦음') + '</label></div>' +
+    '<div class="row3" style="grid-template-columns:1fr 1fr 1fr"><label>득점 / 문항' + inp('ldSc', l.score, '예: 18/25') + '</label><label>점수' + inp('ldPts', l.pts, '예: 72', ' inputmode="numeric"') + '</label><label>소요 시간 (분 / 60)' + inp('ldMin', l.mins, '예: 55', ' inputmode="numeric"') + '</label></div>' +
+    '<label>풀이 논리</label><div class="bar" style="flex-wrap:wrap;margin:-2px 0 8px">' + LOGIC.map((x, i) => '<label style="display:inline-flex;gap:5px;align-items:center;font-weight:400;margin:0 12px 0 0;white-space:nowrap"><input type="checkbox" style="width:auto;min-height:0;margin:0" id="ldLg' + i + '"' + ((l.logic || []).includes(x) ? ' checked' : '') + '> ' + esc(x) + '</label>').join('') + '</div>' +
+    '<label>막힐 때<select id="ldStk">' + STUCK.map(x => opt(x, l.stuck || '', x || '-')).join('') + '</select></label>' +
+    '<div class="row2"><label>강점' + inp('ldStr', l.strong, '예: 개념 이해 빠름') + '</label><label>보완 우선' + inp('ldWk', l.weak, '예: 일차함수 그래프, 서술형 풀이 과정') + '</label></div>' +
+    '<label>종합 소견<textarea id="ldSum" rows="2" placeholder="브리핑에서 어머님께 드릴 한두 문장">' + esc(l.sum || '') + '</textarea></label>' +
+    '<div class="row3" style="grid-template-columns:1fr 1fr 1fr"><label>추천 반·요일' + inp('ldRec', l.rec, '예: B반 · 월수금') + '</label><label>배정 교재' + inp('ldBk', l.book, '예: 개념원리 중2-2') + '</label><label>보충 포인트' + inp('ldFix', l.fix, '예: 중1 일차방정식') + '</label></div>';
+}
 
 export { modalHtml, pMsg, pNotice, pStaff, staffInvite };
