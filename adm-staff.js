@@ -6,7 +6,7 @@ import { typingHtml } from './typing.js';
 import { COURSES, D, GRADES, REL, TODAY, V, active, auth, chip, curDay, esc, famLabel, famSids, fmtD, fmtP, fthread, inviteText, isIOSdev, isOwnerMe, mLabel, memChip, memberOf, needsInvite, now, parKeys, render, smsHref, stu, stuKey, tip } from './admin.js';
 import { attModal, opt } from './adm-abs.js';
 import { schools } from './adm-tests.js';
-import { LOGIC, STUCK, formBox, leadDelBtn } from './adm-lead.js';
+import { LOGIC, STUCK, formBox, formOf, leadDelBtn } from './adm-lead.js';
 import { xlModal } from './adm-roster.js';
 
 /* ---------- 부원장 (원장님만) ---------- */
@@ -115,8 +115,10 @@ function modalHtml() {
   if (V.modal === 'leadQ') {
     const l = D.leads.find(x => x.id === V.editId); if (!l) return '';
     const inp = (id, v, ph, ex) => '<input id="' + id + '" value="' + esc(v || '') + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + (ex || '') + '>';
-    return '<div class="mbg" data-a="close"><form class="modal wide" id="leadQF"><h2>⚡ ' + esc(l.name) + ' 테스트 + 대화 상담 → 바로 보고서</h2>' +
-      '<p class="sub" style="margin:0 0 8px">학생·학부모 설문 없이 <b>진단 테스트 + 어머님과 대화 상담</b>만 한 경우예요. 결과와 상담 내용을 적고 [저장하고 보고서 보내기]를 누르면 보고서 화면이 열리고, 위쪽 [💬 문자로 보내기]로 어머님(' + esc(fmtP(l.pMother || l.pFather || '') || '번호 없음') + ')께 바로 보낼 수 있어요. 등록하시면 카드의 [📝 입학신청서 문자]로 신청서만 받으면 돼요.</p>' +
+    const f = formOf(l); const yn = (ok, t) => chip(t + (ok ? ' ✓' : ' 없음'), ok ? 'ok' : '');
+    return '<div class="mbg" data-a="close"><form class="modal wide" id="leadQF"><h2>📝 ' + esc(l.name) + ' 오늘 상담 결과</h2>' +
+      '<div class="bar" style="margin:0 0 6px;flex-wrap:wrap;gap:6px"><span class="sub">오늘 상담에서 받은 것</span>' + yn(f && f.student, '학생 설문') + yn(f && f.parent, '학부모 설문') + '<span class="sub">· 테스트는 아래 ① 칸을 적으면 들어가요</span></div>' +
+      '<p class="sub" style="margin:0 0 8px">설문+테스트, 설문만, 테스트만 — <b>어떤 상담이든 이 창 하나</b>로 적어요. 보고서는 같은 양식으로 만들어지고, <b>테스트를 안 봤으면 ① 칸을 비워 두세요</b>(보고서에서 테스트 결과가 빠져요). 설문 답이 있으면 어머님·아이 비교가 자동으로 들어가요. [저장하고 보내기] → 보고서 화면 위쪽 [💬 문자로 보내기]로 어머님(' + esc(fmtP(l.pMother || l.pFather || '') || '번호 없음') + ')께 보내면, <b>보고서 맨 아래에서 바로 입학신청서</b>를 작성하실 수 있어요.</p>' +
       '<div class="row2"><label>학생 이름 <span class="sub" style="font-weight:400">(보고서에 나와요)</span>' + inp('ldN', l.name, '예: 홍길동') + '</label><label>학년<select id="ldG">' + GRADES.map(g => opt(g, l.grade || '중1')).join('') + '</select></label></div>' +
       '<div class="row2"><label>어머님 번호' + inp('p_ldM', fmtP(l.pMother || ''), '010-0000-0000', ' inputmode="numeric"') + '</label><label>아버님 번호' + inp('p_ldF', fmtP(l.pFather || ''), '010-0000-0000', ' inputmode="numeric"') + '</label></div>' +
       '<p class="sub" style="margin:-2px 0 6px">보고서 문자는 어머님 번호로, 없으면 아버님 번호로 가요.</p>' +
@@ -125,7 +127,7 @@ function modalHtml() {
       '<h3 style="margin:14px 0 6px">대화 상담 <span class="sub" style="font-weight:400">(원장님만 봐요 · 보고서에 안 나와요)</span></h3>' +
       '<label>상담 메모<textarea id="ldM" rows="2" placeholder="어머님 고민, 다니는 학원, 원하는 요일, 비용 이야기 등">' + esc(l.memo || '') + '</textarea></label>' +
       '<div class="row2"><label>학부모 반응<select id="ldRe">' + LEAD_REACT.map(x => opt(x, l.react || '', x || '-')).join('') + '</select></label><label>다음 연락할 날<input type="date" id="ldNx" value="' + esc(l.next || '') + '"></label></div>' +
-      '<div class="mf"><span style="flex:1"></span><button type="button" class="btn ghost" data-a="close">닫기</button><button class="btn ghost" type="submit">저장만</button><button class="btn" type="submit" data-go="1">저장하고 보고서 보내기 →</button></div></form></div>';
+      '<div class="mf"><span style="flex:1"></span><button type="button" class="btn ghost" data-a="close">닫기</button><button class="btn ghost" type="submit">저장만</button><button class="btn" type="submit" data-go="1">저장하고 보내기 →</button></div></form></div>';
   }
   if (V.modal === 'lead') {
     const l = D.leads.find(x => x.id === V.editId) || { st: 'booked', date: '', src: LEAD_SRC[0], grade: '중1' };
@@ -163,15 +165,16 @@ function modalHtml() {
 
 // 진단 테스트 결과 칸 (기록 창 · 바로 보고서 창 공통)
 function testFields(l, inp) {
-  return '<h3 style="margin:14px 0 6px">진단 테스트 결과 <span class="sub" style="font-weight:400">(원장 기재 · 결과 브리핑에 그대로 나와요)</span></h3>' +
+  return '<h3 style="margin:14px 0 6px">① 진단 테스트 <span class="sub" style="font-weight:400">(테스트를 안 봤으면 비워 두세요 → 보고서에서 빠져요)</span></h3>' +
     '<div class="row2"><label>응시 과정' + inp('ldCo', l.course, '예: 중2-1 전 범위') + '</label><label>현재 수준·진도' + inp('ldLv', l.level, '예: 중2-1 마무리, 연산 실수 잦음') + '</label></div>' +
     '<div class="row3" style="grid-template-columns:1fr 1fr 1fr"><label>득점 / 문항' + inp('ldSc', l.score, '예: 18/25') + '</label><label>점수' + inp('ldPts', l.pts, '예: 72', ' inputmode="numeric"') + '</label><label>소요 시간 (분 / 60)' + inp('ldMin', l.mins, '예: 55', ' inputmode="numeric"') + '</label></div>' +
     '<label>풀이 논리</label><div class="bar" style="flex-wrap:wrap;margin:-2px 0 8px">' + LOGIC.map((x, i) => '<label style="display:inline-flex;gap:5px;align-items:center;font-weight:400;margin:0 12px 0 0;white-space:nowrap"><input type="checkbox" style="width:auto;min-height:0;margin:0" id="ldLg' + i + '"' + ((l.logic || []).includes(x) ? ' checked' : '') + '> ' + esc(x) + '</label>').join('') + '</div>' +
     '<label>막힐 때<select id="ldStk">' + STUCK.map(x => opt(x, l.stuck || '', x || '-')).join('') + '</select></label>' +
+    '<h3 style="margin:14px 0 6px">② 상담 분석 <span class="sub" style="font-weight:400">(설문·테스트·대화를 보고 원장님 판단 · 보고서에 그대로 나와요)</span></h3>' +
     '<div class="row2"><label>강점' + inp('ldStr', l.strong, '예: 개념 이해 빠름') + '</label><label>보완 우선' + inp('ldWk', l.weak, '예: 일차함수 그래프, 서술형 풀이 과정') + '</label></div>' +
     '<label>종합 소견<textarea id="ldSum" rows="2" placeholder="브리핑에서 어머님께 드릴 한두 문장">' + esc(l.sum || '') + '</textarea></label>' +
     '<div class="row3" style="grid-template-columns:1fr 1fr 1fr"><label>추천 반·요일' + inp('ldRec', l.rec, '예: B반 · 월수금') + '</label><label>배정 교재' + inp('ldBk', l.book, '예: 개념원리 중2-2') + '</label><label>보충 포인트' + inp('ldFix', l.fix, '예: 중1 일차방정식') + '</label></div>' +
-    '<label>상담에서 어머님과 나눈 이야기 <span class="sub" style="font-weight:400">(선택 · 설문이 없을 때 보고서에 나와요)</span><textarea id="ldTalk" rows="2" placeholder="예: 어머님은 개념보다 계산 실수를 걱정하셨고, 겨울방학에 중3-1을 끝내고 싶어 하셨어요.">' + esc(l.talk || '') + '</textarea></label>';
+    '<label>상담에서 어머님과 나눈 이야기 <span class="sub" style="font-weight:400">(선택 · 적으면 보고서에 나와요)</span><textarea id="ldTalk" rows="2" placeholder="예: 어머님은 개념보다 계산 실수를 걱정하셨고, 겨울방학에 중3-1을 끝내고 싶어 하셨어요.">' + esc(l.talk || '') + '</textarea></label>';
 }
 
 export { modalHtml, pMsg, pNotice, pStaff, staffInvite };

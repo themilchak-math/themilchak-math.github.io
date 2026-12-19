@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.84.1';
+const ADMIN_VERSION = '2.85.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -891,12 +891,13 @@ app.addEventListener('submit', async e => {
       if (!nm) { if (goWin) goWin.close(); return toast('학생 이름을 적어 주세요'); }
       if ([pM, pF].some(p => p && !/^01\d{8,9}$/.test(p))) { if (goWin) goWin.close(); return toast('휴대폰 번호를 확인해 주세요'); }
       Object.assign(rec, { name: nm, grade: g('ldG') || l.grade || '', pMother: pM, pFather: pF });
-      if (!leadHasResult(rec)) { if (goWin) goWin.close(); return toast('점수나 소견을 하나 이상 적어 주세요'); }
+      const fq = formOf(l); // 설문만 하고 테스트 안 본 상담도: 소견·상담 이야기 중 하나 또는 설문 답이 있으면 저장
+      if (!leadHasResult(rec) && !rec.talk && !(fq && (fq.parent || fq.student))) { if (goWin) goWin.close(); return toast('테스트 결과나 상담 분석(강점·보완·종합 소견) 중 하나 이상 적어 주세요'); }
       if (l.st === 'booked' || l.st === 'lost') rec.st = 'done';
       try { await updateDoc(doc(db, 'leads', l.id), rec); } catch (er) { if (goWin) goWin.close(); throw er; }
       V.modal = null; V.editId = null; render();
       if (goWin) { goWin.location.href = './brief.html?id=' + l.id + '&send=1'; return toast('저장했어요 · 열린 보고서 화면 위쪽 [💬 문자로 보내기]를 누르세요'); }
-      return toast(l.name + ' 테스트 결과를 저장했어요 · 카드의 [📊 결과 보고서]로 언제든 보낼 수 있어요');
+      return toast(l.name + ' 상담 결과를 저장했어요 · 카드의 [📊 분석 결과 보내기]로 언제든 보낼 수 있어요');
     }
     if (f === 'leadF') {
       const goWin = !V.editId && e.submitter && e.submitter.dataset.go ? window.open('about:blank', '_blank') : null;

@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.25.1';
+const APP_VERSION = '2.26.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -352,7 +352,7 @@ function leadCardA(l){
     liveL(l)&&!(f&&(f.apply||f.st==='remote'))&&(l.pMother||l.pFather)?'<button class="btn sm ghost" data-act="formSmsA" data-w="apply" data-id="'+l.id+'">📝 입학신청서 문자</button>':'',
     liveL(l)&&!(f&&(f.parent||f.st==='remote'))&&(l.pMother||l.pFather)?'<button class="btn sm ghost" data-act="formSmsA" data-w="parent" data-id="'+l.id+'">💬 학부모 설문 문자</button>':'',
     '<button class="btn sm ghost" data-act="sheet" data-s="leadMemo" data-id="'+l.id+'">✏️ 이름·번호·메모</button>',
-    !(f&&f.st==='remote')&&(f&&(f.student||f.parent)||leadHasResult(l))?'<a class="btn sm ghost" href="./brief.html?id='+l.id+(leadHasResult(l)&&!l.share?'&send=1':'')+'" target="_blank">📊 결과 보고서</a>':'',
+    !(f&&f.st==='remote')&&(f&&(f.student||f.parent)||leadHasResult(l)||l.talk)?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'&send=1" target="_blank">📊 분석 결과 보내기'+(l.share?' ✓':'')+'</a>':'',
     l.st==='booked'?'<button class="btn sm ghost" style="color:var(--bad)" data-act="leadNoA" data-id="'+l.id+'">🚫 노쇼·취소</button>':'',
     l.st==='lost'&&l.noshow?'<button class="btn sm ghost" data-act="leadBackA" data-id="'+l.id+'">다시 예약 중으로</button>':'',
     f&&(f.student||f.parent)?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'&doc=all" target="_blank">📝 설문 답변</a>':'',
