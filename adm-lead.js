@@ -82,7 +82,8 @@ const formOf = l => (l && l.tok && D.forms[l.tok]) || null;
 const formUrl = (tok, w) => CONSULT + '?t=' + tok + (w ? '&w=' + w : '');
 const formChips = f => !f ? '' : f.st === 'remote' ? chip('📝 비대면 입학신청서 ✓', 'ok') : [['student', '학생 설문'], ['parent', '학부모 설문'], ['apply', '입학신청서']].map(([k, t]) => chip(t + (f[k] ? ' ✓' : ''), f[k] ? 'ok' : '')).join(' ') + (f.st !== 'open' ? ' ' + chip('링크 닫힘', '') : '');
 // 진단 추가 창: 이름·어머님 번호·학생 번호가 다 맞아야 저장 버튼이 켜져요
-window.__leadV = f => { const ph = x => /^01\d{8,9}$/.test(String(x && x.value || '').replace(/\D/g, '')); const ok = !!(f.ldN && f.ldN.value.trim()) && ph(f.p_ldM) && ph(f.p_ldP); f.querySelectorAll('[type=submit]').forEach(b => { b.disabled = !ok; }); };
+window.__leadV = f => { const ph = x => /^01\d{8,9}$/.test(String(x && x.value || '').replace(/\D/g, '')); const nm = !!(f.ldN && f.ldN.value.trim()) && ph(f.p_ldM); const st = f.p_ldP && String(f.p_ldP.value || '').replace(/\D/g, ''); const ok = nm && ph(f.p_ldP);
+  f.querySelectorAll('[type=submit]').forEach(b => { b.disabled = b.dataset.need === 'm' ? !(nm && (!st || ph(f.p_ldP))) : !ok; }); }; // ⚡ 테스트만: 학생 번호 없어도 돼요
 const BOOK_URL = CONSULT + '?book=1';
 const bookText = () => '[더밀착수학교습소] 무료 정밀진단 예약 안내\n\n안녕하세요, 더밀착수학교습소입니다.\n아래 링크에서 학생 정보와 희망 일정을 적어 주시면 확인 후 진단 날짜를 확정해 연락드릴게요. (1분)\n▶ ' + BOOK_URL + '\n\n진단 테스트(약 1시간) 후 1:1 결과 브리핑으로 아이의 실력과 공부 습관을 정확히 짚어 드려요.';
 const bookSms = () => 'sms:' + (isIOSdev() ? '&' : '?') + 'body=' + encodeURIComponent(bookText());
@@ -126,7 +127,7 @@ function payRow(l, dash) {
   return '<div class="payx"><div class="sub">' + msg + ' · ' + info + '</div><div class="bar" style="margin:6px 0 0">' + btns + '</div></div>';
 }
 // 상담이 사람마다 달라서: 설문·입학신청서 없이 테스트 결과만 적고 바로 결과 보고서(브리핑)를 보내는 짧은 길
-const quickBtn = (l, cls) => '<button type="button" class="btn ' + cls + (cls === 'sm' ? '' : ' ghost') + '" data-a="modal" data-v="leadQ" data-id="' + l.id + '" title="설문 없이 테스트 결과만 적고 바로 학부모님께 보고서를 보내요">⚡ 테스트 결과 → 바로 보고서</button>';
+const quickBtn = (l, cls) => '<button type="button" class="btn ' + cls + (cls === 'sm' ? '' : ' ghost') + '" data-a="modal" data-v="leadQ" data-id="' + l.id + '" title="학생·학부모 설문 없이 진단 테스트 + 어머님과 대화 상담만 한 경우: 결과와 상담 내용을 적고 바로 보고서를 보내요">⚡ 테스트 + 대화 상담 → 보고서</button>';
 // 노쇼·예약 취소: 진단 예약만 하고 안 온 기록 정리 (등록률에서 빠짐 · [다시 진행]으로 되돌림)
 const noshowBtn = l => '<button type="button" class="btn xs ghost danger" data-a="leadNoshow" data-id="' + l.id + '"' + (V.confirmNoshow === l.id ? ' style="background:var(--acc);color:#fff"' : '') + ' title="예약하고 안 오셨거나 취소하셨을 때">' + (V.confirmNoshow === l.id ? '한 번 더 누르면 노쇼·취소' : '🚫 노쇼·취소') + '</button>';
 function leadDash() {
@@ -146,6 +147,8 @@ async function enrollLead(l, paid) {
   if (V.finEdit && V.finEdit.ym === TODAY.slice(0, 7) && !V.finDirty) { V.finEdit = null; V.ym = null; } // 정산을 다시 열 때 새 줄이 보이게
   return r;
 }
+// 👥 같이 진단 본 형제·쌍둥이 이름 (양쪽 카드에 서로 보여요)
+const sibOf = l => { const ns = D.leads.filter(x => x.id !== l.id && (x.id === l.sib || x.sib === l.id || (l.sib && x.sib === l.sib))).map(x => x.name); return ns.length ? ' <span class="sub">· 👥 ' + esc(ns.join(', ')) + '</span>' : ''; };
 function pLeads() {
   const all = D.leads; const t = V.leadT || 'open';
   const groups = { open: all.filter(l => l.st === 'booked' || l.st === 'done'), enrolled: all.filter(l => l.st === 'enrolled'), lost: all.filter(l => l.st === 'lost'), all };
@@ -166,6 +169,7 @@ function pLeads() {
     let main = '';
     if (live) {
       if (f && f.st === 'remote') main = '<a class="btn sm" target="_blank" href="./brief.html?id=' + l.id + '&doc=apply">🖨 입학신청서 보기</a>';
+      else if (!f && l.quick && leadHasResult(l)) main = l.share ? '' : '<a class="btn sm" target="_blank" href="./brief.html?id=' + l.id + '&send=1">📊 결과 보고서 보내기</a>'; // 테스트 + 대화 상담만 한 경우: 다음 할 일 = 보고서 보내기 → 등록 처리
       else if (!f) main = '<button class="btn sm" data-a="formNew" data-id="' + l.id + '">📋 상담 시작 (서류 링크 만들기)</button>';
       else if (l.st === 'booked') main = '<a class="btn sm" target="_blank" href="' + esc(formUrl(l.tok)) + '">📋 태블릿에서 서류 열기</a>';
       else main = '<button class="btn sm" data-a="modal" data-v="lead" data-id="' + l.id + '">✏️ 상담 기록 적기</button>';
@@ -173,9 +177,10 @@ function pLeads() {
     const sub = [];
     if (live && f && f.st !== 'remote') { if (l.st !== 'booked') sub.push('<a class="btn xs ghost" target="_blank" href="' + esc(formUrl(l.tok)) + '">📋 태블릿</a>'); sub.push('<a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + '" title="브리핑 화면에서 문자·링크로 학부모님께 보낼 수 있어요">📊 결과 브리핑 · 보내기</a>' + (l.share ? ' ' + chip('브리핑 보냄' + (l.shareAt ? ' ' + l.shareAt : ''), 'ok') : '')); if (f.apply) sub.push('<a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + '&doc=apply">🖨 신청서</a>'); }
     if (live && !(f && f.st === 'remote')) sub.unshift(quickBtn(l, l.st === 'booked' ? 'sm' : 'xs'));
-    if (live && !(f && f.st === 'remote') && !f && leadHasResult(l)) sub.push('<a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + '&send=1">📊 결과 보고서 · 보내기</a>' + (l.share ? ' ' + chip('보고서 보냄' + (l.shareAt ? ' ' + l.shareAt : ''), 'ok') : ''));
+    if (live && !(f && f.st === 'remote') && !f && leadHasResult(l) && !main.includes('보고서')) sub.push('<a class="btn xs ghost" target="_blank" href="./brief.html?id=' + l.id + '&send=1">📊 결과 보고서 · 보내기</a>' + (l.share ? ' ' + chip('보고서 보냄' + (l.shareAt ? ' ' + l.shareAt : ''), 'ok') : ''));
     if (live && !(f && f.st === 'remote')) sub.push(smsBtns(l, 'xs'));
     if (!live && f) sub.push(docLinks(l, 'xs'));
+    if (live) sub.push('<button class="btn xs ghost" data-a="leadSib" data-id="' + l.id + '" title="쌍둥이·형제가 같이 진단 봤을 때 · 번호·날짜를 그대로 채워요">👥 형제 추가</button>');
     if (!main.includes('상담 기록')) sub.push('<button class="btn xs ghost" data-a="modal" data-v="lead" data-id="' + l.id + '">✏️ 기록</button>');
     const end = [];
     const pb = live && billOf(l);
@@ -184,7 +189,7 @@ function pLeads() {
     if (live) end.push('<button class="btn xs ghost" data-a="leadLost" data-id="' + l.id + '">등록 안 함</button>');
     if (l.st === 'lost') end.push('<button class="btn xs ghost" data-a="leadReopen" data-id="' + l.id + '">다시 진행</button>');
     end.push(leadDelBtn(l, 'xs'));
-    return '<div class="lc' + (l.fresh ? ' fresh' : '') + '"><div class="lh"><div><b class="nm">' + esc(l.name) + '</b> <span class="sub">' + esc([l.grade, l.school].filter(Boolean).join(' · ')) + '</span></div>' +
+    return '<div class="lc' + (l.fresh ? ' fresh' : '') + '"><div class="lh"><div><b class="nm">' + esc(l.name) + '</b> <span class="sub">' + esc([l.grade, l.school].filter(Boolean).join(' · ')) + '</span>' + sibOf(l) + '</div>' +
       '<div class="lm">📅 ' + leadDays(l) + (l.src ? ' <span class="sub">· ' + esc(l.src) + '</span>' : '') + '</div><div class="ls">' + st + '</div><div class="lt">' + leadTel(l) + '</div></div>' +
       ((f && f.st !== 'remote') || l.react || (l.st === 'done' && l.next) ? '<div class="lf">' + (f && f.st !== 'remote' ? '<span class="sub">서류</span> ' + formChips(f) : '') + (l.react ? ' <span class="sub">· 반응</span> ' + esc(l.react) : '') + (l.st === 'done' && l.next ? ' <span' + (l.next <= TODAY ? ' style="color:var(--acc);font-weight:700"' : ' class="sub"') + '>· 연락할 날 ' + fmtD(l.next) + '</span>' : '') + '</div>' : '') +
       (res || l.memo ? '<div class="lr">' + (res ? '<div>' + esc(res) + '</div>' : '') + (l.memo ? '<div class="sub">' + esc(l.memo) + '</div>' : '') + '</div>' : '') +

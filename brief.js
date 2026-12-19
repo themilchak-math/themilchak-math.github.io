@@ -26,18 +26,21 @@ function brief() {
   const LOGIC = ['체계적', '식 생략 많음', '개념 적용 흔들림', '속도 느림'], STUCK = ['끝까지 시도', '조건 해석 부족', '포기·찍기'];
   const cmp = COMPARE.map(([t, pk, sk]) => { const a = ans(p[pk]), b = ans(s[sk]); return { t, a, b }; });
   const hasAns = F && (F.parent || F.student);
+  const talk = !hasAns && L.talk; // 설문 없이 대화 상담만 했을 때: 어머님과 나눈 이야기를 2번 칸에
+  let no = 1; const N = () => '<span class="no">' + (++no) + '</span>';
   const first = ans(p.first), want = ans(s.want);
   return '<div class="page">' + head('정밀진단 결과 브리핑', '진단일 ' + fmtD(L.date)) +
     '<div class="sec"><h2><span class="no">1</span>진단 테스트 결과</h2><div class="score"><div class="big"><b>' + pts + '<small>점</small></b><span>' + esc(L.course || '진단 테스트') + '</span></div><div><div class="kv"><div><small>맞힌 문항</small><b>' + v(L.score) + '</b></div><div><small>소요 시간</small><b>' + (L.mins ? esc(L.mins) + '분 / 60분' : '<span class="empty">—</span>') + '</b></div><div><small>현재 수준·진도</small><b>' + v(L.level) + '</b></div></div>' +
     '<div class="tags"><span class="mut" style="font-size:13px;margin-right:2px">풀이 논리</span>' + LOGIC.map(x => '<span class="tag' + ((L.logic || []).includes(x) ? ' on' : '') + '">' + x + '</span>').join('') + '</div>' +
     '<div class="tags"><span class="mut" style="font-size:13px;margin-right:2px">막힐 때</span>' + STUCK.map(x => '<span class="tag' + (L.stuck === x ? ' on' : '') + '">' + x + '</span>').join('') + '</div></div></div></div>' +
-    (hasAns ? '<div class="sec"><h2><span class="no">2</span>어머님이 보신 모습 · 아이가 말한 모습</h2><table><thead><tr><th>주제</th><th>어머님 설문</th><th>학생 설문</th></tr></thead><tbody>' + cmp.map(r => '<tr><td class="t">' + r.t + '</td><td>' + (r.a ? esc(r.a) : '<span class="empty">—</span>') + '</td><td>' + (r.b ? esc(r.b) : '<span class="empty">—</span>') + '</td></tr>').join('') +
+    (talk ? '<div class="sec"><h2>' + N() + '상담에서 나눈 이야기</h2><div class="box">' + esc(L.talk).replace(/\n/g, '<br>') + '</div></div>' : '') +
+    (hasAns ? '<div class="sec"><h2>' + N() + '어머님이 보신 모습 · 아이가 말한 모습</h2><table><thead><tr><th>주제</th><th>어머님 설문</th><th>학생 설문</th></tr></thead><tbody>' + cmp.map(r => '<tr><td class="t">' + r.t + '</td><td>' + (r.a ? esc(r.a) : '<span class="empty">—</span>') + '</td><td>' + (r.b ? esc(r.b) : '<span class="empty">—</span>') + '</td></tr>').join('') +
       '</tbody></table><p class="legend">같은 주제를 어머님과 학생이 각각 답했어요. 서로 다르게 본 부분이 상담의 출발점이에요.</p></div>' : '') +
-    '<div class="sec"><h2><span class="no">' + (hasAns ? 3 : 2) + '</span>진단 소견</h2><div class="grid2"><div class="box"><small>강점</small>' + v(L.strong) + '</div><div class="box"><small>보완 우선</small>' + v(L.weak) + '</div></div>' +
+    '<div class="sec"><h2>' + N() + '진단 소견</h2><div class="grid2"><div class="box"><small>강점</small>' + v(L.strong) + '</div><div class="box"><small>보완 우선</small>' + v(L.weak) + '</div></div>' +
     (L.sum ? '<div class="box hl sum" style="margin-top:8px"><small>종합</small>' + esc(L.sum).replace(/\n/g, '<br>') + '</div>' : '') + '</div>' +
-    '<div class="sec"><h2><span class="no">' + (hasAns ? 4 : 3) + '</span>맞춤 처방</h2><div class="rx"><div class="box hl"><small>추천 반 · 요일</small><b>' + v(L.rec) + '</b></div><div class="box"><small>배정 교재</small><b>' + v(L.book) + '</b></div><div class="box"><small>보충 포인트</small><b>' + v(L.fix) + '</b></div></div>' +
+    '<div class="sec"><h2>' + N() + '맞춤 처방</h2><div class="rx"><div class="box hl"><small>추천 반 · 요일</small><b>' + v(L.rec) + '</b></div><div class="box"><small>배정 교재</small><b>' + v(L.book) + '</b></div><div class="box"><small>보충 포인트</small><b>' + v(L.fix) + '</b></div></div>' +
     (first || want || p.goal || s.goal ? '<div class="grid2" style="margin-top:8px"><div class="box"><small>어머님 · 가장 먼저 보완하고 싶은 것</small>' + v(first) + (p.goal ? '<div class="mut" style="font-size:13px;margin-top:3px">목표: ' + esc(p.goal) + '</div>' : '') + '</div><div class="box"><small>학생 · 바라는 수업</small>' + v(want) + (s.goal ? '<div class="mut" style="font-size:13px;margin-top:3px">목표: ' + esc(s.goal) + '</div>' : '') + '</div></div>' : '') + '</div>' +
-    '<div class="sec"><h2><span class="no">' + (hasAns ? 5 : 4) + '</span>더밀착수학의 수업 방식</h2><div class="grid2">' + RULES.slice(0, 2).map(r => '<div class="box"><small>' + r[0] + '</small>' + esc(r[1]) + '</div>').join('') + '</div></div>' +
+    '<div class="sec"><h2>' + N() + '더밀착수학의 수업 방식</h2><div class="grid2">' + RULES.slice(0, 2).map(r => '<div class="box"><small>' + r[0] + '</small>' + esc(r[1]) + '</div>').join('') + '</div></div>' +
     foot() + '</div>';
 }
 
@@ -83,7 +86,7 @@ function render() {
 const BASE = 'https://themilchak-math.github.io/brief.html';
 const sendTo = () => String(L.pMother || L.pFather || '').replace(/\D/g, '');
 const shareUrl = tok => BASE + '?s=' + tok;
-const sendText = tok => '[더밀착수학교습소] ' + L.name + ' 학생 정밀진단 결과 안내\n\n안녕하세요, 더밀착수학교습소입니다.\n' + L.name + ' 학생 정밀진단 결과 브리핑을 보내드려요.\n' + (F && (F.parent || F.student) ? '진단 점수, 풀이 습관, 어머님과 아이가 본 모습, 맞춤 학습 처방을 한 장에 정리했어요.' : '진단 점수, 풀이 습관, 맞춤 학습 처방을 한 장에 정리했어요.') + '\n\n▶ ' + shareUrl(tok) + '\n\n천천히 읽어 보시고 궁금하신 점은 편하게 연락 주세요.\n☎ 010-4318-0075\n※ 링크는 90일 동안 열려요.';
+const sendText = tok => '[더밀착수학교습소] ' + L.name + ' 학생 정밀진단 결과 안내\n\n안녕하세요, 더밀착수학교습소입니다.\n' + L.name + ' 학생 정밀진단 결과 브리핑을 보내드려요.\n' + (F && (F.parent || F.student) ? '진단 점수, 풀이 습관, 어머님과 아이가 본 모습, 맞춤 학습 처방을 한 장에 정리했어요.' : (L.talk ? '진단 점수, 풀이 습관, 상담 때 나눈 이야기, 맞춤 학습 처방을 한 장에 정리했어요.' : '진단 점수, 풀이 습관, 맞춤 학습 처방을 한 장에 정리했어요.')) + '\n\n▶ ' + shareUrl(tok) + '\n\n천천히 읽어 보시고 궁금하신 점은 편하게 연락 주세요.\n☎ 010-4318-0075\n※ 링크는 90일 동안 열려요.';
 const newTok = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 26);
 const today = () => { const d = new Date(); return (d.getMonth() + 1) + '/' + d.getDate(); };
 async function publish() {

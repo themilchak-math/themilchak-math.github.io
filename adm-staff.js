@@ -115,22 +115,26 @@ function modalHtml() {
   if (V.modal === 'leadQ') {
     const l = D.leads.find(x => x.id === V.editId); if (!l) return '';
     const inp = (id, v, ph, ex) => '<input id="' + id + '" value="' + esc(v || '') + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + (ex || '') + '>';
-    return '<div class="mbg" data-a="close"><form class="modal wide" id="leadQF"><h2>⚡ ' + esc(l.name) + ' 테스트 결과 → 바로 보고서</h2>' +
-      '<p class="sub" style="margin:0 0 8px">설문·입학신청서 없이 진단 테스트 결과만 적어요. [저장하고 보고서 보내기]를 누르면 결과 보고서 화면이 열리고, 위쪽 [💬 문자로 보내기]로 어머님(' + esc(fmtP(l.pMother || l.pFather || '') || '번호 없음') + ')께 바로 보낼 수 있어요.</p>' +
+    return '<div class="mbg" data-a="close"><form class="modal wide" id="leadQF"><h2>⚡ ' + esc(l.name) + ' 테스트 + 대화 상담 → 바로 보고서</h2>' +
+      '<p class="sub" style="margin:0 0 8px">학생·학부모 설문 없이 <b>진단 테스트 + 어머님과 대화 상담</b>만 한 경우예요. 결과와 상담 내용을 적고 [저장하고 보고서 보내기]를 누르면 보고서 화면이 열리고, 위쪽 [💬 문자로 보내기]로 어머님(' + esc(fmtP(l.pMother || l.pFather || '') || '번호 없음') + ')께 바로 보낼 수 있어요. 등록하시면 카드의 [📝 입학신청서 문자]로 신청서만 받으면 돼요.</p>' +
       '<div class="row2"><label>진단 날짜<input type="date" id="ldD" value="' + esc(l.date || TODAY) + '"></label><label>학교 (선택)' + inp('ldS', l.school, '예: 한백중') + '</label></div>' +
       testFields(l, inp) +
+      '<h3 style="margin:14px 0 6px">대화 상담 <span class="sub" style="font-weight:400">(원장님만 봐요 · 보고서에 안 나와요)</span></h3>' +
+      '<label>상담 메모<textarea id="ldM" rows="2" placeholder="어머님 고민, 다니는 학원, 원하는 요일, 비용 이야기 등">' + esc(l.memo || '') + '</textarea></label>' +
+      '<div class="row2"><label>학부모 반응<select id="ldRe">' + LEAD_REACT.map(x => opt(x, l.react || '', x || '-')).join('') + '</select></label><label>다음 연락할 날<input type="date" id="ldNx" value="' + esc(l.next || '') + '"></label></div>' +
       '<div class="mf"><span style="flex:1"></span><button type="button" class="btn ghost" data-a="close">닫기</button><button class="btn ghost" type="submit">저장만</button><button class="btn" type="submit" data-go="1">저장하고 보고서 보내기 →</button></div></form></div>';
   }
   if (V.modal === 'lead') {
     const l = D.leads.find(x => x.id === V.editId) || { st: 'booked', date: '', src: LEAD_SRC[0], grade: '중1' };
     const inp = (id, v, ph, ex) => '<input id="' + id + '" value="' + esc(v || '') + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + (ex || '') + '>';
-    if (!V.editId) return '<div class="mbg" data-a="close"><form class="modal" id="leadF" oninput="__leadV(this)"><h2>진단 예약 · 방문 상담</h2>' +
-      '<div class="row2"><label><span>학생 이름 <i style="color:var(--acc);font-style:normal">*</i></span>' + inp('ldN', '', '예: 홍길동', ' autocomplete="off"') + '</label><label><span>학년 <i style="color:var(--acc);font-style:normal">*</i></span><select id="ldG">' + GRADES.map(g => opt(g, '중1')).join('') + '</select></label></div>' +
-      '<div class="row2"><label><span>어머님 번호 <i style="color:var(--acc);font-style:normal">*</i></span>' + inp('p_ldM', '', '010-0000-0000', ' inputmode="numeric" name="p_ldM"') + '</label><label><span>학생 번호 <i style="color:var(--acc);font-style:normal">*</i></span>' + inp('p_ldP', '', '010-0000-0000', ' inputmode="numeric" name="p_ldP"') + '</label></div>' +
-      '<label>어떻게 알고 왔나요<select id="ldSrc">' + LEAD_SRC.map(x => opt(x, LEAD_SRC[0])).join('') + '</select></label>' +
-      '<div class="row2"><label>진단 날짜<input type="date" id="ldD" value="' + TODAY + '"></label><label>시간 (선택)<input type="time" id="ldT" step="1800"></label></div>' +
-      '<p class="sub" style="margin:6px 0 0"><i style="color:var(--acc);font-style:normal">*</i> 필수 · 어머님·학생 번호로 설문 링크를 문자로 바로 보내요. 학교·연락처·주소·생년월일은 상담 날 학부모님이 태블릿 입학신청서에 직접 적으시고, [등록 처리] 때 학생명부로 넘어가요.</p>' +
-      '<div class="mf"><span style="flex:1"></span><button type="button" class="btn ghost" data-a="close">닫기</button><button class="btn ghost" type="submit" disabled>예약만 저장</button><button class="btn" type="submit" data-go="1" disabled>저장하고 바로 상담 시작 →</button></div></form></div>';
+    if (!V.editId) { const sb = V.sibOf ? D.leads.find(x => x.id === V.sibOf) || {} : {}; // 👥 형제·쌍둥이 추가: 번호·학년·학교·날짜를 그대로 채워요
+      return '<div class="mbg" data-a="close"><form class="modal" id="leadF" oninput="__leadV(this)"><h2>' + (sb.name ? '👥 ' + esc(sb.name) + ' 형제·쌍둥이 추가' : '진단 예약 · 방문 상담') + '</h2>' +
+      '<div class="row2"><label><span>학생 이름 <i style="color:var(--acc);font-style:normal">*</i></span>' + inp('ldN', '', '예: 홍길동', ' autocomplete="off"') + '</label><label><span>학년 <i style="color:var(--acc);font-style:normal">*</i></span><select id="ldG">' + GRADES.map(g => opt(g, sb.grade || '중1')).join('') + '</select></label></div>' +
+      '<div class="row2"><label><span>어머님 번호 <i style="color:var(--acc);font-style:normal">*</i></span>' + inp('p_ldM', fmtP(sb.pMother || ''), '010-0000-0000', ' inputmode="numeric" name="p_ldM"') + '</label><label><span>학생 번호 <i style="color:var(--acc);font-style:normal">*</i></span>' + inp('p_ldP', '', '010-0000-0000', ' inputmode="numeric" name="p_ldP"') + '</label></div>' +
+      '<label>어떻게 알고 왔나요<select id="ldSrc">' + LEAD_SRC.map(x => opt(x, sb.src || LEAD_SRC[0])).join('') + '</select></label>' +
+      '<div class="row2"><label>진단 날짜<input type="date" id="ldD" value="' + esc(sb.date || TODAY) + '"></label><label>시간 (선택)<input type="time" id="ldT" step="1800" value="' + esc(sb.time || '') + '"></label></div>' +
+      '<p class="sub" style="margin:6px 0 0"><i style="color:var(--acc);font-style:normal">*</i> 필수 · 어머님·학생 번호로 설문 링크를 문자로 바로 보내요. 학교·연락처·주소·생년월일은 상담 날 학부모님이 태블릿 입학신청서에 직접 적으시고, [등록 처리] 때 학생명부로 넘어가요.<br><b>설문 없이 테스트 + 대화 상담만</b> 했다면 이름·어머님 번호만 적고 [⚡ 테스트 결과 적기]를 누르세요 (학생 번호 없어도 돼요).</p>' +
+      '<div class="mf" style="flex-wrap:wrap"><span style="flex:1"></span><button type="button" class="btn ghost" data-a="close">닫기</button><button class="btn ghost" type="submit" disabled>예약만 저장</button><button class="btn ghost" type="submit" data-quick="1" data-need="m" disabled>⚡ 테스트 결과 적기 →</button><button class="btn" type="submit" data-go="1" disabled>저장하고 바로 상담 시작 →</button></div></form></div>'; }
     return '<div class="mbg" data-a="close"><form class="modal wide" id="leadF"><h2>🔎 ' + esc(l.name) + ' 진단 기록</h2>' +
       '<div class="row2"><label>학생 이름' + inp('ldN', l.name, '예: 홍길동') + '</label><label>학년<select id="ldG">' + GRADES.map(g => opt(g, l.grade)).join('') + '</select></label></div>' +
       '<div class="row2"><label>학교' + inp('ldS', l.school, '예: 치동중') + '</label><label>어떻게 알고 왔나요<select id="ldSrc">' + LEAD_SRC.map(x => opt(x, l.src)).join('') + '</select></label></div>' +
@@ -163,7 +167,8 @@ function testFields(l, inp) {
     '<label>막힐 때<select id="ldStk">' + STUCK.map(x => opt(x, l.stuck || '', x || '-')).join('') + '</select></label>' +
     '<div class="row2"><label>강점' + inp('ldStr', l.strong, '예: 개념 이해 빠름') + '</label><label>보완 우선' + inp('ldWk', l.weak, '예: 일차함수 그래프, 서술형 풀이 과정') + '</label></div>' +
     '<label>종합 소견<textarea id="ldSum" rows="2" placeholder="브리핑에서 어머님께 드릴 한두 문장">' + esc(l.sum || '') + '</textarea></label>' +
-    '<div class="row3" style="grid-template-columns:1fr 1fr 1fr"><label>추천 반·요일' + inp('ldRec', l.rec, '예: B반 · 월수금') + '</label><label>배정 교재' + inp('ldBk', l.book, '예: 개념원리 중2-2') + '</label><label>보충 포인트' + inp('ldFix', l.fix, '예: 중1 일차방정식') + '</label></div>';
+    '<div class="row3" style="grid-template-columns:1fr 1fr 1fr"><label>추천 반·요일' + inp('ldRec', l.rec, '예: B반 · 월수금') + '</label><label>배정 교재' + inp('ldBk', l.book, '예: 개념원리 중2-2') + '</label><label>보충 포인트' + inp('ldFix', l.fix, '예: 중1 일차방정식') + '</label></div>' +
+    '<label>상담에서 어머님과 나눈 이야기 <span class="sub" style="font-weight:400">(선택 · 설문이 없을 때 보고서에 나와요)</span><textarea id="ldTalk" rows="2" placeholder="예: 어머님은 개념보다 계산 실수를 걱정하셨고, 겨울방학에 중3-1을 끝내고 싶어 하셨어요.">' + esc(l.talk || '') + '</textarea></label>';
 }
 
 export { modalHtml, pMsg, pNotice, pStaff, staffInvite };

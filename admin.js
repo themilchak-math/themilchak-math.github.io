@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.83.0';
+const ADMIN_VERSION = '2.84.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -584,7 +584,8 @@ app.addEventListener('click', async e => {
     if (a === 'stuV') { V.stuV = v; return render(); }
     if (a === 'schM') { if (+v === 0) V.schM = null; else { const [y, m] = (V.schM || TODAY.slice(0, 7)).split('-').map(Number); const d = new Date(y, m - 1 + +v, 1); V.schM = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); } return render(); }
     if (a === 'exK') { V.exK = v; return render(); }
-    if (a === 'modal') { V.modal = v; V.editId = id || null; V.bulk = null; return render(); }
+    if (a === 'modal') { V.modal = v; V.editId = id || null; V.bulk = null; V.sibOf = null; return render(); }
+    if (a === 'leadSib') { V.modal = 'lead'; V.editId = null; V.sibOf = id; return render(); } // 👥 형제·쌍둥이 추가
     if (a === 'invite') { V.modal = 'invite'; V.inviteSids = [id]; V.invQR = null; return render(); }
     if (a === 'invQR') { V.invQR = V.invQR === id ? null : id; return render(); }
     if (a === 'invKakao') { const m = D.members.find(x => x.id === id); if (m) kakaoInvite(m); return; }
@@ -885,7 +886,7 @@ app.addEventListener('submit', async e => {
     if (f === 'leadQF') { // ⚡ 테스트 결과만 적고 바로 보고서
       const l = D.leads.find(x => x.id === V.editId); if (!l) return;
       const goWin = e.submitter && e.submitter.dataset.go ? window.open('about:blank', '_blank') : null;
-      const rec = { date: g('ldD') || TODAY, school: g('ldS').trim(), level: g('ldLv').trim(), rec: g('ldRec').trim(), strong: g('ldStr').trim(), weak: g('ldWk').trim(), course: g('ldCo').trim(), score: g('ldSc').trim(), pts: g('ldPts').trim(), mins: g('ldMin').trim(), logic: LOGIC.filter((x, i) => (document.getElementById('ldLg' + i) || {}).checked), stuck: g('ldStk'), sum: g('ldSum').trim(), book: g('ldBk').trim(), fix: g('ldFix').trim(), quick: true, fresh: false, noshow: false, up: TODAY };
+      const rec = { date: g('ldD') || TODAY, school: g('ldS').trim(), level: g('ldLv').trim(), rec: g('ldRec').trim(), strong: g('ldStr').trim(), weak: g('ldWk').trim(), course: g('ldCo').trim(), score: g('ldSc').trim(), pts: g('ldPts').trim(), mins: g('ldMin').trim(), logic: LOGIC.filter((x, i) => (document.getElementById('ldLg' + i) || {}).checked), stuck: g('ldStk'), sum: g('ldSum').trim(), book: g('ldBk').trim(), fix: g('ldFix').trim(), talk: g('ldTalk').trim(), memo: g('ldM').trim(), react: g('ldRe'), next: g('ldNx'), quick: true, fresh: false, noshow: false, up: TODAY };
       if (!leadHasResult(rec)) { if (goWin) goWin.close(); return toast('점수나 소견을 하나 이상 적어 주세요'); }
       if (l.st === 'booked' || l.st === 'lost') rec.st = 'done';
       try { await updateDoc(doc(db, 'leads', l.id), rec); } catch (er) { if (goWin) goWin.close(); throw er; }
@@ -898,12 +899,15 @@ app.addEventListener('submit', async e => {
       const name = g('ldN').trim(); if (!name) return toast('학생 이름을 적어 주세요');
       const ph = id => digits(g(id)); const pM = ph('p_ldM'), pF = ph('p_ldF'), pS = ph('p_ldP');
       if ([pM, pF, pS].some(p => p && !/^01\d{8,9}$/.test(p))) return toast('휴대폰 번호를 확인해 주세요');
-      const rec = { name, grade: g('ldG'), school: g('ldS').trim(), src: g('ldSrc'), pMother: pM, pFather: pF, pStudent: pS, date: g('ldD'), time: g('ldT'), level: g('ldLv').trim(), rec: g('ldRec').trim(), strong: g('ldStr').trim(), weak: g('ldWk').trim(), course: g('ldCo').trim(), score: g('ldSc').trim(), pts: g('ldPts').trim(), mins: g('ldMin').trim(), logic: LOGIC.filter((x, i) => (document.getElementById('ldLg' + i) || {}).checked), stuck: g('ldStk'), sum: g('ldSum').trim(), book: g('ldBk').trim(), fix: g('ldFix').trim(), memo: g('ldM').trim(), react: g('ldRe'), next: g('ldNx'), up: TODAY };
+      const rec = { name, grade: g('ldG'), school: g('ldS').trim(), src: g('ldSrc'), pMother: pM, pFather: pF, pStudent: pS, date: g('ldD'), time: g('ldT'), level: g('ldLv').trim(), rec: g('ldRec').trim(), strong: g('ldStr').trim(), weak: g('ldWk').trim(), course: g('ldCo').trim(), score: g('ldSc').trim(), pts: g('ldPts').trim(), mins: g('ldMin').trim(), logic: LOGIC.filter((x, i) => (document.getElementById('ldLg' + i) || {}).checked), stuck: g('ldStk'), sum: g('ldSum').trim(), book: g('ldBk').trim(), fix: g('ldFix').trim(), talk: g('ldTalk').trim(), memo: g('ldM').trim(), react: g('ldRe'), next: g('ldNx'), up: TODAY };
       rec.fresh = false; let st = g('ldSt') || 'booked'; if (st === 'booked' && (rec.level || rec.weak || rec.strong || rec.rec || rec.react || rec.pts || rec.sum)) st = 'done'; rec.st = st;
       if (V.editId) { const l0 = D.leads.find(x => x.id === V.editId); rec.noshow = st === 'lost' && !!(l0 && l0.noshow); }
       if (V.editId) await updateDoc(doc(db, 'leads', V.editId), rec);
-      else { if (!pM || !pS) { if (goWin) goWin.close(); return toast('어머님 번호와 학생 번호를 적어 주세요'); }
+      else { const quick = !!(e.submitter && e.submitter.dataset.quick);
+        if (quick ? !pM : !pM || !pS) { if (goWin) goWin.close(); return toast(quick ? '어머님 번호를 적어 주세요' : '어머님 번호와 학생 번호를 적어 주세요'); }
         const keep = ['name', 'grade', 'src', 'pMother', 'pStudent', 'date', 'time', 'st', 'up']; const r0 = Object.fromEntries(keep.map(k => [k, rec[k] ?? ''])); r0.st = 'booked';
+        const sb = V.sibOf && D.leads.find(x => x.id === V.sibOf); if (sb) { r0.sib = sb.id; if (sb.school) r0.school = sb.school; if (sb.pFather) r0.pFather = sb.pFather; } V.sibOf = null;
+        if (quick) { const ref = await addDoc(collection(db, 'leads'), { ...r0, ts: now() }); V.modal = 'leadQ'; V.editId = ref.id; render(); return toast(name + ' 기록을 만들었어요 · 테스트 결과와 상담 내용을 적어 주세요'); }
         if (goWin) { const tok = newTok(); const ref = doc(collection(db, 'leads')); const b = writeBatch(db); b.set(ref, { ...r0, tok, ts: now() }); b.set(doc(db, 'forms', tok), { st: 'open', lead: ref.id, name, school: '', grade: r0.grade, pMother: r0.pMother, pFather: '', pStudent: r0.pStudent, src: r0.src, ts: Date.now(), up: Date.now() }); await b.commit();
           goWin.location.href = formUrl(tok); V.modal = null; render(); return toast(name + ' 상담을 시작했어요 · 새 탭(태블릿 화면)이 열렸어요'); }
         await addDoc(collection(db, 'leads'), { ...r0, ts: now() }); }
