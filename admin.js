@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.85.1';
+const ADMIN_VERSION = '2.86.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -616,6 +616,7 @@ app.addEventListener('click', async e => {
     if (a === 'billCopy') { const l = D.leads.find(x => x.id === id); const b = l && billOf(l); if (!b || !b.amt) return; const t = String(b.amt); try { await navigator.clipboard.writeText(t); toast(won(b.amt) + '원 복사했어요 · 결제선생 청구 금액에 붙여넣으세요'); } catch (e) { prompt('청구 금액', t); } return; }
     if (a === 'billSent') { await updateDoc(doc(db, 'leads', id), { billSent: TODAY, up: TODAY }); return toast('청구서 보냄 · 결제가 들어오면 [✓ 납부 완료]를 누르세요. 학생 등록이 자동으로 돼요'); }
     if (a === 'leadT') { V.leadT = v; return render(); }
+    if (a === 'leadMore') { V.leadMore = V.leadMore === id ? null : id; return render(); }
     if (a === 'leadNoshow') { const l = D.leads.find(x => x.id === id); if (!l) return;
       if (V.confirmNoshow !== id) { V.confirmNoshow = id; render(); setTimeout(() => { if (V.confirmNoshow === id) { V.confirmNoshow = null; render(); } }, 4000); return; }
       V.confirmNoshow = null; await updateDoc(doc(db, 'leads', id), { st: 'lost', noshow: true, fresh: false, up: TODAY });
