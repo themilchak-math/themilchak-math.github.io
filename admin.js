@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.86.0';
+const ADMIN_VERSION = '2.87.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -308,7 +308,7 @@ function pSet() {
   const ps = pushState(auth.currentUser && auth.currentUser.uid);
   const pcN = ps === 'on' ? chip('켜짐', 'ok') + ' <span class="sub">이 PC에서 알림을 받고 있어요</span>' : ps === 'denied' ? chip('차단됨', 'bad') + ' <span class="sub">주소창 왼쪽 자물쇠 → 사이트 설정 → 알림 → 허용으로 바꿔 주세요</span>' : ps === 'unsupported' ? '<span class="sub">이 브라우저는 알림을 지원하지 않아요 (크롬·엣지에서 열어 주세요)</span>' : chip('꺼짐') + ' <button class="btn sm" data-a="pushOn" style="margin-left:6px">이 PC에서 알림 받기</button>';
   return '<h1>설정</h1>' + '<section class="card"><h2>데이터 백업</h2><p class="sub" style="margin:0 0 10px">학생·출결·수업 기록·숙제·메시지·정산 등 앱의 모든 기록을 Firebase 서버에 따로 저장해요. 최근 6번의 백업이 보관되고, 그보다 오래된 건 자동으로 지워져요. (게시판 첨부 사진·파일은 포함되지 않아요)</p>' + bkBtn() + (bkWhen() ? ' <button class="btn ghost sm" data-a="bkDl" style="margin-left:6px">⬇ 최근 백업 파일로 받기</button>' : '') + '</section>' +
-    '<section class="card"><h2>알림</h2><table class="kv"><tbody>' +
+    '<section class="card"><h2>알림</h2><table class="kv set"><tbody>' +
     '<tr><td style="width:180px"><b>이 PC 알림</b>' + tip('등원·가입 요청, 숙제 완료, 학생·학부모 메시지가 오면 이 PC에도 알림이 떠요. 폰 앱 알림은 폰에서 따로 켜요.') + '</td><td>' + pcN + '</td></tr>' +
     '<tr><td><b>학부모 등·하원 알림</b></td><td><label class="sw" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="autoN" ' + (D.cfg && D.cfg.autoNotify !== false ? 'checked' : '') + '> 등·하원 시 학부모님께 알림 자동 발송</label></td></tr>' +
     '<tr><td><b>등원 확인</b></td><td><span class="sub">학부모님께 자동으로 보내지 않아요. 평소 등원 시각(최근 8주 같은 요일)보다 30분 넘게 안 온 학생은 대시보드 위에 ⏰ 로 떠요 → 확인하고 [등원 확인 보내기]. 밤 10시 반에 하원을 안 누른 학생이 있으면 원장님께는 알려요.</span></td></tr>' +
@@ -336,6 +336,15 @@ function loginView() {
 }
 bankInit(() => render(), { db, doc, getDoc, setDoc, deleteDoc });
 drillInit(() => render(), { db, doc, setDoc, updateDoc, deleteDoc, getDocs, collection, query, where, D: () => D, stu, active, TNAME, testData, saveTest: t => saveTest(t), reData, curOf: s => (s ? defaultsFor(s, '수학').course : ''), evKind: e => evKind(e), today: () => off(0), CUR, BY_SUBJ, bankTok, bankLoadKey, toast: m => toast(m) });
+// 폰(640px 이하)에서 목록 표를 줄마다 카드로: 칸 이름(머리글)을 data-l로 붙여 CSS가 '이름: 값'으로 보여 줘요. 출석부·정산처럼 칸이 격자인 표는 그대로 옆으로 밀기
+function stackTables() {
+  app.querySelectorAll('main table').forEach(t => {
+    if (!t.tHead || t.matches('.att,.log,.fin,.mealt,.mealh,.kv') || t.querySelector('#schAllCk')) return;
+    const lab = []; [...t.tHead.rows[0].cells].forEach(h => { for (let k = 0; k < (h.colSpan || 1); k++) lab.push(h.innerText.trim()); });
+    t.classList.add('stk');
+    [...t.tBodies].forEach(b => [...b.rows].forEach(r => { let i = 0; [...r.cells].forEach(c => { c.dataset.l = c.colSpan > 1 ? '' : (lab[i] || ''); i += c.colSpan || 1; }); }));
+  });
+}
 function render() {
   const keep = {}; let focusId = null;
   app.querySelectorAll('input[id],textarea[id],select[id]').forEach(el => { keep[el.id] = el.type === 'checkbox' ? { c: el.checked } : { v: el.value }; });
@@ -356,6 +365,7 @@ function render() {
   if (V.toast) html += '<div class="toast">' + esc(V.toast) + '</div>';
   const same = app.dataset.p === V.page + V.screen;
   app.innerHTML = html; app.dataset.p = V.page + V.screen;
+  stackTables();
   Object.entries(keep).forEach(([id, k]) => { const el = document.getElementById(id); if (!el || el.disabled || id.startsWith('fn_') || id === 'dashD' || id === 'exSel') return; if ('c' in k) { if (id !== 'autoN' && id !== 'hwLateN' && id !== 'lateN') el.checked = k.c; } else { el.value = k.v; if (el.tagName === 'SELECT' && el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0; } });
   if (document.querySelector('.cps,.wbar')) logPaint();
   app.querySelectorAll('input[name=hwS],input[name=schCk]').forEach(el => { if (el.value in hw) el.checked = hw[el.value]; });

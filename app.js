@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.26.0';
+const APP_VERSION = '2.27.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -335,32 +335,45 @@ const leadIds=()=>{const t=leadTodoA();return new Set([...t.fresh,...payLeadsA()
 const leadN=()=>leadIds().size;
 let adoptT=null;const adoptSoon=()=>{clearTimeout(adoptT);adoptT=setTimeout(()=>{if(U.role==='teacher'&&D.leadsLoaded)adoptForms(db,{forms:D.forms,leads:D.leads,today:TODAY}).catch(()=>{})},1500)};
 const dDay=s=>s?fmtD(s):'';
+// 진단 카드 (PC와 같은 모양): 위(누구·언제·전화) / 단계 한 줄(✓ 한 것 · ● 지금) / 👉 지금 할 일 하나 / 나머지는 [⋯ 더보기]
 function leadCardA(l){
-  const f=formOfA(l),b=billOf(l,f),ph=leadPhone(l),own=isOwnerMe();
-  const st=l.fresh?'<span class="chip c-warn">새 예약 신청</span>':l.remote&&l.st==='booked'?'<span class="chip c-pri">입학신청서 접수</span>':'<span class="chip '+({booked:'c-pri',done:'c-warn',enrolled:'c-ok',lost:''}[l.st]||'')+'">'+esc(leadStLabel(l))+'</span>';
+  const f=formOfA(l),b=billOf(l,f),ph=leadPhone(l),own=isOwnerMe(),live=liveL(l),remote=!!(f&&f.st==='remote');
   const when=l.date?'📅 '+dDay(l.date)+(l.time?' '+esc(l.time):''):l.remote?'비대면 신청':'날짜 미정';
-  const res=[l.level&&'수준 '+l.level,l.weak&&'약점 '+l.weak,l.rec&&'추천 '+l.rec].filter(Boolean).join(' · ');
-  let pay='';
-  if(b&&liveL(l)){
+  const hasTest=['pts','score','course','mins'].some(k=>l[k]!==undefined&&l[k]!==null&&l[k]!=='')||(l.logic||[]).length>0||!!l.stuck;
+  const ans=!!(f&&(f.student||f.parent));
+  const met=leadHasResult(l)||!!l.talk||ans||l.st==='done'||l.st==='enrolled';
+  const how=[hasTest&&'테스트',ans&&'설문',l.talk&&'대화'].filter(Boolean).join('+');
+  const steps=[['예약',true],['상담'+(how?'('+how+')':''),remote?'skip':met],['결과 보냄',remote?'skip':!!l.share],['신청서',!!(f&&f.apply)],['청구서',!!l.billSent||l.st==='enrolled'],['등록',l.st==='enrolled']];
+  const cur=live?steps.findIndex(s=>!s[1]):-1;
+  const stepsH='<div class="stpsA">'+steps.map(([t,s],i)=>'<span class="'+(s==='skip'?'skip':s?'ok':i===cur?'now':'')+'">'+(s===true?'✓ ':i===cur?'● ':'')+esc(t)+'</span>').join('')+'</div>';
+  const nx=(t,btn)=>'<div class="nxA"><div>👉 '+t+'</div>'+(btn?'<div class="btnrow">'+btn+'</div>':'')+'</div>';
+  const sendA=(cls)=>'<a class="btn sm'+(cls||'')+'" href="./brief.html?id='+l.id+'&send=1" target="_blank">📊 분석 결과 보내기'+(l.share?' ✓':'')+'</a>';
+  let next='';
+  if(l.fresh) next=nx('<b>새 예약 신청이에요</b> · 날짜를 확인하고 연락드려요','<button class="btn sm" data-act="leadOkA" data-id="'+l.id+'">✓ 예약 확인</button>');
+  else if(live&&cur===1) next=nx(l.st==='booked'&&l.date&&l.date>TODAY?'<b>'+dDay(l.date)+(l.time?' '+esc(l.time):'')+' 상담 예정</b>':'<b>상담 결과를 적어 주세요</b> · 결과 입력은 PC 관리자에서','');
+  else if(live&&cur===2) next=nx('<b>분석 결과를 보내 주세요</b> · 맨 아래 입학신청서가 같이 가요',sendA(''));
+  else if(live&&cur===3) next=nx('<b>입학신청서 기다리는 중</b>'+(l.next?' · <span'+(l.next<=TODAY?' style="color:var(--acc);font-weight:700"':'')+'>연락할 날 '+dDay(l.next)+'</span>':''),l.tok&&(l.pMother||l.pFather)?'<button class="btn sm ghost" data-act="formSmsA" data-w="apply" data-id="'+l.id+'">📝 신청서 다시 안내</button>':'');
+  else if(b&&live){
     const info=[b.cls,b.amt?wonA(b.amt)+'원':''].filter(Boolean).join(' · ');
-    pay='<div class="payA"><div class="sub"><b style="color:'+(l.billSent?'var(--warn)':'#00a37a')+'">'+(l.billSent?'⏳ 청구서 보냄 '+esc(l.billSent.slice(5).replace('-','/'))+' · 납부 기다리는 중':'💳 입학신청서 접수 · 청구서를 보내 주세요')+'</b>'+(info?'<br>'+esc(info):'')+'</div>'+
+    next='<div class="payA"><div class="sub"><b style="color:'+(l.billSent?'var(--warn)':'#00a37a')+'">👉 '+(l.billSent?'청구서 보냄 '+esc(l.billSent.slice(5).replace('-','/'))+' · 납부 기다리는 중':'입학신청서 접수 · 청구서를 보내 주세요')+'</b>'+(info?'<br>'+esc(info):'')+'</div>'+
       (own?'<div class="btnrow">'+(!l.billSent?(b.amt?'<button class="btn sm ghost" data-act="billCopyA" data-id="'+l.id+'">금액 복사</button>':'')+'<a class="btn sm" style="background:#00c896" href="'+PAYSSAM_URL+'" target="_blank" rel="noopener">결제선생</a><button class="btn sm ghost" data-act="billSentA" data-id="'+l.id+'">보냈어요</button>':'')+
       '<button class="btn sm" style="'+(l.billSent?'background:var(--ok)':'')+'" data-act="leadPaidA" data-id="'+l.id+'">✓ 납부 완료 → 등록</button></div>':'<p class="sub" style="margin:6px 0 0">납부 확인·등록은 원장님이 해요</p>')+'</div>';
   }
-  const btns=[ph?'<a class="btn sm ghost" href="tel:'+esc(ph)+'">📞 전화</a>':'',ph?'<a class="btn sm ghost" href="sms:'+esc(ph)+'">💬 문자</a>':'',
-    l.fresh?'<button class="btn sm" data-act="leadOkA" data-id="'+l.id+'">✓ 예약 확인</button>':'',
-    liveL(l)&&!(f&&(f.apply||f.st==='remote'))&&(l.pMother||l.pFather)?'<button class="btn sm ghost" data-act="formSmsA" data-w="apply" data-id="'+l.id+'">📝 입학신청서 문자</button>':'',
-    liveL(l)&&!(f&&(f.parent||f.st==='remote'))&&(l.pMother||l.pFather)?'<button class="btn sm ghost" data-act="formSmsA" data-w="parent" data-id="'+l.id+'">💬 학부모 설문 문자</button>':'',
-    '<button class="btn sm ghost" data-act="sheet" data-s="leadMemo" data-id="'+l.id+'">✏️ 이름·번호·메모</button>',
-    !(f&&f.st==='remote')&&(f&&(f.student||f.parent)||leadHasResult(l)||l.talk)?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'&send=1" target="_blank">📊 분석 결과 보내기'+(l.share?' ✓':'')+'</a>':'',
+  const res=[l.react&&'반응 '+l.react,l.level&&'수준 '+l.level,l.weak&&'약점 '+l.weak,l.rec&&'추천 '+l.rec].filter(Boolean).join(' · ');
+  const more=[ph?'<a class="btn sm ghost" href="sms:'+esc(ph)+'">💬 문자</a>':'',
+    live&&!remote&&!next.includes('send=1')&&(ans||leadHasResult(l)||l.talk)?sendA(' ghost'):'',
+    live&&!(f&&(f.apply||remote))&&!next.includes('formSmsA')&&(l.pMother||l.pFather)?'<button class="btn sm ghost" data-act="formSmsA" data-w="apply" data-id="'+l.id+'">📝 입학신청서 문자</button>':'',
+    live&&!(f&&(f.parent||remote))&&(l.pMother||l.pFather)?'<button class="btn sm ghost" data-act="formSmsA" data-w="parent" data-id="'+l.id+'">💬 학부모 설문 문자</button>':'',
+    ans?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'&doc=all" target="_blank">📝 설문 답변</a>':'',
+    f&&f.apply?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'&doc=apply" target="_blank">🖨 신청서</a>':'',
     l.st==='booked'?'<button class="btn sm ghost" style="color:var(--bad)" data-act="leadNoA" data-id="'+l.id+'">🚫 노쇼·취소</button>':'',
-    l.st==='lost'&&l.noshow?'<button class="btn sm ghost" data-act="leadBackA" data-id="'+l.id+'">다시 예약 중으로</button>':'',
-    f&&(f.student||f.parent)?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'&doc=all" target="_blank">📝 설문 답변</a>':'',
-    f&&f.apply?'<a class="btn sm ghost" href="./brief.html?id='+l.id+'&doc=apply" target="_blank">🖨 신청서</a>':''].filter(Boolean).join('');
-  return '<div class="card lcA'+(l.fresh?' hl':'')+'"><div class="lhA"><div><div class="nm">'+esc(l.name)+' <small class="sub">'+esc([l.grade,l.school].filter(Boolean).join(' · '))+'</small></div><div class="sub">'+when+(l.src?' · '+esc(l.src):'')+'</div></div>'+st+'</div>'+
-    (l.st==='done'&&l.next?'<div class="sub" style="margin-top:6px'+(l.next<=TODAY?';color:var(--acc);font-weight:700':'')+'">연락할 날 '+dDay(l.next)+'</div>':'')+
-    (res||l.memo?'<div class="memoA">'+(res?'<div>'+esc(res)+'</div>':'')+(l.memo?'<div class="sub">'+esc(l.memo)+'</div>':'')+'</div>':'')+
-    pay+'<div class="btnrow">'+btns+'</div></div>';
+    l.st==='lost'&&l.noshow?'<button class="btn sm ghost" data-act="leadBackA" data-id="'+l.id+'">다시 예약 중으로</button>':''].filter(Boolean).join('');
+  const open=U.leadMore===l.id;
+  const st=!live?'<span class="chip '+({enrolled:'c-ok',lost:''}[l.st]||'')+'">'+esc(leadStLabel(l))+'</span>':remote?'<span class="chip c-pri">비대면 신청</span>':'';
+  return '<div class="card lcA'+(l.fresh?' hl':'')+'"><div class="lhA"><div><div class="nm">'+esc(l.name)+' <small class="sub">'+esc([l.grade,l.school].filter(Boolean).join(' · '))+'</small></div><div class="sub">'+when+(l.src?' · '+esc(l.src):'')+'</div></div>'+st+(ph?'<a class="btn sm ghost telA" href="tel:'+esc(ph)+'" aria-label="전화">📞</a>':'')+'</div>'+
+    stepsH+next+(res?'<div class="resA">'+esc(res)+'</div>':'')+
+    '<div class="footA"><button class="btn sm ghost" data-act="sheet" data-s="leadMemo" data-id="'+l.id+'">✏️ 이름·번호·메모</button>'+(more?'<button class="btn sm ghost" data-act="leadMoreA" data-id="'+l.id+'">'+(open?'접기 ▴':'⋯ 더보기')+'</button>':'')+'</div>'+
+    (open&&more?'<div class="btnrow moreA">'+more+'</div>':'')+'</div>';
 }
 function tLead(){
   const t=leadTodoA(),pay=payLeadsA();
@@ -1264,6 +1277,7 @@ app.addEventListener('click',async e=>{
       else if(D.forms[l.tok]&&D.forms[l.tok].st!=='open')await updateDoc(doc(db,'forms',l.tok),{st:'open',up:Date.now()})}catch(e){console.warn(e);return toast('링크를 만들지 못했어요. 다시 눌러 주세요')}
     location.href='sms:'+(l.pMother||l.pFather)+(pushIOS()?'&':'?')+'body='+encodeURIComponent(formSmsA(l,w));return}
   if(a==='leadSeg'){U.leadSeg=el.dataset.v;return render()}
+  if(a==='leadMoreA'){U.leadMore=U.leadMore===el.dataset.id?null:el.dataset.id;return render()}
   if(a==='payAll'){U.payAll=el.dataset.v==='1';return render()}
   if(a==='bookCopyA'){try{await navigator.clipboard.writeText(bookText());toast('예약 안내 문구와 링크를 복사했어요')}catch(e){prompt('복사해서 보내세요',bookText())}return}
   if(a==='leadNoA'){const l=D.leads.find(x=>x.id===el.dataset.id);if(!l||!confirm(l.name+' 학생을 노쇼·취소로 정리할까요?'))return;await updateDoc(doc(db,'leads',l.id),{st:'lost',noshow:true,fresh:false,up:TODAY});const fm=D.forms&&l.tok&&D.forms[l.tok];if(fm&&fm.st==='open')await updateDoc(doc(db,'forms',l.tok),{st:'closed',up:Date.now()}).catch(()=>{});return toast('노쇼·취소로 정리했어요')}

@@ -53,7 +53,7 @@ const isDue = s => !!(s.left && s.leftAt && addYear(s.leftAt) <= TODAY);
 const dueList = () => D.students.filter(isDue);
 const purgeAlert = () => isOwnerMe() && dueList().length ? '<section class="card hl"><h2>개인정보 파기 대상 ' + dueList().length + '명</h2><p class="sub" style="margin:0 0 8px">퇴원 후 1년이 지났어요: ' + dueList().map(s => esc(s.name)).join(', ') + ' · 학생 관리 → 퇴원한 학생에서 [정보 삭제]를 눌러 주세요.</p><button class="btn sm" data-a="goPurge">학생 관리로 가기</button></section>' : '';
 // 백업 알림: 마지막 백업이 30일 넘으면 대시보드에 한 줄
-const bkAlert = () => { if (!isOwnerMe()) return ''; const lb = (D.cfg && D.cfg.lastBackup) || ''; if (lb && lb >= off(-30)) return ''; return '<section class="card" style="padding:10px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b>💾 백업할 때예요</b><span class="sub" style="flex:1">' + (lb ? '한 달에 한 번은 백업해 두세요' : '아직 한 번도 백업하지 않았어요') + '</span>' + bkBtn('지금 백업하기') + '</section>'; };
+const bkAlert = () => { if (!isOwnerMe()) return ''; const lb = (D.cfg && D.cfg.lastBackup) || ''; if (lb && lb >= off(-30)) return ''; return '<section class="card" style="padding:10px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b>💾 백업할 때예요</b><span class="sub" style="flex:1 1 180px">' + (lb ? '한 달에 한 번은 백업해 두세요' : '아직 한 번도 백업하지 않았어요') + '</span>' + bkBtn('지금 백업하기') + '</section>'; };
 // 저녁 식대 확인 카드 (원장님 · 월~금). 오늘은 저녁 7시부터, 지난 날짜는 대시보드에서 날짜를 바꾸면 언제든 고칠 수 있어요
 function mealCardAdm(day) {
   if (!isOwnerMe() || !isMealDay(day)) return ''; const isT = day === off(0); const h = hm();
