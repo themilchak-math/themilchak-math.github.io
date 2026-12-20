@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.87.0';
+const ADMIN_VERSION = '2.88.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -280,7 +280,7 @@ function pDash() {
         (l.length ? '<p style="margin:0"><span class="sub">학습 기록 올림 →</span> ' + l.map(s => '<b>' + esc(s.name) + '</b> <span class="sub">등원 ' + esc(a[s.id].at || '') + '</span> <button class="btn xs" data-a="outNow" data-id="' + s.id + '" data-v="' + day + '">하원 처리</button>').join('<span style="margin:0 10px"></span>') + '</p>' : '') +
         (l2.length ? '<p style="margin:' + (l.length ? '10px' : '0') + ' 0 0"><span class="sub">수업 기록 아직 →</span> ' + l2.map(s => { const n = D.tests.filter(t => t.sid === s.id && t.date === day && !t.of).length; return '<b>' + esc(s.name) + '</b> <span class="sub">등원 ' + esc(a[s.id].at || '') + (n ? ' · 평가 ' + n + '건 입력됨' : '') + '</span>' + (day === off(0) ? ' <button class="btn xs ghost" data-a="fOut" data-id="' + s.id + '" title="자습만 하고 가는 학생: 하원 알림만 보내요">자습 하원</button>' : ''); }).join('<span style="margin:0 10px"></span>') + ' <button class="btn xs" data-a="go" data-v="log">수업 기록 쓰러 가기</button> <span class="sub">(저장하면 하원 처리 버튼이 생겨요 · 자습만 했으면 [자습 하원])</span></p>' : '') + '</section>'; })(),
     mealCardAdm(day), absSection(), applyCard(false),
-    toCheck.length ? '<section class="card"><h2>확인할 숙제 ' + toCheck.length + '</h2>' + hwTable(toCheck) + '</section>' : '',
+    toCheck.length ? '<section class="card"><h2>확인할 숙제 ' + toCheck.length + '</h2>' + hwTable(V.dashHwAll ? toCheck : toCheck.slice(0, 5)) + (toCheck.length > 5 ? '<button class="btn sm ghost" style="width:100%;margin-top:8px" data-a="dashHwAll">' + (V.dashHwAll ? '5개만 보기 ▴' : '나머지 ' + (toCheck.length - 5) + '개 더보기 ▾') + '</button>' : '') + '</section>' : '',
     bkAlert()].filter(Boolean);
   // ② 현황: 숫자 4칸 + 학생별 출결 한눈에 (자세한 수정은 출결 메뉴)
   const stTag = s => { const r = a[s.id], e = expSet.has(s.id), ab = absT.has(s.id) && !r ? absOf(s.id, day) : null; if (ab) return chip(ab.grp ? '미등원 일정' : '결석 통보', 'bad'); if (exSet.has(s.id) && !r) return chip('보충 예정', 'pri'); if (!r) return exp && !e ? '' : chip('미등원'); return attChip(r); };
@@ -298,6 +298,7 @@ function memCell(s, rel) {
   if (!m) return '<span class="sub">-</span>';
   let act = '';
   if (m.st === 'pending') act = '<button class="btn xs" data-a="mOk" data-id="' + m.id + '">승인</button>';
+  else if (m.st === 'ok' && V.memMore !== m.id && V.confirmM !== 'mReset' + m.id && V.confirmM !== 'mBlock' + m.id) act = '<button class="btn xs ghost" data-a="memMore" data-id="' + m.id + '" title="가입 해제 · 차단">⋯</button>'; // 잘못 누르지 않게 평소엔 숨김
   else if (m.st === 'ok') { const cf = k => V.confirmM === k + m.id; act = '<button class="btn xs ghost" data-a="mReset" data-id="' + m.id + '" title="가입을 풀어서 처음부터 다시 가입하게 해요"' + (cf('mReset') ? ' style="background:var(--acc);color:#fff"' : '') + '>' + (cf('mReset') ? '한 번 더 누르면 가입 해제' : '가입 해제') + '</button><button class="btn xs ghost" data-a="mBlock" data-id="' + m.id + '"' + (cf('mBlock') ? ' style="background:var(--acc);color:#fff"' : '') + '>' + (cf('mBlock') ? '한 번 더 누르면 차단' : '차단') + '</button>'; }
   else if (m.st === 'block') act = '<button class="btn xs ghost" data-a="mUnblock" data-id="' + m.id + '">해제</button>';
   return '<div class="mem"><div class="ph">' + esc(fmtP(m.phone)) + '</div><div class="st">' + memChip(m) + (act ? '<span class="acts">' + act + '</span>' : '') + '</div></div>';
@@ -338,6 +339,8 @@ bankInit(() => render(), { db, doc, getDoc, setDoc, deleteDoc });
 drillInit(() => render(), { db, doc, setDoc, updateDoc, deleteDoc, getDocs, collection, query, where, D: () => D, stu, active, TNAME, testData, saveTest: t => saveTest(t), reData, curOf: s => (s ? defaultsFor(s, '수학').course : ''), evKind: e => evKind(e), today: () => off(0), CUR, BY_SUBJ, bankTok, bankLoadKey, toast: m => toast(m) });
 // 폰(640px 이하)에서 목록 표를 줄마다 카드로: 칸 이름(머리글)을 data-l로 붙여 CSS가 '이름: 값'으로 보여 줘요. 출석부·정산처럼 칸이 격자인 표는 그대로 옆으로 밀기
 function stackTables() {
+  // 정산·학생명부 표: No·이름 칸을 왼쪽에 고정 (옆으로 밀어도 이름이 보이게) — 이름 칸 위치 = No 칸 너비
+  app.querySelectorAll('main table.fin').forEach(t => { const c = t.rows[0] && t.rows[0].cells[0]; if (!c) return; const w = c.offsetWidth; [...t.rows].forEach(r => { if (r.cells[1] && (r.cells[0].colSpan || 1) === 1) r.cells[1].style.left = w + 'px'; }); });
   app.querySelectorAll('main table').forEach(t => {
     if (!t.tHead || t.matches('.att,.log,.fin,.mealt,.mealh,.kv') || t.querySelector('#schAllCk')) return;
     const lab = []; [...t.tHead.rows[0].cells].forEach(h => { for (let k = 0; k < (h.colSpan || 1); k++) lab.push(h.innerText.trim()); });
@@ -626,6 +629,8 @@ app.addEventListener('click', async e => {
     if (a === 'billCopy') { const l = D.leads.find(x => x.id === id); const b = l && billOf(l); if (!b || !b.amt) return; const t = String(b.amt); try { await navigator.clipboard.writeText(t); toast(won(b.amt) + '원 복사했어요 · 결제선생 청구 금액에 붙여넣으세요'); } catch (e) { prompt('청구 금액', t); } return; }
     if (a === 'billSent') { await updateDoc(doc(db, 'leads', id), { billSent: TODAY, up: TODAY }); return toast('청구서 보냄 · 결제가 들어오면 [✓ 납부 완료]를 누르세요. 학생 등록이 자동으로 돼요'); }
     if (a === 'leadT') { V.leadT = v; return render(); }
+    if (a === 'memMore') { V.memMore = V.memMore === id ? null : id; return render(); }
+    if (a === 'dashHwAll') { V.dashHwAll = !V.dashHwAll; return render(); }
     if (a === 'leadMore') { V.leadMore = V.leadMore === id ? null : id; return render(); }
     if (a === 'leadNoshow') { const l = D.leads.find(x => x.id === id); if (!l) return;
       if (V.confirmNoshow !== id) { V.confirmNoshow = id; render(); setTimeout(() => { if (V.confirmNoshow === id) { V.confirmNoshow = null; render(); } }, 4000); return; }
