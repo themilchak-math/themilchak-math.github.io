@@ -26,8 +26,8 @@ export function billCardHtml(b, name, d = new Date()) {
       '<p class="sub" style="margin:8px 0 0;' + (late ? 'color:#e5484d' : '') + '">' + (late ? '매월 4일까지 납부예요. 결제선생 청구서로 납부해 주세요. 이미 내셨다면 확인 후 바로 반영할게요.' : '결제선생 청구서로 4일까지 납부해 주세요.') + '</p>' : '<p class="sub" style="margin:8px 0 0">감사합니다.</p>') + '</div>';
 }
 
-// 새 달로 넘길 때 납부 표시(원비·식대·교재비, 예전 paid)는 지워요: 새 달은 미납으로 시작
-export const unpaidRow = r => { const o = { ...r }; delete o.paid; delete o.paidFee; delete o.paidMeal; delete o.paidBook; return o; };
+// 새 달로 넘길 때 납부 표시(원비·식대·교재비, 예전 paid)와 지난달에 발생한 교재비 금액은 지워요: 새 달은 미납·교재비 0원으로 시작
+export const unpaidRow = r => { const o = { ...r }; delete o.paid; delete o.paidFee; delete o.paidMeal; delete o.paidBook; delete o.bookAmt; return o; };
 
 /* ---------- 납부 안내 계산 (PC 관리자·원장님 폰 앱 공용 — 정산과 같은 계산) ---------- */
 // fin: { 'YYYY-MM': 정산 문서 }, settings: fin/settings, students: 학생 목록
