@@ -59,6 +59,7 @@ function finTouch() {
     sr();
   }, 700);
 }
+const finN = v => { if (v === '' || v == null) return ''; const n = +String(v).replace(/[^\d.-]/g, ''); return isFinite(n) && String(v).replace(/[^\d]/g, '') !== '' ? n.toLocaleString('ko-KR') : esc(v); };
 const saveBadge = () => V.finSaving === 'saving' || V.finSaving === 'pending' ? chip('저장 중...', 'warn') : V.finSaving === 'error' ? chip('저장 실패', 'bad') : chip('자동 저장됨', 'ok');
 const rowStu = r => r.sid ? stu(r.sid) : D.students.find(x => x.name === r.name);
 const blankRow = s => ({ name: s.name, sid: s.id, course: '', d: [0, 0, 0, 0, 0, 0], price: '', disc: '', extra: '', book: '', memo: '' });
@@ -74,6 +75,7 @@ function finSync(m) {
   for (const s of active()) { const r = m.rows.find(x => x.sid === s.id || (!x.sid && x.name === s.name));
     if (!inMonth(s, m.ym)) { if (r && blankFinRow(r) && !((m.meals || {})[r.name] || []).length) { m.rows.splice(m.rows.indexOf(r), 1); ch = true; } continue; }
     if (!r) { if (m.rows.length < FIN_MAX) { m.rows.push({ ...blankRow(s), ...(joinedOf(s).slice(0, 7) === m.ym ? (D.sinfo[s.id] || {}).fin0 : {}) }); ch = true; } } else if (!r.sid || r.name !== s.name) { if (r.name !== s.name && m.meals && m.meals[r.name]) { m.meals[s.name] = m.meals[r.name]; delete m.meals[r.name]; } r.sid = s.id; r.name = s.name; ch = true; } }
+  for (const r of [...m.rows]) { const s = r.sid ? stu(r.sid) : null; if (s && s.left && m.ym > String(s.leftAt || TODAY).slice(0, 7) && !r.paid && !r.paidFee && !r.paidMeal && !r.paidBook) { m.rows.splice(m.rows.indexOf(r), 1); ch = true; } }
   return ch;
 }
 /* ---------- 진단·상담 (무료 정밀진단 → 등록) ---------- */
@@ -231,6 +233,7 @@ function pFin() {
   const head = '<h1>정산' + tip('원비 = 정가 − 할인 (교습소 수입) · 식대는 별도 사업자 청구 · 학부모 총 납부액 = 이번 달 원비(선불) + 전월 식대(후불)') + '</h1>' +
     '<div class="bar">' + ms.map(ym => '<button class="btn sm ' + (ym === V.ym ? '' : 'ghost') + '" data-a="finYm" data-v="' + ym + '">' + ymLabel(ym) + '</button>').join(' ') +
     ' <button class="btn sm" data-a="finNew">+ 새 달 만들기</button><span style="flex:1"></span><a class="btn sm" href="' + PAYSSAM_URL + '" target="_blank" rel="noopener" style="background:#00c896;border-color:#00c896">💳 결제선생 열기</a> <label class="btn sm ghost" style="cursor:pointer">엑셀 불러오기<input type="file" id="xlIn" accept=".xlsx" hidden></label> <button class="btn sm ghost" data-a="xlOut">엑셀로 내보내기</button></div>';
+  if (!m && !D.finLoaded) return head + '<section class="card"><p class="empty">정산을 불러오는 중이에요…</p></section>';
   if (!m) return head + '<section class="card"><p class="empty">아직 정산 자료가 없어요. [엑셀 불러오기]로 기존 파일을 가져오거나 [+ 새 달 만들기]를 누르세요.</p></section>' + finSummary() + finSettings(set);
   const C = calcMonth(m, set); const ym = m.ym; const P = 'fn_' + ym.replace('-', '') + '_';
   const studs = D.students.filter(s => !s.left).map(s => s.name);
@@ -242,22 +245,22 @@ function pFin() {
       '<td><input id="' + P + i + '_course" data-fi="' + i + '" data-k="course" value="' + esc(r.course ?? '') + '" style="width:44px"></td>' +
       DAYS6.map((_, k) => '<td class="cen"><input type="checkbox" id="' + P + i + '_d' + k + '" data-fi="' + i + '" data-k="d" data-day="' + k + '"' + ((r.d || [])[k] ? ' checked' : '') + '></td>').join('') +
       '<td class="cen"><b>' + (r.name ? c.wk : '') + '</b></td>' +
-      '<td><input id="' + P + i + '_price" data-fi="' + i + '" data-k="price" inputmode="numeric" value="' + esc(r.price ?? '') + '" style="width:80px;text-align:right"></td>' +
-      '<td class="cen"><input type="checkbox" data-fi="' + i + '" data-k="sib"' + (r.sib ? ' checked' : '') + ' title="형제 할인"></td><td class="cen"><input type="checkbox" data-fi="' + i + '" data-k="lng"' + (isLong(r) ? ' checked' : '') + ' title="장기수강 할인"></td>' +
-      '<td><input id="' + P + i + '_disc" data-fi="' + i + '" data-k="disc" inputmode="numeric" value="' + esc(r.disc ?? '') + '" style="width:66px;text-align:right"></td>' +
+      '<td><input id="' + P + i + '_price" data-fi="' + i + '" data-k="price" inputmode="numeric" value="' + finN(r.price) + '" style="width:80px;text-align:right"></td>' +
+      '<td class="cen"><input type="checkbox" data-fi="' + i + '" id="' + P + i + '_sib" data-k="sib"' + (r.sib ? ' checked' : '') + ' title="형제 할인"></td><td class="cen"><input type="checkbox" data-fi="' + i + '" id="' + P + i + '_lng" data-k="lng"' + (isLong(r) ? ' checked' : '') + ' title="장기수강 할인"></td>' +
+      '<td><input id="' + P + i + '_disc" data-fi="' + i + '" data-k="disc" inputmode="numeric" value="' + finN(r.disc) + '" style="width:66px;text-align:right"></td>' +
       '<td class="r"><b>' + won(c.fee) + '</b></td>' +
-      '<td><input id="' + P + i + '_bookAmt" data-fi="' + i + '" data-k="bookAmt" inputmode="numeric" value="' + esc(r.bookAmt ?? '') + '" style="width:70px;text-align:right"></td>' +
+      '<td><input id="' + P + i + '_bookAmt" data-fi="' + i + '" data-k="bookAmt" inputmode="numeric" value="' + finN(r.bookAmt) + '" style="width:70px;text-align:right"></td>' +
       '<td class="cen">' + (r.name ? c.mealN : '') + '</td><td class="r">' + (r.name ? won(c.mealAmt) : '') + '</td><td class="r">' + (r.name && c.bookPrev ? won(c.bookPrev) : '') + '</td><td class="r"><b>' + (r.name ? won(c.total) : '') + '</b></td>' +
       '<td><input id="' + P + i + '_memo" data-fi="' + i + '" data-k="memo" value="' + esc(r.memo || '') + '" style="width:120px"></td>' +
       '<td>' + (!s || s.left ? '<button class="btn xs ghost" data-a="finDel" data-v="' + i + '" title="이 달에서 빼기">✕</button>' : '') + '</td></tr>';
   }).join('');
   const over = k => C.perDay[k] > set.cap1;
   const table = '<section class="card scroll"><h2>① 원비 · 수강 정보 <span class="sub">' + ymLabel(ym) + ' · 학생 ' + C.n + '명</span> ' + saveBadge() + '</h2>' +
-    '<table class="fin"><thead><tr><th>No</th><th>이름</th><th>납부 <small class="sub">낸 것 체크</small></th><th>학교</th><th>학년</th><th>Course</th>' + DAYS6.map(d => '<th class="cen">' + d + '</th>').join('') + '<th>주 횟수</th><th>정가</th><th class="cen">형제<br><small class="sub">' + finSet().sibPct + '%</small></th><th class="cen">장기<br><small class="sub">' + (finSet().longAmt / 10000) + '만</small></th><th>할인</th><th>원비 (교습소)</th><th>교재비 <small class="sub">이번 달 발생</small></th><th>전월 식대 횟수<br><small class="sub">' + monL(prevYm(ym)) + '분</small></th><th>전월 식대 (별도)</th><th>전월 교재비<br><small class="sub">' + monL(prevYm(ym)) + '분</small></th><th>학부모 총 납부액</th><th>메모</th><th></th></tr></thead><tbody>' +
+    '<table class="fin"><thead><tr><th>No</th><th>이름</th><th>납부 <small class="sub">낸 것 체크</small></th><th>학교</th><th>학년</th><th>과정</th>' + DAYS6.map(d => '<th class="cen">' + d + '</th>').join('') + '<th>주 횟수</th><th>정가</th><th class="cen">형제<br><small class="sub">' + finSet().sibPct + '%</small></th><th class="cen">장기<br><small class="sub">' + (finSet().longAmt / 10000) + '만</small></th><th>할인</th><th>원비 (교습소)</th><th>교재비 <small class="sub">이번 달 발생</small></th><th>전월 식대 횟수<br><small class="sub">' + monL(prevYm(ym)) + '분</small></th><th>전월 식대 (별도)</th><th>전월 교재비<br><small class="sub">' + monL(prevYm(ym)) + '분</small></th><th>학부모 총 납부액</th><th>메모</th><th></th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="25" class="empty">학생 줄이 없어요</td></tr>') +
     '<tr class="tot"><td></td><td><b>합계</b></td><td style="white-space:nowrap">' + (() => { const u = unpaidOf(m, set); return u.n ? '<b style="color:var(--bad)">미납 ' + u.n + '명</b>' : '<b style="color:var(--ok)">모두 납부</b>'; })() + '</td><td colspan="3">' + C.n + '명</td>' + C.perDay.map((n, k) => '<td class="cen"' + (over(k) ? ' style="color:var(--bad);font-weight:700"' : '') + '>' + n + '</td>').join('') + '<td class="cen"><b>' + C.wk + '</b></td><td class="r">' + won(C.price) + '</td><td class="cen">' + (m.rows || []).filter(r => r.sib).length + '</td><td class="cen">' + (m.rows || []).filter(isLong).length + '</td><td class="r">' + won(C.disc) + '</td><td class="r"><b>' + won(C.fee) + '</b></td><td class="r">' + (C.bookNow ? won(C.bookNow) : '') + '</td><td class="cen">' + C.mealN + '</td><td class="r">' + won(C.meal) + '</td><td class="r">' + won(C.book) + '</td><td class="r"><b>' + won(C.total) + '</b></td><td colspan="2"></td></tr>' +
     '<tr class="sub"><td></td><td>1층 정원</td><td colspan="4">하루 최대 ' + set.cap1 + '명</td>' + DAYS6.map((_, k) => '<td class="cen">' + (over(k) ? '<b style="color:var(--bad)">초과</b>' : set.cap1 - C.perDay[k]) + '</td>').join('') + '<td colspan="13"></td></tr>' +
-    '</tbody></table><div class="bar" style="margin-top:10px"><span class="sub">학생은 [학생명부]의 첫 등록일이 속한 달부터 정산에 자동으로 들어와요 · 여기서는 Course·요일·원비·교재비·메모만 입력 · 퇴원생 줄만 ✕로 뺄 수 있어요</span><span style="flex:1"></span><button class="btn sm ghost danger" data-a="finDelMonth">이 달 삭제</button></div></section>';
+    '</tbody></table><div class="bar" style="margin-top:10px"><span class="sub">학생은 [학생명부]의 첫 등록일이 속한 달부터 정산에 자동으로 들어와요 · 여기서는 과정·요일·원비·교재비·메모만 입력 · 퇴원생 줄만 ✕로 뺄 수 있어요</span><span style="flex:1"></span>' + (ym > ymOf(TODAY) ? '<button class="btn sm ghost" data-a="finPull" title="미리 만든 달에 지난달에 바꾼 요일·원비를 다시 가져와요">지난달 요일·원비 다시 가져오기</button> ' : '') + '<button class="btn sm ghost danger" data-a="finDelMonth">이 달 삭제</button></div></section>';
   const wkCap1 = set.cap1 * 6, wkCap2 = set.cap2 * 6;
   const sumCard = '<div class="grid2"><section class="card"><h2>② 이번 달 요약</h2><table class="kv"><tbody>' +
     // 수입(위) → 빼는 것(아래, 빨간 −) → 입금 총액

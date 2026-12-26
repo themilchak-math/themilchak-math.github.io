@@ -239,6 +239,7 @@ let lastNarrow = narrow(); addEventListener('resize', () => { if (narrow() !== l
   if (REMOTE) { S.f = { src: '' }; document.title = '더밀착수학 · 입학신청서'; go('apply'); return; }
   if (!TOK || TOK.length < 20) { app.innerHTML = top() + '<main><div class="card done"><div class="ic">🔗</div><h1>상담 링크가 필요해요</h1><p class="lead">교습소에서 받은 링크로 열어 주세요.</p></div></main>'; return; }
   try { const d = await getDoc(doc(db, 'forms', TOK)); if (!d.exists()) throw new Error('none'); S.f = d.data(); }
-  catch (e) { app.innerHTML = top() + '<main><div class="card done"><div class="ic">⏰</div><h1>링크가 만료됐어요</h1><p class="lead">상담이 끝난 링크이거나 주소가 잘못됐어요. 교습소(010-4318-0075)로 문의해 주세요.</p></div></main>'; return; }
+  catch (e) { if (e.message !== 'none' && e.code !== 'permission-denied') { app.innerHTML = top() + '<main><div class="card done"><div class="ic">📶</div><h1>화면을 불러오지 못했어요</h1><p class="lead">인터넷 연결을 확인하고 다시 열어 주세요.</p><button class="btn" onclick="location.reload()">다시 열기</button></div></main>'; return; }
+    app.innerHTML = top() + '<main><div class="card done"><div class="ic">⏰</div><h1>링크가 만료됐어요</h1><p class="lead">상담이 끝난 링크이거나 주소가 잘못됐어요. 교습소(010-4318-0075)로 문의해 주세요.</p></div></main>'; return; }
   if (S.w === 'booked') render(); else if (S.w !== 'hub' && DEF[S.w] || S.w === 'apply') go(S.w); else { S.w = 'hub'; render(); }
 })();

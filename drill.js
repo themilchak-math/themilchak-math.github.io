@@ -53,7 +53,8 @@ async function commit(files, message, mk) {
 async function loadBank(force) {
   if (S.idx && !force) return;
   const [i, t] = await Promise.all([rawText('index.json'), S.tax ? null : rawText('taxonomy.json')]);
-  S.idx = JSON.parse(i || '[]'); if (t) S.tax = JSON.parse(t);
+  if (i == null) { S.idxBad = true; throw new Error('문제은행 목록을 불러오지 못했어요. 연결 키를 확인하거나 잠시 후 다시 열어 주세요'); }
+  S.idxBad = false; S.idx = JSON.parse(i || '[]'); if (t) S.tax = JSON.parse(t);
 }
 // 원장님이 시험지 미리보기에서 [이상해요]로 신고하고 아직 고쳐지지 않은 문항(req/bad_<시각>_<문항id>.json)
 async function loadBad() {
@@ -283,7 +284,7 @@ async function fillPending() {
 }
 // 문제은행에서 문항이 모두 지워진 출제 기록(잘못 잘려 지운 것 등)은 채점 전이면 자동으로 정리
 async function pruneSets() {
-  if (!S.idx || !S.sets) return; const have = new Set(S.idx.map(q => q.id));
+  if (!S.idx || !S.sets || S.idxBad || S.idx.length < 50) return; const have = new Set(S.idx.map(q => q.id));
   for (const st of S.sets.filter(x => !x.pending && !x.fresh && x.qids.length && !x.qids.some(id => have.has(id)) && !S.res.some(r => r.set === x.id))) {
     try { await X.deleteDoc(X.doc(X.db, 'fin', st.id)); S.sets = S.sets.filter(x => x.id !== st.id); } catch (e) { }
   }

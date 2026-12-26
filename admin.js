@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.88.5';
+const ADMIN_VERSION = '2.89.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -157,8 +157,8 @@ const noshowAt = sid => { const m = [sid + '|parent', sid + '|mother', sid + '|f
 const noshowTxt = s => '[미등원 안내] ' + s.name + ' 학생이 아직 등원하지 않았어요. 혹시 늦거나 못 오게 되면 원장님께 알려 주세요.';
 // 평소보다 30분 넘게 안 온 학생: 자동 알림 대신 대시보드에 띄우고 원장님이 눌러서 보냄 (오늘만)
 const lateNow = day => day !== off(0) || !D.sched ? [] : lateList({ day, nowHm: hm(), students: active(), att: D.att[day] || {}, sched: D.sched, absSids: new Set(D.abs.filter(x => x.date === day).map(x => x.sid)), offDay: D.exams.some(e => evKind(e) === 'off' && onDay(e, day)) });
-const lateCard = day => { const l = lateNow(day); return l.length ? '<section class="card hl"><h2>⏰ 평소보다 늦은 학생 ' + l.length + '명 <span class="sub">평소 등원 시각보다 30분 넘게 지남 · 확인하고 눌러서 보내요</span></h2><p>' + l.map(({ s, usual, min }) => '<b>' + esc(s.name) + '</b> <span class="sub">평소 ' + usual + ' · ' + min + '분 지남</span>' + (noshowAt(s.id) ? ' ' + chip('보냄 ' + noshowAt(s.id), 'ok') : ' <button class="btn xs" data-a="lateSend" data-id="' + s.id + '" data-v="' + usual + '">등원 확인 보내기</button>')).join('<span style="margin:0 10px"></span>') + '</p></section>' : ''; };
-const noshowBtn = (x, day) => day !== TODAY ? '' : (noshowAt(x.id) ? ' <span class="chip ok" title="부모님께 미등원 안내를 보냈어요">안내 ' + noshowAt(x.id) + '</span>' : ' <button class="btn xs ghost" data-a="noshow" data-id="' + x.id + '">미등원 안내</button>');
+const lateCard = day => { const l = lateNow(day); return l.length ? '<section class="card hl"><h2>⏰ 평소보다 늦은 학생 ' + l.length + '명 <span class="sub">평소 등원 시각보다 30분 넘게 지남 · 확인하고 눌러서 보내요</span></h2><p>' + l.map(({ s, usual, min }) => '<b>' + esc(s.name) + '</b> <span class="sub">평소 ' + usual + ' · ' + (min>=60?Math.floor(min/60)+'시간'+(min%60?' '+(min%60)+'분':''):min+'분') + ' 지남</span>' + (noshowAt(s.id) ? ' ' + chip('보냄 ' + noshowAt(s.id), 'ok') : ' <button class="btn xs" data-a="lateSend" data-id="' + s.id + '" data-v="' + usual + '">등원 확인 보내기</button>')).join('<span style="margin:0 10px"></span>') + '</p></section>' : ''; };
+const noshowBtn = (x, day) => day !== TODAY ? '' : (noshowAt(x.id) ? ' <span class="chip ok" title="학부모님께 미등원 안내를 보냈어요">안내 ' + noshowAt(x.id) + '</span>' : ' <button class="btn xs ghost" data-a="noshow" data-id="' + x.id + '">미등원 안내</button>');
 const chip = (t, c) => '<span class="chip ' + (c || '') + '">' + esc(t) + '</span>';
 const isIn = r => !!r && r.st !== '결석';
 const attChip = a => !a ? chip('미등원') : a.st === '결석' ? chip('결석', 'bad') : chip('등원' + (a.at ? ' ' + a.at : ''), 'ok') + (a.out ? ' ' + chip('하원 ' + lateLabel(a.out), 'pri') : '') + (a.self ? ' ' + chip('자습') : '');
@@ -355,6 +355,9 @@ function render() {
   app.querySelectorAll('input[id],textarea[id],select[id]').forEach(el => { keep[el.id] = el.type === 'checkbox' ? { c: el.checked } : { v: el.value }; });
   const hw = {}; app.querySelectorAll('input[name=hwS],input[name=schCk]').forEach(el => hw[el.value] = el.checked);
   V.keep = keep;
+  const cd0 = (() => { try { return curDay(); } catch (e) { return ''; } })(); const dayCh = V._cd !== cd0; V._cd = cd0; if (dayCh && V.tf && V.tf.v) delete V.tf.v.tD;
+  const ROWK = ['eN', 'eW', 'eM', 'rN', 'rW', 'rM', 'hwW', 'hwC', 'hwRc']; const rowKey = el => { const p = el && el.closest('tr,li,.row,form'); const b = p && p.querySelector('[data-id]'); return b ? b.dataset.id : ''; };
+  ROWK.forEach(i => { if (keep[i]) keep[i].rk = rowKey(document.getElementById(i)); });
   const ae = document.activeElement; if (ae && ae.id && app.contains(ae)) focusId = ae.id;
   const main = app.querySelector('main'); const sc = main ? main.scrollTop : 0;
   let html;
@@ -371,11 +374,11 @@ function render() {
   const same = app.dataset.p === V.page + V.screen;
   app.innerHTML = html; app.dataset.p = V.page + V.screen;
   stackTables();
-  Object.entries(keep).forEach(([id, k]) => { const el = document.getElementById(id); if (!el || el.disabled || id.startsWith('fn_') || id === 'dashD' || id === 'exSel') return; if ('c' in k) { if (id !== 'autoN' && id !== 'hwLateN' && id !== 'lateN') el.checked = k.c; } else { el.value = k.v; if (el.tagName === 'SELECT' && el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0; } });
+  Object.entries(keep).forEach(([id, k]) => { const el = document.getElementById(id); if (!el || el.disabled || id.startsWith('fn_') || id === 'dashD' || id === 'exSel' || (id === 'tD' && dayCh) || (ROWK.includes(id) && k.rk !== rowKey(el))) return; if ('c' in k) { if (id !== 'autoN' && id !== 'hwLateN' && id !== 'lateN') el.checked = k.c; } else { el.value = k.v; if (el.tagName === 'SELECT' && el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0; } });
   if (document.querySelector('.cps,.wbar')) logPaint();
   app.querySelectorAll('input[name=hwS],input[name=schCk]').forEach(el => { if (el.value in hw) el.checked = hw[el.value]; });
   { const lf = document.getElementById('leadF'); if (lf && V.modal === 'lead' && !V.editId) window.__leadV(lf); }
-  if (focusId) { const el = document.getElementById(focusId); if (el) el.focus(); }
+  if (focusId) { const el = document.getElementById(focusId); if (el) { el.focus(); if (focusId.startsWith('fn_') && el.type === 'text' && el.setSelectionRange) { try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { } } } }
   TY.sync(V.page === 'msg' && V.chat ? V.chat : null);
   const nm = app.querySelector('main'); if (nm && same) nm.scrollTop = sc;
   const cb = document.getElementById('chatBody'); if (cb) cb.scrollTop = cb.scrollHeight;
@@ -391,9 +394,10 @@ function render() {
     // 한글이 많으면 QR 용량을 넘어요 → 넘으면 짧은 안내문으로
     try { mk(inviteText(m)); } catch (e) { try { mk(shortInvite(m)); } catch (e2) { box.innerHTML = '<p class="sub">QR을 만들 수 없어요. [문구 복사]를 써 주세요.</p>'; } } } }
 }
+let finRT = null; const actBusy = {}; let subBusy = 0;
 let rT = null; const sr = () => { if (rT) return; rT = requestAnimationFrame(() => { rT = null; render(); }); };
 let tt; const toast = m => { V.toast = m; clearTimeout(tt); tt = setTimeout(() => { V.toast = ''; render(); }, 3000); render(); };
-const fail = (e, m) => { console.error(e); toast(m || '저장하지 못했어요. 인터넷 연결을 확인해 주세요.'); };
+const fail = (e, m) => { console.error(e); toast(m || errMsg(e) || '저장하지 못했어요. 인터넷 연결을 확인해 주세요.'); };
 // 버튼 처리 중 실패를 아무도 안 잡으면(조용히 묻힘) 화면에 알려요 — 저장·권한·연결 오류만, 5초에 한 번
 let lastErrToast = 0;
 const errMsg = e => { const c = (e && e.code) || ''; return c.includes('permission-denied') ? '권한이 없어 저장하지 못했어요. 다시 로그인해 보세요.' : c.includes('unavailable') || c.includes('network') || (e && e.name === 'TypeError' && /fetch/i.test(e.message || '')) ? '인터넷 연결이 불안정해 처리하지 못했어요. 다시 해 주세요.' : c ? '처리하지 못했어요 (' + c + '). 다시 해 주세요.' : ''; };
@@ -556,6 +560,7 @@ app.addEventListener('click', async e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
   if (el.dataset.a === 'close' && e.target !== el) return;
   let a = el.dataset.a; const id = el.dataset.id, v = el.dataset.v;
+  const bk = a + '|' + (id || '') + '|' + (v || ''); if (actBusy[bk] > Date.now()) return; actBusy[bk] = Date.now() + 8000;
   try {
     if (a === 'mMenu') { V.mMenu = !V.mMenu; return render(); }
     if (a === 'go') { V.mMenu = false; if (window.innerWidth <= 800) window.scrollTo(0, 0); V.page = v; if (v === 'msg' && V.chat) markRead(V.chat); return render(); }
@@ -568,11 +573,15 @@ app.addEventListener('click', async e => {
     if (a === 'attEdit') { V.attSid = id; V.attDate = v; V.modal = 'att'; return render(); }
     if (a === 'attDel') { if (!confirm('이 날 출결 기록을 삭제할까요?')) return; await deleteDoc(doc(db, 'att', V.attDate + '_' + V.attSid)); V.modal = null; return toast('출결 기록을 삭제했어요'); }
     if (a === 'finYm') { e.preventDefault(); if (V.finDirty) return toast('저장 중이에요. 잠시 후 다시 눌러 주세요'); finOpen(v); return render(); }
-    if (a === 'finNew') { const m = finNewMonth(); if (D.fin[m.ym]) return toast(ymLabel(m.ym) + '은(는) 이미 있어요'); V.ym = m.ym; V.finEdit = m; finTouch(); return toast(ymLabel(m.ym) + ' 정산을 만들었어요 (지난달 학생·원비 복사, 식대는 비움)'); }
+    if (a === 'finNew') { if (!D.finLoaded) return toast('정산을 불러오는 중이에요. 잠시 후 다시 눌러 주세요'); const m = finNewMonth(); if (D.fin[m.ym]) return toast(ymLabel(m.ym) + '은(는) 이미 있어요'); V.ym = m.ym; V.finEdit = m; finTouch(); return toast(ymLabel(m.ym) + ' 정산을 만들었어요 (지난달 학생·원비 복사, 식대는 비움)'); }
     if (a === 'finDel') { const m = finCur(); if (!m) return; const r = m.rows[+v]; if (r && (r.name || r.price) && !confirm((r.name || (+v + 1) + '번 줄') + ' 줄을 삭제할까요? (그 학생 식대 표시도 함께 지워져요)')) return; m.rows.splice(+v, 1); if (r && r.name && m.meals) delete m.meals[r.name]; finTouch(); return render(); }
+    if (a === 'finPull') { const m = finCur(); if (!m) return; const [y0, m0] = m.ym.split('-').map(Number); const pk = m0 === 1 ? (y0 - 1) + '-12' : y0 + '-' + String(m0 - 1).padStart(2, '0'); const pm = D.fin[pk]; if (!pm) return toast('지난달 정산이 없어요');
+      if (!confirm(ymLabel(m.ym) + ' 정산의 과정·요일·정가·할인을 ' + ymLabel(pk) + ' 것으로 다시 맞출까요?\n(납부 체크·교재비·메모는 그대로 둬요)')) return; let n = 0;
+      (m.rows || []).forEach(r => { const p = (pm.rows || []).find(x => (r.sid && x.sid === r.sid) || (!r.sid && x.name === r.name)); if (!p) return; const b4 = JSON.stringify([r.course, r.d, r.price, r.disc, !!r.sib, !!r.lng]); r.course = p.course || ''; r.d = [...(p.d || [0, 0, 0, 0, 0, 0])]; r.price = p.price ?? ''; r.disc = p.disc ?? ''; r.sib = !!p.sib; r.lng = !!p.lng; if (b4 !== JSON.stringify([r.course, r.d, r.price, r.disc, !!r.sib, !!r.lng])) n++; });
+      if (!n) return toast('지난달과 다른 줄이 없어요'); finTouch(); return toast(n + '명 줄을 지난달 것으로 맞췄어요'); }
     if (a === 'finDelMonth') { const m = finCur(); if (!m || !confirm(ymLabel(m.ym) + ' 정산을 통째로 삭제할까요? 되돌릴 수 없어요.')) return; clearTimeout(finT); V.finDirty = false; await deleteDoc(doc(db, 'fin', 'm_' + m.ym)); V.ym = null; V.finEdit = null; return toast('삭제했어요'); }
     if (a === 'meal') { const m = finCur(); if (!m) return; const i = v.lastIndexOf('|'); const k = v.slice(0, i), d = +v.slice(i + 1); m.meals = m.meals || {}; const l = m.meals[k] || (m.meals[k] = []); const j = l.indexOf(d); if (j >= 0) l.splice(j, 1); else { l.push(d); l.sort((x, y) => x - y); } finTouch(); return render(); }
-    if (a === 'mealAtt') { const m = finCur(); if (!m) return; m.meals = m.meals || {}; let n = 0; const nd = daysIn(m.ym);
+    if (a === 'mealAtt') { const m = finCur(); if (!m) return; if (!confirm('이 달에 등원한 날을 식대 출석표에 모두 채울까요?\n토요일이나 늦게 온 날도 들어가니, 채운 뒤 안 먹은 날은 눌러서 빼 주세요.')) return; m.meals = m.meals || {}; let n = 0; const nd = daysIn(m.ym);
       (m.rows || []).forEach(r => { if (!r.name) return; const s = r.sid ? stu(r.sid) : D.students.find(x => x.name === r.name); if (!s) return; for (let d = 1; d <= nd; d++) { const at = (D.att[dateOf(m.ym, d)] || {})[s.id]; if (at && at.st !== '결석') { const l = m.meals[r.name] || (m.meals[r.name] = []); if (!l.includes(d)) { l.push(d); n++; } } } (m.meals[r.name] || []).sort((x, y) => x - y); });
       if (!n) return toast('채울 등원 기록이 없어요'); finTouch(); return toast('등원 기록으로 ' + n + '칸을 채웠어요'); }
     if (a === 'xlGo') { el.disabled = true; try { await xlCommit(); } finally { el.disabled = false; } return; }
@@ -588,8 +597,8 @@ app.addEventListener('click', async e => {
       if (!confirm(s.name + ' 학생 부모님께 등원 확인을 보낼까요?\n\n받는 분: ' + (ps.length ? ps.join('·') : '앱에 가입한 부모님이 아직 없어요 (가입하면 대화에서 볼 수 있어요)') + '\n\n' + tx)) return;
       await sysP(id, tx); push([id + '|parent'], tx, { title: '등원 확인', tag: 'late' }); return toast(s.name + ' 부모님께 등원 확인을 보냈어요'); }
     if (a === 'noshow') { const s = stu(id); if (!s) return; const ps = D.members.filter(m => m.sid === id && m.rel !== 'student' && m.st === 'ok').map(m => REL[m.rel]); const tx = noshowTxt(s);
-      if (!confirm(s.name + ' 학생 부모님께 미등원 안내를 보낼까요?\n\n받는 분: ' + (ps.length ? ps.join('·') : '앱에 가입한 부모님이 아직 없어요 (가입하면 대화에서 볼 수 있어요)') + '\n\n' + tx)) return;
-      await sysP(id, tx); push([id + '|parent'], tx, { title: '미등원 안내', tag: 'ns' + id }); return toast(s.name + ' 부모님께 미등원 안내를 보냈어요'); }
+      if (!confirm(s.name + ' 학생 학부모님께 미등원 안내를 보낼까요?\n\n받는 분: ' + (ps.length ? ps.join('·') : '앱에 가입한 부모님이 아직 없어요 (가입하면 대화에서 볼 수 있어요)') + '\n\n' + tx)) return;
+      await sysP(id, tx); push([id + '|parent'], tx, { title: '미등원 안내', tag: 'ns' + id }); return toast(s.name + ' 학부모님께 미등원 안내를 보냈어요'); }
     if (a === 'chatDel') { const pr = PREL.includes(V.chat.split('|')[1]); const l = fthread(V.chat).filter(m => m.id && !(pr && /\|parent$/.test(m.th))); if (!l.length || !confirm('이 대화 전체(' + l.length + '개)를 삭제할까요?\n학생·학부모님 화면에서도 모두 사라지고 되돌릴 수 없어요.')) return; for (let i = 0; i < l.length; i += 400) { const b = writeBatch(db); l.slice(i, i + 400).forEach(m => b.delete(doc(db, 'msgs', m.id))); await b.commit(); } { const ks = l.flatMap(m => (m.files || []).map(x => x.k)); if (ks.length) deleteFiles(auth, ks); } V.chat = null; V.mFiles = []; return toast('대화를 삭제했어요'); }
     if (a === 'apCopy') { try { await navigator.clipboard.writeText(joinText()); toast('입학 안내 문구와 신청 링크를 복사했어요 · 카톡이나 문자에 붙여넣으세요'); } catch (e) { toast('복사하지 못했어요. 미리보기의 문구를 직접 복사해 주세요'); } return; }
     if (a === 'apDel') { const x = D.apply.find(y => y.id === id); if (!x || !confirm(x.name + ' 학생 신청서를 삭제할까요?')) return; await deleteDoc(doc(db, 'apply', id)); return toast('신청서를 삭제했어요'); }
@@ -605,7 +614,7 @@ app.addEventListener('click', async e => {
     if (a === 'invQR') { V.invQR = V.invQR === id ? null : id; return render(); }
     if (a === 'invKakao') { const m = D.members.find(x => x.id === id); if (m) kakaoInvite(m); return; }
     if (a === 'invCopy') { const m = D.members.find(x => x.id === id); try { await navigator.clipboard.writeText(inviteText(m)); toast('문구를 복사했어요. 카톡·문자에 붙여넣으세요'); } catch (e) { toast('복사하지 못했어요'); } return; }
-    if (a === 'close') { V.modal = null; V.editId = null; V.bulk = null; return render(); }
+    if (a === 'close') { if (el.tagName !== 'BUTTON' && modalDirty() && !confirm('적던 내용이 사라져요. 닫을까요?')) return; V.modal = null; V.editId = null; V.bulk = null; return render(); }
     if (a === 'calM') { let [y, m] = V.calM.split('-').map(Number); m += +v; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } V.calM = y + '-' + pad(m); return render(); }
     if (a === 'hideTh') { await setDoc(doc(db, 'config', 'hid'), { [v]: now() }, { merge: true }); if (V.chat === v) V.chat = null; render(); return toast('목록에서 닫았어요 · [+ 새 대화 시작]에서 다시 열 수 있어요'); }
     if (a === 'open') { const [sd, rr] = v.split('|'); V.chat = rr !== 'student' ? famSids(sd)[0] + '|' + rr : v; V.mFiles = []; markRead(V.chat); return render(); }
@@ -685,7 +694,7 @@ app.addEventListener('click', async e => {
       const l = D.leads.find(x => x.id === id); if (!l) return; const paid = a === 'leadPaid';
       if (!l.pMother && !l.pFather && !l.pStudent && !(formOf(l) && formOf(l).apply && formOf(l).apply.gPhone) && !confirm('연락처가 없어요. 번호 없이 학생만 등록할까요?')) return;
       if (D.students.some(s => s.name === l.name && !s.left) && !confirm('이미 ' + l.name + ' 학생이 있어요. 그래도 새로 등록할까요?')) return;
-      if (!confirm(paid ? l.name + ' 학생 첫 달 교습비 납부를 확인했나요?\n\n확인을 누르면 입학신청서 내용으로 학생 등록 · 앱 연결 번호 · 학생명부 · 이번 달 정산(원비 납부 ✓)이 한 번에 처리돼요.' : l.name + ' 학생을 ' + (formOf(l) && formOf(l).apply ? '결제 확인 없이 ' : '') + '등록할까요? 학생·앱 연결 번호·학생명부(진단 결과 메모 포함)·이번 달 정산 줄이 만들어져요.')) return;
+      if (!confirm(paid ? l.name + ' 학생 첫 달 원비 납부를 확인했나요?\n\n확인을 누르면 입학신청서 내용으로 학생 등록 · 앱 연결 번호 · 학생명부 · 이번 달 정산(원비 납부 ✓)이 한 번에 처리돼요.' : l.name + ' 학생을 ' + (formOf(l) && formOf(l).apply ? '결제 확인 없이 ' : '') + '등록할까요? 학생·앱 연결 번호·학생명부(진단 결과 메모 포함)·이번 달 정산 줄이 만들어져요.')) return;
       const r = await enrollLead(l, paid);
       V.page = 'students'; V.modal = 'invite'; V.inviteSids = [r.sid]; V.invQR = null; render(); return toast(l.name + (paid ? ' 납부 확인 · 등록 완료' : ' 등록 완료') + (r.auto ? ' · 형제 부모님 계정에 자동 연결' : '') + ' · 설치 안내 문자를 보내 주세요');
     }
@@ -734,6 +743,7 @@ app.addEventListener('click', async e => {
       if (!sid) return toast('학생을 골라 주세요'); if (!A) return toast('시작 날짜를 골라 주세요'); if (B < A) return toast('끝 날짜가 시작보다 빨라요');
       if (sid === '__off') { // 교습소 전체 휴무 → 일정(kind off)으로 저장, 모든 가족에게 휴무 안내 (일정 등록의 '교습소 휴무'와 같음)
         if (A < TODAY) return toast('지난 날짜는 휴무로 등록할 수 없어요');
+        if (!confirm('교습소 전체 휴무로 등록할까요?\n\n' + fmtD(A) + (B !== A ? ' ~ ' + fmtD(B) : '') + '\n재원생 ' + active().length + '명 가족 모두에게 휴무 알림이 가요.')) return;
         const title = R || '교습소 휴무'; await addDoc(collection(db, 'exams'), { kind: 'off', school: '', title, start: A, end: B, memo: '', ts: now() });
         const kids = active(); const body = title + ' · ' + fmtD(A) + (B !== A ? ' ~ ' + fmtD(B) : '');
         if (kids.length) push(kids.flatMap(x => [x.id + '|student', x.id + '|parent']), body, { title: '교습소 휴무 안내', tag: 'exam' });
@@ -787,7 +797,7 @@ app.addEventListener('click', async e => {
       return toast(names.length + '명 수업 기록 저장: ' + names.join(', '));
     }
     if (a === 'togSh') { const x = D.logs.find(l => l.id === id); await updateDoc(doc(db, 'logs', id), { sh: !x.sh }); return; }
-    if (a === 'delLog') { await deleteDoc(doc(db, 'logs', id)); return toast('기록을 삭제했어요'); }
+    if (a === 'delLog') { if (V.delArm !== 'l' + id) { V.delArm = 'l' + id; setTimeout(() => { if (V.delArm === 'l' + id) V.delArm = null; }, 4000); return toast('한 번 더 누르면 기록을 삭제해요'); } V.delArm = null; await deleteDoc(doc(db, 'logs', id)); return toast('기록을 삭제했어요'); }
     if (a === 'hwChk') { V.hwChk = id; V.hwG = 'good'; V.hwRedo = null; return render(); }
     if (a === 'hwChkX') { V.hwChk = null; return render(); }
     if (a === 'hwG') { V.hwG = v; const w = (document.getElementById('hwW') || {}).value, c = (document.getElementById('hwC') || {}).value; render(); if (w != null && document.getElementById('hwW')) document.getElementById('hwW').value = w; if (c != null && document.getElementById('hwC')) document.getElementById('hwC').value = c; return; }
@@ -808,7 +818,7 @@ app.addEventListener('click', async e => {
       const t = '[숙제 다시 제출] ' + h.title + (c ? ' · ' + c : ''); await msg(h.sid + '|student', h.sid, 't', t); push([h.sid + '|student'], t, { title: TNAME() + ' 숙제', tag: 'hw' + id });
       V.hwRedo = null; return toast('다시 제출을 요청했어요');
     }
-    if (a === 'hwDel') { const h = D.hw.find(x => x.id === id); await deleteDoc(doc(db, 'hw', id)); if (h && (h.photos || []).length) clearHwPhotos(auth, id); return toast('숙제를 삭제했어요'); }
+    if (a === 'hwDel') { if (V.delArm !== 'h' + id) { V.delArm = 'h' + id; setTimeout(() => { if (V.delArm === 'h' + id) V.delArm = null; }, 4000); return toast('한 번 더 누르면 숙제를 삭제해요'); } V.delArm = null; const h = D.hw.find(x => x.id === id); await deleteDoc(doc(db, 'hw', id)); if (h && (h.photos || []).length) clearHwPhotos(auth, id); return toast('숙제를 삭제했어요'); }
     if (a === 'bcat') { V.bcat = v; return render(); }
     if (a === 'mf') { V.mf = v; return render(); }
     if (a === 'editN') { const n = D.notices.find(x => x.id === id); if (!n) return; if (catOf(n) === 'notice' && !isOwnerMe()) return toast('공지는 원장님만 고칠 수 있어요');
@@ -824,7 +834,7 @@ app.addEventListener('click', async e => {
     if (a === 'delN') { const n = D.notices.find(x => x.id === id); if (!n) return; if (catOf(n) === 'notice' && !isOwnerMe()) return toast('공지는 원장님만 삭제할 수 있어요');
       if (!confirm('"' + n.title + '" 글을 삭제할까요?' + ((n.files || []).length ? '\n첨부 ' + n.files.length + '개도 함께 지워져요.' : ''))) return;
       await deleteFiles(auth, (n.files || []).map(x => x.k)); await deleteDoc(doc(db, 'notices', id)); V.usage = null; V.usageLoad = 0; return toast('글을 삭제했어요'); }
-  } catch (err) { fail(err, err.message && !err.code ? err.message : undefined); }
+  } catch (err) { fail(err, err.message && !err.code ? err.message : undefined); } finally { delete actBusy[bk]; }
 });
 
 app.addEventListener('change', async e => {
@@ -839,7 +849,7 @@ app.addEventListener('change', async e => {
   if (e.target.id === 'wifiPc') { try { localStorage.setItem('tmm-academy-pc', e.target.checked ? '1' : '0'); } catch (x) { } if (e.target.checked) { await wifiAutoSync(true); toast('이 PC를 교습소 PC로 지정했어요'); } else toast('교습소 PC 지정을 해제했어요'); return render(); }
   if (e.target.id === 'mpIn' && e.target.files && e.target.files.length) { const fs = [...e.target.files]; e.target.value = ''; return importMathpro(fs); }
   if (e.target.id === 'xlIn' && e.target.files && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; return importXlsx(f); }
-  if (e.target.dataset && e.target.dataset.fi !== undefined) { finField(e.target); return render(); }
+  if (e.target.dataset && e.target.dataset.fi !== undefined) { finField(e.target); clearTimeout(finRT); finRT = setTimeout(render, 220); return; }
   if (e.target.id === 'schAllCk') { document.querySelectorAll('input[name=schCk]').forEach(x => x.checked = e.target.checked); return; }
   const t = e.target;
   try {
@@ -870,6 +880,7 @@ function setPrev(sid, course, unit) { const x = lastOf(sid, course, unit); const
 
 app.addEventListener('submit', async e => {
   e.preventDefault(); const g = id => (document.getElementById(id) || {}).value || ''; const f = e.target.id;
+  if (f !== 'sendF') { if (subBusy > Date.now()) return; subBusy = Date.now() + 8000; }
   try {
     if (f === 'loginF') { const ph = digits(g('lP')); if (ph.length < 10) { V.msg = '휴대폰번호를 확인해 주세요'; return render(); } V.busy = true; V.msg = ''; render(); try { await signInWithEmailAndPassword(auth, ph + MAIL, g('lW')); } catch (err) { V.msg = '번호나 비밀번호가 맞지 않아요.'; } V.busy = false; return render(); }
     if (f === 'sendF') { const t = g('msgIn').trim(); const q = V.mFiles || []; if ((!t && !q.length) || !V.chat || V.mBusy) return; TY.stop();
@@ -979,6 +990,7 @@ app.addEventListener('submit', async e => {
       const kind = V.exK || 'exam', school = kind === 'off' ? '' : g('exS').trim(), title = g('exT').trim(), start = g('exA'), end = g('exB') || g('exA'), memo = g('exM').trim();
       if ((kind === 'exam' && !school) || !title || !start) return toast(kind === 'exam' ? '학교·시험·시작일을 입력해 주세요' : '일정 이름·시작일을 입력해 주세요');
       if (end < start) return toast('끝나는 날이 시작일보다 빨라요');
+      { const n0 = (school ? active().filter(x => (x.school || '').trim() === school) : active()).length; if (n0 && !confirm('"' + title + '" 일정을 등록할까요?\n' + n0 + '명 가족에게 알림이 가요.')) return; }
       await addDoc(collection(db, 'exams'), { kind, school, title, start, end, memo, ts: now() });
       const kids = school ? active().filter(x => (x.school || '').trim() === school) : active();
       const body = (school ? school + ' ' : '') + title + ' · ' + fmtD(start) + (end !== start ? ' ~ ' + fmtD(end) : '') + (memo ? ' · ' + memo : '');
@@ -1023,9 +1035,10 @@ app.addEventListener('submit', async e => {
       const sids = []; ok.forEach(r => { const ref = doc(collection(db, 'students')); sids.push(ref.id); b.set(ref, { name: r.name, grade: r.grade, school: r.school || '', course: DEF_COURSE[r.grade], ts: now() }); ['student', 'father', 'mother'].forEach(rel => { if (r[rel]) addMember(b, ref.id, rel, r[rel], r.name, r.grade); }); });
       await b.commit(); V.bulk = null; V.modal = 'invite'; V.inviteSids = sids; V.invQR = null; return toast(ok.length + '명 등록 완료 · 가입 안내 문자를 보내 주세요');
     }
-  } catch (err) { fail(err); }
+  } catch (err) { fail(err); } finally { if (f !== 'sendF') subBusy = 0; }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && V.modal) { V.modal = null; V.editId = null; render(); } });
+const modalDirty = () => { const md = document.querySelector('.modal'); if (!md) return false; return [...md.querySelectorAll('textarea,input:not([type=date]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]):not([type=time])')].some(x => (x.value || '').trim() && x.value !== x.defaultValue); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && V.modal) { if (modalDirty() && !confirm('적던 내용이 사라져요. 닫을까요?')) return; V.modal = null; V.editId = null; render(); } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && off(0) !== TODAY && !window.__bankBusy) return location.reload(); if (document.visibilityState === 'visible' && V.chat && V.page === 'msg') markRead(V.chat); if (document.visibilityState === 'visible') wifiAutoSync(false); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => { });
 // 업데이트: 서버의 최신 버전을 확인하고, 저장된 예전 파일을 건너뛰어 다시 불러와요 (다시 열면 학부모 납부 안내·숙제 알림 목록도 다시 맞춰져요)
@@ -1042,6 +1055,7 @@ async function appUpdate() {
 }
 setInterval(async () => { const v = await serverAdminVer(); const nv = v && v !== ADMIN_VERSION ? v : null; if (nv !== (V.newVer || null)) { V.newVer = nv; render(); } }, 300000);
 setTimeout(async () => { const v = await serverAdminVer(); if (v && v !== ADMIN_VERSION) { V.newVer = v; render(); } }, 8000);
+setInterval(() => { if (off(0) === TODAY || V.modal || window.__bankBusy || V.finDirty || document.visibilityState !== 'visible') return; const ae = document.activeElement; if (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return; location.reload(); }, 60000);
 render();
 
 function finField(t) {
@@ -1051,10 +1065,12 @@ function finField(t) {
   else if (k === 'sib' || k === 'lng') { r.lng = k === 'lng' ? t.checked : isLong(r); if (k === 'sib') r.sib = t.checked; autoDisc(r); }
   else if (k === 'price' || k === 'disc') { const wasLong = isLong(r); r[k] = numOr(digits(t.value) === '' ? '' : digits(t.value)); if (k === 'price' && (r.sib || wasLong)) { r.lng = wasLong; autoDisc(r); } if (k === 'disc') { r.sib = false; r.lng = false; } }
   else if (k === 'name') { const nv = t.value.trim(); if (nv !== r.name) { if (r.name && m.meals && m.meals[r.name]) { if (nv) m.meals[nv] = m.meals[r.name]; delete m.meals[r.name]; } r.name = nv; const s = D.students.find(x => x.name === nv); if (s) r.sid = s.id; else delete r.sid; } }
+  else if (k === 'bookAmt') r[k] = numOr(digits(t.value) === '' ? '' : digits(t.value));
   else r[k] = t.value;
   finTouch();
 }
 app.addEventListener('input', e => { const t = e.target; if (isTelInput(t)) { const v = hyP(t.value); if (v !== t.value) t.value = v; return; } if (t.dataset && t.dataset.fi !== undefined && t.type !== 'checkbox' && t.dataset.k !== 'name') { const m = finCur(); const r = m && m.rows[+t.dataset.fi]; if (r) { r[t.dataset.k] = (t.dataset.k === 'price' || t.dataset.k === 'disc' || t.dataset.k === 'bookAmt') ? numOr(digits(t.value)) : t.value; V.finDirty = true; } } });
+app.addEventListener('focusout', e => { const t = e.target; if (t && t.dataset && t.dataset.fi !== undefined && V.finDirty && V.finSaving !== 'pending' && V.finSaving !== 'saving') finTouch(); });
 
 // 화면별 파일(adm-*.js)이 가져다 쓰는 것
 export { ADMIN_VERSION, COURSES, D, DAY_CUT, DEF_COURSE, GRADES, REL, TODAY, TSUBJS, V, WD, absOf, active, addMember, attChip, auth, chip, clsChip, courseOpts, curDay, dayBar, db, digits, ds, esc, expectedToday, fail, famLabel, famSids, fmtD, fmtP, fthread, hm, hwChip, inviteText, isIOSdev, isIn, isOwnerMe, joinRows, lastOf, lateLabel, latest, latestIn, mLabel, mPending, memCell, memChip, memberOf, msg, needsInvite, now, off, pad, parKeys, pending, push, pushOn, render, reqRows, smsHref, sortLogs, sr, stu, stuKey, sysP, thsOf, tip, toast, unitPick, unitsOf };

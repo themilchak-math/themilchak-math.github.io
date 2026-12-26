@@ -9,7 +9,7 @@ export const scoreOf = t => { const n = +t.total || 0, w = Math.min(n, +t.wrong 
 export const RANGE_TAGS = ['중간고사 범위', '기말고사 범위'];
 export const testScope = t => [t.subj, (t.units || []).join(', ') || (t.course && t.course !== t.subj ? t.course : ''), t.title].filter(Boolean).join(' · ');
 export const testText = (t, name) => { const s = scoreOf(t); const sc = testScope(t); return (name ? name + ' · ' : '') + kindName(t.kind) + (sc ? '(' + sc + ')' : '') + ' ' + s.n + '문제 중 ' + s.w + '개 틀렸어요 · 정답률 ' + s.pct + '%'; };
-const col = p => p >= 90 ? '#1a7f4b' : p >= 70 ? '#2b54d6' : p >= 50 ? '#b26a00' : '#c62828';
+const col = p => p >= 90 ? 'light-dark(#1a7f4b,#3ccf7d)' : p >= 70 ? 'light-dark(#2b54d6,#8496ff)' : p >= 50 ? 'light-dark(#b26a00,#f0b440)' : 'light-dark(#c62828,#ff7a5c)';
 
 // 오답 다시 풀기: 이미 입력한 시험(of)에서 틀린 문제를 다시 풀어 본 결과 (여러 번 가능, round 2차·3차…)
 export const RE_KIND = '오답 다시 풀기';

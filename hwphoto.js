@@ -12,7 +12,9 @@ export async function uploadHwPhoto(auth, hid, file) {
   let s; if (file.name === 'scan.jpg' && file.size < 7.5 * 1024 * 1024) { const b = await createImageBitmap(file).catch(() => null); s = { blob: file, w: b ? b.width : 0, h: b ? b.height : 0 }; }
   else s = await shrinkImage(file, 3200, 0.9);
   if (!s) throw new Error('사진 파일만 올릴 수 있어요');
-  const r = await fetch(PUSH_URL + '/hw-photo?hw=' + encodeURIComponent(hid), { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'image/jpeg' }, body: s.blob });
+  const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 45000); let r;
+  try { r = await fetch(PUSH_URL + '/hw-photo?hw=' + encodeURIComponent(hid), { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'image/jpeg' }, body: s.blob, signal: ac.signal }); }
+  catch (e) { throw new Error('사진을 올리지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요'); } finally { clearTimeout(tm); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.k) throw new Error(j.error || '사진을 올리지 못했어요');
   return { k: j.k, w: s.w, h: s.h, size: j.size || s.blob.size };

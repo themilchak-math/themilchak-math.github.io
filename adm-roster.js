@@ -105,7 +105,7 @@ async function xlCommit() {
     b.set(doc(db, 'sinfo', sid), { birth: r.birth, joined: r.joined, kind: r.kind, memo: r.memo, phones: r.phones }, { merge: true }); ops++;
   }
   const curYm = TODAY.slice(0, 7); const done = [];
-  for (const m of p.months) { if (!pick.has(m.ym)) continue; m.rows.forEach(r => { if (r.name && nameToSid[r.name]) r.sid = nameToSid[r.name]; if (paidOld && m.ym < curYm && r.name) { const d = m.ym + '-01'; r.paidFee = r.paidMeal = r.paidBook = d; } }); b.set(doc(db, 'fin', 'm_' + m.ym), m); ops++; done.push(m.ym); }
+  for (const m of p.months) { if (!pick.has(m.ym)) continue; m.rows.forEach(r => { if (r.name && nameToSid[r.name]) r.sid = nameToSid[r.name]; { const o = ((D.fin[m.ym] || {}).rows || []).find(z => z.name === r.name); if (o) ['paid', 'paidFee', 'paidMeal', 'paidBook'].forEach(k => { if (o[k] && !r[k]) r[k] = o[k]; }); } if (paidOld && m.ym < curYm && r.name) { const d = m.ym + '-01'; r.paidFee = r.paidMeal = r.paidBook = d; } }); { const o = D.fin[m.ym]; if (o && o.mealOk && !m.mealOk) m.mealOk = o.mealOk; } b.set(doc(db, 'fin', 'm_' + m.ym), m); ops++; done.push(m.ym); }
   if (ops > 480) return toast('한 번에 가져오기엔 내용이 너무 많아요. 시트를 나눠서 가져와 주세요.');
   await b.commit(); V.xl = null; V.modal = null; V.ym = null; V.finEdit = null;
   toast('엑셀을 가져왔어요 · ' + (withRoster ? '학생 ' + p.roster.length + '명 · ' : '') + done.length + '개월 (' + done.map(ymLabel).join(', ') + ')');
@@ -129,11 +129,12 @@ function exportXlsx() {
 function monthSheet(m, set) {
   const c = {}; const ym = m.ym; const [y, mo] = ym.split('-').map(Number);
   c.B1 = { v: y + '년 ' + mo + '월  원비 · 식대 정산', s: 5 }; c.B2 = '기준월'; c.C2 = { v: ym + '-01', date: true }; c.B3 = { v: '① 원비 · 수강 정보', s: 1 };
-  ['No', '이름', '학교', '학년', 'Course', '월', '화', '수', '목', '금', '토', '주 횟수', '정가', '할인', '원비 (교습소)', '교재비 발생 (다음 달 청구)', '교재비 청구 (지난달분)', '식대 횟수', '식대 (별도 사업자)', '학부모 총 납부액', '메모'].forEach((h, i) => { c[colL(1 + i) + '4'] = { v: h, s: 6 }; });
+  ['No', '이름', '학교', '학년', 'Course', '월', '화', '수', '목', '금', '토', '주 횟수', '정가', '할인', '원비 (교습소)', '교재비 발생 (다음 달 청구)', '교재비 청구 (지난달분)', '전월 식대 횟수', '전월 식대 (별도 사업자)', '학부모 총 납부액', '메모'].forEach((h, i) => { c[colL(1 + i) + '4'] = { v: h, s: 6 }; });
   const rows = (m.rows || []).slice(0, FIN_MAX); const books = billBooks(m);
+  const pYm = mo === 1 ? (y - 1) + '-12' : y + '-' + String(mo - 1).padStart(2, '0'); const pMeals = (D.fin[pYm] || {}).meals || {};
   for (let i = 0; i < FIN_MAX; i++) { const r = 5 + i, x = rows[i]; c['B' + r] = i + 1; const mc = colL(5 + i);
     c['M' + r] = { f: 'IF(C' + r + '="","",SUM(G' + r + ':L' + r + '))' }; c['P' + r] = { f: 'IF(AND(N' + r + '="",O' + r + '=""),"",N(N' + r + ')-N(O' + r + '))', s: 2 };
-    c['S' + r] = { f: 'IF(C' + r + '="","",' + mc + '68)' }; c['T' + r] = { f: 'IF(C' + r + '="","",S' + r + '*설정!$C$4)', s: 2 }; c['U' + r] = { f: 'IF(C' + r + '="","",N(P' + r + ')+N(T' + r + ')+N(R' + r + '))', s: 2 };
+    c['S' + r] = x && x.name ? ((pMeals[x.name] || []).length) : { f: 'IF(C' + r + '="","",0)' }; c['T' + r] = { f: 'IF(C' + r + '="","",S' + r + '*설정!$C$4)', s: 2 }; c['U' + r] = { f: 'IF(C' + r + '="","",N(P' + r + ')+N(T' + r + ')+N(R' + r + '))', s: 2 };
     if (!x) continue; const s = x.sid ? stu(x.sid) : D.students.find(z => z.name === x.name);
     c['C' + r] = { v: x.name, s: 7 }; c['D' + r] = s ? s.school || '' : ''; c['E' + r] = s ? (+String(s.grade).slice(1) || s.grade) : '';
     if (x.course !== '' && x.course != null) c['F' + r] = isNaN(+x.course) ? x.course : +x.course;
