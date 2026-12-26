@@ -73,7 +73,7 @@ function finSync(m) {
   if (!m || m.ym < ymOf(TODAY)) return false; m.rows = m.rows || []; let ch = false;
   for (const s of active()) { const r = m.rows.find(x => x.sid === s.id || (!x.sid && x.name === s.name));
     if (!inMonth(s, m.ym)) { if (r && blankFinRow(r) && !((m.meals || {})[r.name] || []).length) { m.rows.splice(m.rows.indexOf(r), 1); ch = true; } continue; }
-    if (!r) { if (m.rows.length < FIN_MAX) { m.rows.push(blankRow(s)); ch = true; } } else if (!r.sid || r.name !== s.name) { if (r.name !== s.name && m.meals && m.meals[r.name]) { m.meals[s.name] = m.meals[r.name]; delete m.meals[r.name]; } r.sid = s.id; r.name = s.name; ch = true; } }
+    if (!r) { if (m.rows.length < FIN_MAX) { m.rows.push({ ...blankRow(s), ...(joinedOf(s).slice(0, 7) === m.ym ? (D.sinfo[s.id] || {}).fin0 : {}) }); ch = true; } } else if (!r.sid || r.name !== s.name) { if (r.name !== s.name && m.meals && m.meals[r.name]) { m.meals[s.name] = m.meals[r.name]; delete m.meals[r.name]; } r.sid = s.id; r.name = s.name; ch = true; } }
   return ch;
 }
 /* ---------- 진단·상담 (무료 정밀진단 → 등록) ---------- */

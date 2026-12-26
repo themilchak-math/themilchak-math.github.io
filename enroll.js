@@ -32,10 +32,16 @@ export function leadToStudent(l, f) {
   return a;
 }
 
+// 첫 등록일: 입학신청서의 입학 희망일이 오늘 뒤면 그날, 아니면 등록 처리한 날 (정산은 이 날이 속한 달부터)
+export const joinDay = (start, today) => /^\d{4}-\d\d-\d\d$/.test(start || '') && start > today ? start : today;
+
 // 실제 등록. members: 지금 앱 연결 번호 목록(형제 부모님 자동 연결용). paid면 정산 원비 납부 체크
 export async function enrollLead(db, l, f, { members = [], today, paid = false }) {
   const a = leadToStudent(l, f);
   const ph = { student: a.pStudent || '', father: a.pFather || '', mother: a.pMother || '' };
+  const joined = joinDay(a.extraInfo && a.extraInfo.start, today);
+  // 정산 줄 내용: 입학하는 달 정산이 아직 없으면 학생명부(fin0)에 두었다가 그 달 정산을 만들 때 써요
+  const fin0 = { d: a.days.map(x => x ? 1 : 0), price: a.price ? String(a.price) : '', ...(paid ? { paidFee: today } : {}) };
   const b = writeBatch(db); const ref = doc(collection(db, 'students')); const sid = ref.id; const grade = GRADES.includes(a.grade) ? a.grade : '중1';
   b.set(ref, { name: a.name, grade, school: a.school || '', course: DEF_COURSE[grade], ts: Date.now() });
   let auto = false; const phones = {};
@@ -46,16 +52,16 @@ export async function enrollLead(db, l, f, { members = [], today, paid = false }
     if (ex) { auto = true; m.uid = ex.uid; b.set(doc(db, 'users', ex.uid), { sids: arrayUnion(sid), rels: { [sid]: rel }, ths: arrayUnion(...thsOf(sid, rel)) }, { merge: true }); }
     b.set(doc(collection(db, 'members')), m);
   });
-  b.set(doc(db, 'sinfo', sid), { birth: a.birth || '', joined: today, memo: a.memo || '', phones, ...(a.extraInfo || {}) }, { merge: true });
+  b.set(doc(db, 'sinfo', sid), { birth: a.birth || '', joined, memo: a.memo || '', phones, ...(a.extraInfo || {}), fin0 }, { merge: true });
   b.update(doc(db, 'leads', l.id), { st: 'enrolled', sid, up: today, ...(paid ? { paidAt: today } : {}) });
   if (a._tok) b.update(doc(db, 'forms', a._tok), { st: 'closed', sid, up: Date.now() });
   await b.commit();
-  // 이번 달 정산(만들어져 있을 때)에 희망 요일로 한 줄 추가
-  const ym = today.slice(0, 7);
+  // 입학하는 달 정산(만들어져 있을 때)에 희망 요일로 한 줄 추가
+  const ym = joined.slice(0, 7);
   try {
     const fd = await getDoc(doc(db, 'fin', 'm_' + ym)); const m = fd.exists() ? fd.data() : null;
     if (m && !(m.rows || []).some(r => r.sid === sid)) {
-      const rows = [...(m.rows || []), { ...blankRow(sid, a.name), d: a.days.map(x => x ? 1 : 0), price: a.price ? String(a.price) : '', ...(paid ? { paidFee: today } : {}) }];
+      const rows = [...(m.rows || []), { ...blankRow(sid, a.name), ...fin0 }];
       await updateDoc(doc(db, 'fin', 'm_' + ym), { rows });
     }
   } catch (e) { console.warn('정산 줄 추가 실패', e); }
