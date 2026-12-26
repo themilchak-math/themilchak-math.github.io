@@ -93,8 +93,9 @@ function render() {
   app.innerHTML = '<div class="tool"><b>' + esc(L.name) + ' · 상담 자료</b>' + t.map(([k, n]) => '<button data-v="' + k + '" class="' + (VIEW === k ? 'on' : '') + '">' + n + '</button>').join('') + '<button class="pr" data-v="print">🖨 인쇄 · PDF</button></div>' +
     (VIEW === 'brief' ? '<div class="send' + (SEND && !L.share ? ' go' : '') + '"><div>' + (SEND && !L.share ? '<b style="color:#e5484d">① 아래 보고서 내용을 확인하고 → ② [💬 문자로 보내기]를 누르세요</b><br>' : '') + '<b>📨 학부모님께 상담 분석 결과 보내기</b><small>아래 화면 그대로 어머님 폰에서 열려요 (로그인 없이 · 90일 동안). 맨 아래 [📝 입학신청서 작성하기]로 그 자리에서 신청서까지 받을 수 있어요. 내용을 고친 뒤에는 다시 보내기를 누르면 최신 내용으로 바뀌어요.</small></div>' +
       '<button data-s="sms">💬 문자로 보내기' + (sendTo() ? ' <small>' + esc(fmtP(sendTo())) + '</small>' : '') + '</button><button data-s="copy">📋 문구+링크 복사</button><button data-s="url">🔗 주소만 복사</button>' +
-      (L.share ? '<span class="sent">✓ 보낸 링크 있음' + (L.shareAt ? ' · ' + esc(L.shareAt) : '') + '</span>' : '') + '</div>' : '') +
+      (L.share ? '<span class="sent">✓ 보낸 링크 있음' + (L.shareAt ? ' · ' + esc(L.shareAt) : '') + '</span>' : L.sharePend ? '<span class="sent" style="color:#8a5200">링크만 만들었어요 · 아직 보냄 표시 전</span>' : '') + pcqHtml() + '</div>' : '') +
     (VIEW === 'apply' ? applyDoc() : VIEW === 'all' ? allAns() : brief());
+  if (PCQ && VIEW === 'brief') drawQR();
 }
 // ---------- 학부모님께 보내기: 지금 보이는 브리핑을 그대로 저장(shares/<추측 불가 주소>)해 로그인 없이 열리게 ----------
 const BASE = 'https://themilchak-math.github.io/brief.html';
@@ -105,23 +106,42 @@ const sendText = tok => { const hasT = hasTest(), hasAns = F && (F.parent || F.s
   return '[더밀착수학교습소] ' + L.name + ' 학생 ' + (hasT ? '정밀진단 ' : '') + '상담 분석 결과 안내\n\n안녕하세요, 더밀착수학교습소입니다.\n오늘 상담 후 ' + L.name + ' 학생 분석 결과를 보내드려요.\n' + parts.join(', ') + '을 한 장에 정리했어요.\n\n▶ ' + shareUrl(tok) + '\n\n함께하기로 하셨다면 결과 맨 아래 [입학신청서 작성하기]로 바로 신청하실 수 있어요.\n천천히 읽어 보시고 궁금하신 점은 편하게 연락 주세요.\n☎ 010-4318-0075\n※ 링크는 90일 동안 열려요.'; };
 const newTok = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 26);
 const today = () => { const d = new Date(); return (d.getMonth() + 1) + '/' + d.getDate(); };
-async function publish() {
+// sent=true: 실제로 보낼 수 있을 때(폰 문자 앱·문구 복사·[보냈어요]) → share·shareAt(관리자 화면의 '보냄' 표시)
+// sent=false: PC에서 [문자로 보내기] → 링크만 만들어 sharePend에 두고 '보냄'으로 표시하지 않아요 (이미 보낸 적 있으면 내용만 새로 고침)
+async function publish(sent) {
   // 맨 아래 입학신청서 링크: 서류 링크(forms/<tok>)가 없으면 만들고, 닫혀 있으면 다시 열어요
   if (!L.tok) { const ft = newTok(); await setDoc(doc(db, 'forms', ft), { st: 'open', lead: ID, name: L.name || '', school: L.school || '', grade: L.grade || '', pMother: L.pMother || '', pFather: L.pFather || '', pStudent: L.pStudent || '', src: L.src || '', ts: Date.now(), up: Date.now() }); await updateDoc(doc(db, 'leads', ID), { tok: ft }); L = { ...L, tok: ft }; }
   else if (F && F.st !== 'open' && F.st !== 'remote' && !F.apply) await updateDoc(doc(db, 'forms', L.tok), { st: 'open', up: Date.now() });
-  const tok = L.share || newTok();
+  const tok = L.share || L.sharePend || newTok();
   await setDoc(doc(db, 'shares', tok), { k: 'brief', lead: ID, name: L.name || '', html: brief(), ts: Date.now(), exp: Date.now() + 90 * 864e5 });
-  await updateDoc(doc(db, 'leads', ID), { share: tok, shareAt: today() });
+  if (sent) { await updateDoc(doc(db, 'leads', ID), { share: tok, shareAt: today(), sharePend: '' }); L = { ...L, share: tok, shareAt: today(), sharePend: '' }; }
+  else if (!L.share) { await updateDoc(doc(db, 'leads', ID), { sharePend: tok }); L = { ...L, sharePend: tok }; }
   return tok;
 }
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// PC(안드로이드·아이폰이 아닌 기기)에서는 sms: 주소가 아무것도 열지 않아요 → QR·복사 안내를 보여 주고, 보낸 뒤 [보냈어요]를 눌러야 '보냄'
+const canSms = isIOS || /Android/i.test(navigator.userAgent);
+let PCQ = null; // PC 안내 칸이 열려 있을 때: 만든 링크 토큰
+const pcqHtml = () => !PCQ ? '' : '<div class="pcq">' + (sendTo() ? '<div id="pcqBox" class="pcqr"></div>' : '') + '<div class="pcqt"><b>아직 보내지 않았어요 · PC에서는 문자를 바로 보낼 수 없어요</b>' +
+  '<small>' + (sendTo() ? '① 폰 카메라로 QR을 찍으면 받는 번호(' + esc(fmtP(sendTo())) + ')와 문구가 채워진 문자 화면이 열려요 → 폰에서 [보내기]<br>② 또는 ' : '받는 번호가 없어요. ') + '위 [📋 문구+링크 복사]를 눌러 PC 카카오톡 등에 붙여 보내세요.' + (sendTo() ? '<br>QR로 보낸 뒤 [✓ 보냈어요]를 눌러야 관리자 화면에 "보냄"으로 표시돼요.' : '') + '</small>' +
+  '<span>' + (sendTo() ? '<button data-s="done">✓ 보냈어요</button> ' : '') + '<button data-s="qx">닫기</button></span></div></div>';
+let qrLib = null;
+const loadQR = () => qrLib || (qrLib = new Promise((res, rej) => { if (window.qrcode) return res(); const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js'; s.onload = () => res(); s.onerror = () => { qrLib = null; rej(new Error('qr')); }; document.head.appendChild(s); }));
+function drawQR() {
+  if (!document.getElementById('pcqBox')) return; const tok = PCQ;
+  loadQR().then(() => { const b = document.getElementById('pcqBox'); if (!b || PCQ !== tok) return; window.qrcode.stringToBytes = window.qrcode.stringToBytesFuncs['UTF-8']; const q = window.qrcode(0, 'L'); q.addData('SMSTO:' + sendTo() + ':' + sendText(tok), 'Byte'); q.make(); b.innerHTML = q.createImgTag(Math.max(2, Math.floor(300 / (q.getModuleCount() + 8))), 4); })
+    .catch(() => { const b = document.getElementById('pcqBox'); if (b) b.innerHTML = '<small>QR을 만들 수 없어요. [📋 문구+링크 복사]를 써 주세요.</small>'; });
+}
 const flash = t => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); };
-app.addEventListener('click', async e => { const sb = e.target.closest('.send button'); if (!sb) return; const w = sb.dataset.s; sb.disabled = true;
-  try { const tok = await publish();
+app.addEventListener('click', async e => { const sb = e.target.closest('.send button'); if (!sb) return; const w = sb.dataset.s; if (w === 'qx') { PCQ = null; return render(); } sb.disabled = true;
+  try {
+    if (w === 'done') { await publish(true); PCQ = null; render(); flash('보냄으로 표시했어요'); return; }
+    if (w === 'sms' && !canSms) { PCQ = await publish(false); render(); flash('아직 보내지 않았어요 · 위 안내대로 QR이나 복사로 보내 주세요'); return; }
+    const tok = await publish(true);
     if (w === 'sms') { location.href = 'sms:' + sendTo() + (isIOS ? '&' : '?') + 'body=' + encodeURIComponent(sendText(tok)); flash('문자 앱을 열었어요'); }
     else { const t = w === 'url' ? shareUrl(tok) : sendText(tok); try { await navigator.clipboard.writeText(t); flash(w === 'url' ? '주소를 복사했어요' : '문구와 링크를 복사했어요 · 카톡·문자에 붙여넣으세요'); } catch (er) { prompt('복사해서 보내세요', t); } }
   } catch (er) { console.warn(er); flash('보내기 준비에 실패했어요. 잠시 후 다시 눌러 주세요'); }
-  sb.disabled = false; });
+  finally { sb.disabled = false; } });
 app.addEventListener('click', e => { const b = e.target.closest('.tool button'); if (!b) return; if (b.dataset.v === 'print') return print(); VIEW = b.dataset.v; const u = new URL(location.href); u.searchParams.set('doc', VIEW); history.replaceState(null, '', u); render(); scrollTo(0, 0); });
 
 const msg = t => { app.innerHTML = '<div class="msg">' + t + '</div>'; };

@@ -25,6 +25,10 @@ const fileB64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onl
 
 /* ---------- GitHub (문제은행 저장소) ---------- */
 const tok = () => X.bankTok();
+// 오류를 쉬운 말로: 키 만료(401)·인터넷 끊김
+const errText = e => (e && e.status === 401) ? '문제은행 접근 키가 맞지 않거나 만료됐어요. 접근 키를 다시 설정해 주세요 → [문제은행] 메뉴 맨 아래 [접근 키 다시 설정]'
+  : (e instanceof TypeError && /fetch|network|load failed/i.test(e.message || '')) ? '문제은행(GitHub)에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요'
+  : String((e && e.message) || e || '알 수 없는 오류');
 async function ghf(path, opt = {}, raw) {
   const r = await fetch(path.startsWith('http') ? path : GH + path, { cache: 'no-store', ...opt, headers: { Authorization: 'Bearer ' + tok(), Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.headers || {}) } });
   if (r.status === 404 && (!opt.method || opt.method === 'GET')) return null;
@@ -518,6 +522,15 @@ const WD = '일월화수목금토';
 async function printSet(setId, withAns, sid) {
   const st = S.sets.find(x => x.id === setId); const w = window.open('', '_blank'); if (!w) return X.toast('팝업이 막혀 있어요. 주소창 오른쪽에서 팝업을 허용해 주세요');
   w.document.write('<p style="font:16px sans-serif;padding:20px">시험지를 만드는 중…</p>');
+  // 만드는 중에 문제은행 읽기가 실패하면 새 창이 '만드는 중…'에 멈추지 않게 그 창 안에 알려요
+  try { await printBody(w, st, setId, withAns, sid); }
+  catch (e) {
+    console.error(e);
+    try { w.document.open(); w.document.write('<!doctype html><meta charset="utf-8"><title>시험지를 불러오지 못했어요</title><div style="font:16px sans-serif;padding:28px;line-height:1.7"><b style="font-size:19px">시험지를 불러오지 못했어요.</b><br>창을 닫고 다시 눌러 주세요.<br><span style="color:#777;font-size:13px">' + esc(errText(e)) + '</span><br><button onclick="window.close()" style="margin-top:14px;font:inherit;padding:9px 18px;border:0;border-radius:8px;background:#1f2a44;color:#fff;cursor:pointer">창 닫기</button></div>'); w.document.close(); } catch (x) { }
+    X.toast('시험지를 불러오지 못했어요. 다시 눌러 주세요');
+  }
+}
+async function printBody(w, st, setId, withAns, sid) {
   S.cache = {}; Object.keys(imgCache).forEach(k => delete imgCache[k]); await loadBank(true); await loadBad(); // 인쇄할 때마다 최신 문제은행(그사이 채워진 해설·고친 문항 반영)·신고 목록
   const swapped = await swapBroken(st);
   if (!S.res.some(r => r.set === st.id)) { const o2 = essayLast(st.qids); if (o2.join() !== st.qids.join()) { st.qids = o2; try { await X.setDoc(X.doc(X.db, 'fin', st.id), { qids: o2 }, { merge: true }); } catch (e) { console.warn('세트 순서 저장', e); } } }
@@ -596,7 +609,7 @@ function previewHtml() {
     '<div class="tsave"><span class="sub">잘못 잘린 문항이 많으면 [문제은행] 메뉴로 올려 주세요(Claude가 처리)</span><button class="btn ghost" data-dr="exCancel">취소</button><button class="btn" data-dr="saveMP"' + (S.busy ? ' disabled' : '') + '>문제은행에 저장하고 출제</button></div></section>';
 }
 function listHtml() {
-  if (!S.sets) return '<section class="card"><p class="sub">불러오는 중…</p></section>';
+  if (!S.sets) return S.loadErr ? '' : '<section class="card"><p class="sub">불러오는 중…</p></section>';
   if (!S.sets.length) return '<section class="card"><p class="sub">아직 출제한 문제가 없어요. [시험지로 출제] 또는 [취약점·맞춤 문제]에서 만들어 주세요.</p></section>';
   return S.sets.map(st => {
     const rs = S.res.filter(r => r.set === st.id); const on = S.open === st.id;
@@ -610,7 +623,7 @@ function gradeHtml(st, rs) {
   const n = st.qids.length;
   return '<div style="margin-top:10px">' + st.sids.map(sid => {
     const s = X.stu(sid) || { name: '(퇴원)' }; const r = rs.find(x => x.sid === sid); const act = S.grade && S.grade.set === st.id && S.grade.sid === sid;
-    if (!act) return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed var(--line)"><b style="min-width:70px">' + esc(s.name) + '</b>' + (r ? '<span class="chip ' + (r.wrong.length ? 'bad' : 'ok') + '">' + (n - r.wrong.length) + '/' + n + '</span><span class="sub">' + (r.wrong.length ? '틀림 ' + r.wrong.join(', ') : '모두 맞음') + ' · ' + esc(r.date) + '</span>' : '<span class="sub">아직 채점 안 함</span>') + (r && r.wrong.length ? '<button class="btn xs" style="margin-left:auto;background:#7a3fd1" data-dr="retry" data-v="' + sid + '" data-s="' + st.id + '" title="틀린 문제 + 같은 유형 새 문제로 다시 풀기 시험지">오답 다시 풀기 세트</button>' : '') + '<button class="btn xs ' + (r ? 'ghost' : '') + '" style="' + (r && r.wrong.length ? '' : 'margin-left:auto') + '" data-dr="gOpen" data-v="' + sid + '" data-s="' + st.id + '">' + (r ? '고치기' : '채점') + '</button><button class="btn xs ghost" data-dr="printFor" data-v="' + sid + '" data-s="' + st.id + '">이름 넣어 인쇄</button></div>';
+    if (!act) return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed var(--line)"><b style="min-width:70px">' + esc(s.name) + '</b>' + (r ? '<span class="chip ' + (r.wrong.length ? 'bad' : 'ok') + '">' + (n - r.wrong.length) + '/' + n + '</span><span class="sub">' + (r.wrong.length ? '틀림 ' + r.wrong.join(', ') : '모두 맞음') + ' · ' + esc(r.date) + '</span>' : '<span class="sub">아직 채점 안 함</span>') + (r && r.wrong.length ? '<button class="btn xs" style="margin-left:auto;background:#7a3fd1" data-dr="retry" data-v="' + sid + '" data-s="' + st.id + '" title="틀린 문제 + 같은 유형 새 문제로 다시 풀기 시험지"' + (S.busy ? ' disabled' : '') + '>오답 다시 풀기 세트</button>' : '') + '<button class="btn xs ' + (r ? 'ghost' : '') + '" style="' + (r && r.wrong.length ? '' : 'margin-left:auto') + '" data-dr="gOpen" data-v="' + sid + '" data-s="' + st.id + '">' + (r ? '고치기' : '채점') + '</button><button class="btn xs ghost" data-dr="printFor" data-v="' + sid + '" data-s="' + st.id + '">이름 넣어 인쇄</button></div>';
     const g = S.grade;
     return '<div style="padding:10px;border:1.5px solid var(--pri);border-radius:12px;margin:8px 0"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><b>' + esc(s.name) + '</b><span class="sub">틀린 번호를 누르세요 (빨강 = 틀림)</span><input id="drGD" type="date" value="' + esc(g.date) + '" style="margin-left:auto;width:150px"></div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:6px">' + Array.from({ length: n }, (_, i) => '<button data-dr="gT" data-v="' + (i + 1) + '" style="width:44px;height:40px;border-radius:9px;font-weight:800;font-size:15px;cursor:pointer;border:1.5px solid ' + (g.w.has(i + 1) ? '#c62828;background:#fde6e0;color:#c62828' : 'var(--line);background:#fff;color:inherit') + '">' + (i + 1) + '</button>').join('') + '</div>' +
@@ -618,7 +631,7 @@ function gradeHtml(st, rs) {
   }).join('') + '</div>';
 }
 function bankHtml() {
-  if (!S.idx || !S.sets) return '<section class="card"><p class="sub">불러오는 중…</p></section>';
+  if (!S.idx || !S.sets || !S.tax) return S.loadErr ? '' : '<section class="card"><p class="sub">불러오는 중…</p></section>';
   const b = S.b || (S.b = { sids: [], course: '', units: [], types: [], levels: [2, 3, 4], n: 20, schoolFirst: true, title: '' });
   const courses = Object.keys(X.BY_SUBJ.수학 || {}).filter(c => Object.values(S.tax.units).some(u => semLabel(u.sem) === c));
   if (!b.course) { const s0 = X.stu(b.sids[0]); b.course = (s0 && X.curOf(s0)) || courses[2] || courses[0]; if (!courses.includes(b.course)) b.course = courses[0]; }
@@ -641,7 +654,7 @@ function bankHtml() {
       '<div class="tsave"><input id="drBT" placeholder="제목 (비우면 자동)" value="' + esc(b.title) + '" style="flex:1;min-width:200px"><button class="btn ghost" data-dr="bPick">다시 고르기</button><button class="btn" data-dr="bSave"' + (S.busy ? ' disabled' : '') + '>출제하고 시험지 인쇄</button></div>' : '<p class="sub">조건에 맞는 안 푼 문제가 없어요. 단원·난이도를 넓혀 보세요.</p>') + '</section>' : '');
 }
 function weakHtml() {
-  if (!S.idx || !S.sets) return '<section class="card"><p class="sub">불러오는 중…</p></section>';
+  if (!S.idx || !S.sets || !S.tax) return S.loadErr ? '' : '<section class="card"><p class="sub">불러오는 중…</p></section>';
   const studs = X.active(); const sid = S.stu;
   let h = '<section class="card"><h2>학생별 취약점 <span class="sub">채점한 문제가 쌓일수록 정확해져요 · 학기·단원·유형·난이도별 오답률</span></h2><div class="tsc">' + studs.map(s => { const k = S.res.filter(r => r.sid === s.id).length; return chip(sid === s.id, 'stu', s.id, esc(s.name) + (k ? ' <i>' + k + '</i>' : '')); }).join('') + '</div></section>';
   if (!sid) return h;
@@ -659,12 +672,19 @@ function weakHtml() {
       '<div class="tsave"><span class="sub">' + P.out.length + '문항</span><button class="btn" data-dr="pickSave"' + (S.busy ? ' disabled' : '') + '>출제하고 시험지 인쇄</button></div>' : '<p class="sub">고를 문제가 없어요. 문제은행에 그 유형 문제가 더 쌓이면 나와요.</p>') : '') + '</section>';
   return h;
 }
+// 처음 불러오기 (출제 기록 + 문제은행 목록·분류표). 실패하면 S.loadErr에 이유를 두고 화면에 [다시 시도]
+function boot() {
+  S.loading = true; S.loadErr = '';
+  Promise.all([loadFS(), loadBank()]).then(() => { if (!S.tax) throw new Error('문제은행 분류표를 불러오지 못했어요. 잠시 후 다시 시도해 주세요'); }).then(() => fillPending()).then(() => pruneSets()).then(() => syncStats())
+    .catch(e => { console.warn(e); S.loadErr = errText(e); }).finally(() => { S.loading = false; rr(); });
+}
 export function pDrill() {
   if (!X.bankTok()) { X.bankLoadKey(); return '<h1>문제 출제·채점</h1><section class="card"><p class="sub">문제은행 접근 키를 불러오는 중이에요. 처음이면 [문제은행] 메뉴에서 접근 키를 먼저 설정해 주세요.</p></section>'; }
-  if (!S.sets && !S.loading) { S.loading = true; Promise.all([loadFS(), loadBank()]).then(() => fillPending()).then(() => pruneSets()).then(() => syncStats()).catch(e => { S.err = e.message; }).finally(() => { S.loading = false; rr(); }); }
+  if ((!S.sets || !S.idx || !S.tax) && !S.loading && !S.loadErr) boot(); // 실패하면 저절로 되풀이하지 않고 [다시 시도] 버튼으로
   const tabs = [['list', '출제·채점'], ['bank', '문제은행에서 출제'], ['mp', '시험지로 출제'], ['weak', '취약점·맞춤 문제']];
   return '<h1>문제 출제·채점<span class="sub">시험지(PDF·HWP) 출제 → 학생별 채점 → 평가·문제 결과 · 학생별 취약 유형 맞춤 문제</span></h1>' +
     '<div class="seg" style="margin-bottom:12px">' + tabs.map(([k, l]) => '<button data-dr="tab" data-v="' + k + '" class="' + (S.tab === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
+    (S.loadErr ? '<section class="card"><p class="err" style="margin:0 0 10px">불러오지 못했어요. ' + esc(S.loadErr) + '</p><button class="btn" data-dr="reload">다시 시도</button></section>' : '') +
     (S.err && S.tab !== 'mp' ? '<p class="err">' + esc(S.err) + '</p>' : '') +
     (S.tab === 'mp' ? formHtml() : S.tab === 'weak' ? weakHtml() : S.tab === 'bank' ? bankHtml() : listHtml());
 }
@@ -676,12 +696,14 @@ export function drillInit(fn, ctx) {
   });
   document.addEventListener('input', e => {
     const t = e.target; if (t.dataset && t.dataset.dra) S.exAns[t.dataset.dra] = t.value;
-    if (t.id === 'drT' && S.f) S.f.title = t.value; if (t.id === 'drBT' && S.b) S.b.title = t.value; if (t.id === 'drD' && S.f) S.f.date = t.value; if (t.id === 'drGD' && S.grade) S.grade.date = t.value;
+    if (t.id === 'drT' && S.f) S.f.title = t.value; if (t.id === 'drBT' && S.b) S.b.title = t.value; if (t.id === 'drD' && S.f) S.f.date = t.value; if (t.id === 'drGD' && S.grade) { S.grade.date = t.value; S.grade.touched = true; }
   });
   document.addEventListener('click', async e => {
     const b = e.target.closest && e.target.closest('[data-dr]'); if (!b) return; const a = b.dataset.dr, v = b.dataset.v;
+    if (S.busy && ['retry', 'bSave', 'pickSave', 'gSave', 'saveMP', 'hwpSet'].includes(a)) return; // 처리 중에는 한 번 더 눌려도 무시(세트가 2개 생기지 않게)
     try {
       if (a === 'tab') { S.tab = v; S.err = ''; }
+      else if (a === 'reload') { if (!S.loading) boot(); }
       else if (a === 'course') { S.f.course = v; S.f.units = []; }
       else if (a === 'unit') { const u = S.f.units; S.f.units = u.includes(v) ? u.filter(x => x !== v) : u.concat([v]); }
       else if (a === 'sid') { const u = S.f.sids; S.f.sids = u.includes(v) ? u.filter(x => x !== v) : u.concat([v]); }
@@ -693,9 +715,9 @@ export function drillInit(fn, ctx) {
       else if (a === 'print') return printSet(v, false);
       else if (a === 'printAns') return printSet(v, true);
       else if (a === 'printFor') return printSet(b.dataset.s, false, v);
-      else if (a === 'open') { S.open = S.open === v ? '' : v; S.grade = null; }
-      else if (a === 'gOpen') { const r = S.res.find(x => x.set === b.dataset.s && x.sid === v); S.grade = { set: b.dataset.s, sid: v, w: new Set(r ? r.wrong : []), date: r ? r.date : today() }; }
-      else if (a === 'gT') { const k = +v; S.grade.w.has(k) ? S.grade.w.delete(k) : S.grade.w.add(k); }
+      else if (a === 'open') { if (S.grade && S.grade.touched && !confirm('채점하던 번호 표시가 아직 저장되지 않았어요.\n저장하지 않고 닫을까요?')) return; S.open = S.open === v ? '' : v; S.grade = null; }
+      else if (a === 'gOpen') { if (S.grade && S.grade.touched && !(S.grade.set === b.dataset.s && S.grade.sid === v) && !confirm('채점하던 번호 표시가 아직 저장되지 않았어요.\n저장하지 않고 다른 학생으로 넘어갈까요?')) return; const r = S.res.find(x => x.set === b.dataset.s && x.sid === v); S.grade = { set: b.dataset.s, sid: v, w: new Set(r ? r.wrong : []), date: r ? r.date : today() }; }
+      else if (a === 'gT') { const k = +v; S.grade.w.has(k) ? S.grade.w.delete(k) : S.grade.w.add(k); S.grade.touched = true; }
       else if (a === 'gCancel') { S.grade = null; }
       else if (a === 'gSave') { S.busy = '저장 중'; rr(); const nm = (X.stu(S.grade.sid) || {}).name; await saveGrade(S.grade.set, S.grade.sid); S.grade = null; S.busy = ''; X.toast(nm + ' 채점 저장 · 평가·문제 결과에 들어갔어요'); }
       else if (a === 'delSet') { const st = S.sets.find(x => x.id === v); if (!confirm('"' + st.title + '" 출제 기록을 지울까요? (문제은행 문항과 이미 저장한 평가 결과는 남아요)')) return; await X.deleteDoc(X.doc(X.db, 'fin', v)); for (const r of S.res.filter(r => r.set === v)) await X.deleteDoc(X.doc(X.db, 'fin', r.id)); S.sets = S.sets.filter(x => x.id !== v); S.res = S.res.filter(r => r.set !== v); }
@@ -731,7 +753,7 @@ export function drillInit(fn, ctx) {
         const id = await saveSet({ src: '취약공략', title: s.name + ' 취약 공략 ' + today().slice(5).replace('-', '/'), date: today(), subj: '수학', course: cs.length === 1 ? cs[0] : '', units: us.slice(0, 6), qids: qs.map(q => q.id), sids: [S.stu] });
         S.busy = ''; S.pick = null; S.tab = 'list'; S.open = id; rr(); return printSet(id, false, s.id);
       }
-    } catch (er) { console.error(er); S.busy = ''; S.err = er.message; }
+    } catch (er) { console.error(er); S.busy = ''; S.err = errText(er); }
     rr();
   });
 }

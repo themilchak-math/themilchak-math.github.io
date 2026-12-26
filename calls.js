@@ -38,8 +38,8 @@ export function callsHtml(list, h) {
     const tel = c.phone ? '<a class="btn ' + h.sm + ' ghost" href="tel:' + h.esc(c.phone) + '">📞 ' + h.esc(h.fmtP(c.phone)) + '</a>' : '';
     const head = '<div class="grow"><div class="nm">' + h.esc(c.who || '') + '</div><div class="sub">' + h.fmtD(c.date) + ' · ' + (c.st === 'ok' ? '<b style="color:var(--ok)">' + c.at + ' 확정</b>' : rangeTxt(c) + ' 가능') + (c.memo ? '<br>' + h.esc(c.memo) : '') + '</div></div>';
     const acts = c.st === 'new'
-      ? '<select id="ch_' + c.id + '" style="width:auto;min-width:86px">' + callHours(c).map(x => '<option value="' + hh(x) + '">' + hh(x) + '</option>').join('') + '</select><button class="btn ' + h.sm + '" ' + A + '="callOk" data-id="' + c.id + '">확정</button><button class="btn ' + h.sm + ' ghost" ' + A + '="callNo" data-id="' + c.id + '">어려워요</button>'
+      ? '<select id="ch_' + c.id + '" class="callsel" aria-label="상담 시각" style="width:auto;min-width:86px">' + callHours(c).map(x => '<option value="' + hh(x) + '">' + hh(x) + '</option>').join('') + '</select><button class="btn ' + h.sm + '" ' + A + '="callOk" data-id="' + c.id + '">확정</button><button class="btn ' + h.sm + ' ghost" ' + A + '="callNo" data-id="' + c.id + '">어려워요</button>'
       : '<button class="btn ' + h.sm + '" ' + A + '="callDone" data-id="' + c.id + '">통화 완료</button><button class="btn ' + h.sm + ' ghost" ' + A + '="callNo" data-id="' + c.id + '">취소</button>';
-    return '<div class="row" style="flex-wrap:wrap;gap:6px">' + head + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + tel + acts + '</div></div>';
+    return '<div class="row" style="flex-wrap:wrap;gap:6px">' + head + '<div class="callact" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + tel + acts + '</div></div>';
   }).join('');
 }

@@ -256,7 +256,7 @@ export function bankInit(fn, fs) {
     else if (a === 'bulkYes') delMany((S.unfix || []).map(q => q.id));
     else if (a === 'unfixOpen') { S.unfixOpen = S.unfixOpen === false; rerender(); }
     else if (a === 'tokSave') saveTok((document.getElementById('bkTok') || {}).value);
-    else if (a === 'tokReset') { FS.deleteDoc(keyRef()).catch(() => {}); S.key = ''; S.list = null; S.items = []; rerender(); }
+    else if (a === 'tokReset') { if (!confirm('접근 키를 지울까요?\n\n지우면 문제은행과 문제 출제가 멈춰요. 다시 쓰려면 GitHub에서 새 키를 만들어 넣어야 하고, 단독 사용 기준 값도 같이 지워져요.')) return; FS.deleteDoc(keyRef()).catch(() => {}); S.key = ''; S.list = null; S.items = []; rerender(); }
     else if (a === 'subj') { S.subj = v; rerender(); }
     else if (a === 'goalSave') { const n = Math.max(1, Math.min(50, +(document.getElementById('bkSeed') || {}).value || 2)); S.seed = n; FS.setDoc(keyRef(), { goal: { seed: n } }, { merge: true }).catch(() => {}); rerender(); }
     else if (a === 'sem') { S.sem = v; S.openU = ''; rerender(); }

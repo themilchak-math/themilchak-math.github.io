@@ -20,6 +20,8 @@ const DEF = { parent: PARENT, student: STUDENT };
 const notifyT = body => Promise.race([fetch('https://themilchak-push.djkim0075.workers.dev/notify-form', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => { }), new Promise(r => setTimeout(r, 3000))]);
 const TITLE = { parent: '학부모 사전 진단 설문', student: '학생 설문', apply: '입학신청서' };
 const narrow = () => window.innerWidth < 700;
+// 설문은 3쪽마다 중간 저장해요. 쓰다 만 것은 part:true로 표시하고, 마지막 [제출하기] 때 그 표시를 지워요 (표시가 없는 예전 자료는 완료로 봄)
+const fin = x => !!x && !x.part;
 
 function top(sub, pct) {
   return '<div class="top"><div class="in"><img src="./icon-192.png?v=2" alt=""><div><b>더(The)밀착수학교습소</b><small>' + esc(sub || '무료 정밀진단 · 1:1 상담') + '</small></div>' + (pct != null ? '<span class="pg">' + Math.round(pct) + '%</span>' : '') + '</div>' + (pct != null ? '<div class="bar"><i style="width:' + pct + '%"></i></div>' : '') + '</div>';
@@ -29,11 +31,11 @@ function go(w) { S.w = w; S.page = 0; S.err = ''; S.a = JSON.parse(JSON.stringif
 /* ---------- 첫 화면 (교습소 태블릿) ---------- */
 function hub() {
   const f = S.f; const pP = progress(PARENT, f.parent), pS = progress(STUDENT, f.student);
-  const card = (w, n, title, desc, done, off) => '<button class="step' + (done ? ' done' : '') + (off ? ' off' : '') + '"' + (off ? '' : ' data-go="' + w + '"') + '><span class="n">STEP ' + n + '</span><b>' + title + '</b><span>' + desc + '</span>' + (done ? '<span class="st">✓ 작성 완료</span>' : off ? '' : '<span class="st">작성하기 ›</span>') + '</button>';
+  const card = (w, n, title, desc, done, off) => '<button class="step' + (done ? ' done' : '') + (off ? ' off' : '') + '"' + (off ? '' : ' data-go="' + w + '"') + '><span class="n">STEP ' + n + '</span><b>' + title + '</b><span>' + desc + '</span>' + (done ? '<span class="st">✓ 작성 완료</span>' : off ? '' : '<span class="st">' + (w && f[w] && f[w].part ? '이어서 작성하기 ›' : '작성하기 ›') + '</span>') + '</button>';
   return top() + '<main><h1>' + esc(f.name || '') + ' 학생 · 학부모님,<br>환영합니다 😊</h1><p class="lead">오늘은 아래 순서로 진행해요. 진단 테스트(약 1시간) 동안 어머님은 설문을 작성해 주세요.</p>' +
     '<div class="steps">' +
-    card('student', 1, '학생 설문', '5분 · 시험이 아니에요, 솔직하게!', f.student) +
-    card('parent', 2, '학부모 사전 진단 설문', '10분 · 아이의 진도·성향·목표', f.parent) +
+    card('student', 1, '학생 설문', '5분 · 시험이 아니에요, 솔직하게!', fin(f.student)) +
+    card('parent', 2, '학부모 사전 진단 설문', '10분 · 아이의 진도·성향·목표', fin(f.parent)) +
     card('', 3, '진단 테스트', '학생 · 약 1시간 · 원장님과 함께', false, true) +
     card('', 4, '1:1 결과 브리핑', '풀이 과정·취약 영역 분석과 맞춤 처방', false, true) +
     card('apply', 5, '입학신청서', '브리핑 후 · 설문 내용이 미리 채워져 있어요', f.apply) +
@@ -75,12 +77,12 @@ function prefillApply() {
   const c = { 'A반 (주 2회)': 'A', 'B반 (주 3회)': 'B', 'C반 (주 4회)': 'C', '초등 고학년반': 'E' }[p.cls]; if (c) set('cls', c);
   if (!a.days && p.days) a.days = p.days.slice();
   set('cur', p.cur); set('score', p.score); set('src', { '네이버 예약': '온라인', '블로그·검색': '온라인', '지인 소개': '지인', '전단·현수막': '간판' }[f.src] || '');
-  set('date', today()); if (REMOTE) set('grade', '중1');
+  set('date', today()); set('grade', '중1');
 }
 function applyForm() {
   const a = S.a; const g = a.grade || ''; const radio = (k, opts) => '<div class="opts sm">' + opts.map(o => '<button type="button" class="opt' + (a[k] === o ? ' on' : '') + '" data-k="' + k + '" data-v="' + esc(o) + '" data-t="r">' + esc(o) + '</button>').join('') + '</div>';
   const inp = (k, ph, type) => '<input type="' + (type || 'text') + '" data-in="' + k + '" value="' + esc(a[k] || '') + '" placeholder="' + esc(ph || '') + '"' + (type === 'tel' ? ' inputmode="numeric"' : '') + '>';
-  const grades = ['초5', '초6', '중1', '중2', '중3', '고1', '고2', '고3'];
+  const grades = GRADES; // 예약 신청과 같은 목록(초4부터)
   return top('입학신청서') + '<main><h1>입학신청서</h1><p class="lead">' + (REMOTE ? '적어 주신 내용은 원장님만 보고, 확인 후 첫 등원 일정과 교습소 앱 설치 안내를 보내 드려요. (약 3분)' : '설문에 적어 주신 내용을 미리 채워 두었어요. 확인하고 비어 있는 곳만 적어 주세요.') + '</p>' +
     '<div class="card"><h2>01 학생 · 보호자 정보</h2>' +
     '<div class="row2"><div class="q"><span class="ql">학생 성명</span>' + inp('name') + '</div><div class="q"><span class="ql">생년월일</span>' + inp('birth', '', 'date') + '</div></div>' +
@@ -148,8 +150,8 @@ function bookedDone() {
   return top() + '<main><div class="card done"><div class="ic">📅</div><h1>예약 신청이 접수됐어요</h1><p class="lead">원장님이 확인 후 진단 날짜를 확정해 ' + esc(fmtP(f.pMother)) + '로 연락드릴게요.</p>' +
     '<p style="margin:20px 0 6px"><b>상담 전에 미리 해 두시면 더 알찬 상담이 돼요</b></p>' +
     '<div class="steps" style="text-align:left">' +
-    '<button class="step' + (f.parent ? ' done' : '') + '" data-go="parent"><span class="n">어머님</span><b>학부모 사전 진단 설문</b><span>10분 · 지금 바로 작성할 수 있어요</span><span class="st">' + (f.parent ? '✓ 작성 완료' : '작성하기 ›') + '</span></button>' +
-    (sms ? '<a class="step' + (f.student ? ' done' : '') + '" href="' + esc(sms) + '" style="text-decoration:none;color:inherit"><span class="n">학생</span><b>아이 폰으로 학생 설문 보내기</b><span>문자 화면이 열려요 · [보내기]만 누르세요</span><span class="st">' + (f.student ? '✓ 작성 완료' : '문자 보내기 ›') + '</span></a>' : '') +
+    '<button class="step' + (fin(f.parent) ? ' done' : '') + '" data-go="parent"><span class="n">어머님</span><b>학부모 사전 진단 설문</b><span>10분 · 지금 바로 작성할 수 있어요</span><span class="st">' + (fin(f.parent) ? '✓ 작성 완료' : f.parent ? '이어서 작성하기 ›' : '작성하기 ›') + '</span></button>' +
+    (sms ? '<a class="step' + (fin(f.student) ? ' done' : '') + '" href="' + esc(sms) + '" style="text-decoration:none;color:inherit"><span class="n">학생</span><b>아이 폰으로 학생 설문 보내기</b><span>문자 화면이 열려요 · [보내기]만 누르세요</span><span class="st">' + (fin(f.student) ? '✓ 작성 완료' : '문자 보내기 ›') + '</span></a>' : '') +
     '</div></div></main>';
 }
 
@@ -159,7 +161,10 @@ function done(w) {
   const pay = w === 'apply' ? '<div class="paybox"><b>💳 교습비 납부 안내</b><ol><li>원장님이 신청서를 확인하면 <b>결제선생 청구서</b> 문자가 보호자 휴대폰' + (A.gPhone ? '(<b>' + esc(fmtP(A.gPhone)) + '</b>)' : '') + '으로 가요.</li><li>문자 속 청구서를 눌러 <b>카드 또는 계좌이체</b>로 결제해 주세요.</li><li>납부가 확인되면 <b>등록이 확정</b>되고, 첫 등원 일정과 앱 가입 안내를 보내 드려요.</li></ol>' +
     (cl && pr ? '<div class="payamt"><span>첫 4주 교습비 · ' + esc(cl.label) + '</span><b>' + won(pr) + '원</b></div>' : '') +
     '<p class="mut" style="margin:6px 0 0;font-size:13px">형제 할인 등은 원장님이 청구서에 반영해요. 교재비와 저녁 식대는 쓴 만큼 다음 달 교습비와 함께 청구돼요.</p></div>' : '';
-  const qrBox = w === 'apply' ? '<p style="margin:22px 0 4px"><b>지금 휴대폰으로 교습소 앱을 설치해 주세요</b></p><p class="mut" style="margin:0">출결·수업 기록·알림을 받는 재원생·학부모 전용 앱이에요. 휴대폰 카메라로 찍으세요.</p><div class="qr" id="qrBox"></div>' : '';
+  // 폰으로 작성했으면 자기 화면의 QR을 찍을 수 없으니 [앱 설치하기] 버튼을, PC나 태블릿이면 QR을 보여 줘요
+  const ua = navigator.userAgent || ''; const phone = /iPhone|iPod/i.test(ua) || (/Android/i.test(ua) && /Mobile/i.test(ua));
+  const qrBox = w !== 'apply' ? '' : phone ? '<p style="margin:22px 0 4px"><b>지금 교습소 앱을 설치해 주세요</b></p><p class="mut" style="margin:0">출결, 수업 기록, 알림을 받는 재원생과 학부모 전용 앱이에요. 아래 버튼을 누르면 설치 안내가 열려요.</p><div style="margin:14px 0 4px"><a class="btn" href="./install.html" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;line-height:26px">앱 설치하기</a></div>'
+    : '<p style="margin:22px 0 4px"><b>지금 휴대폰으로 교습소 앱을 설치해 주세요</b></p><p class="mut" style="margin:0">출결·수업 기록·알림을 받는 재원생·학부모 전용 앱이에요. 휴대폰 카메라로 찍으세요.</p><div class="qr" id="qrBox"></div>';
   return top() + '<main><div class="card done"><div class="ic">' + (w === 'apply' ? '🎉' : '✅') + '</div><h1>' + (w === 'apply' ? '입학 신청이 완료됐어요' : '감사합니다!') + '</h1><p class="lead">' + (w === 'apply' ? '아래 순서로 교습비를 내 주시면 등록이 확정돼요.' : TITLE[w] + '를 원장님께 전달했어요.' + (w === 'parent' ? ' 테스트가 끝나면 1:1 결과 브리핑에서 함께 보실 거예요.' : '')) + '</p>' + pay + qrBox + (REMOTE ? '' : '<div style="margin-top:14px"><button class="btn" data-act="hub">처음 화면으로</button></div>') + '</div></main>';
 }
 
@@ -176,7 +181,8 @@ function render() {
   if (S.w === 'apply') { setupSig('sigP'); setupSig('sigS'); }
   if (S.w === 'done-apply') { const box = document.getElementById('qrBox'); if (box && window.qrcode) { const q = window.qrcode(0, 'M'); q.addData('https://themilchak-math.github.io/install.html'); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: false }); } }
 }
-async function save(w, extra) { await updateDoc(doc(db, 'forms', TOK), { [w]: { ...S.a, ...(extra || {}), savedAt: Date.now() }, up: Date.now() }); S.f[w] = { ...S.a, ...(extra || {}) }; }
+// part: 쓰다 만 중간 저장이면 true (마지막 제출 때는 표시를 지움)
+async function save(w, extra, part) { const v = { ...S.a, ...(extra || {}) }; delete v.part; if (part) v.part = true; await updateDoc(doc(db, 'forms', TOK), { [w]: { ...v, savedAt: Date.now() }, up: Date.now() }); S.f[w] = v; }
 
 app.addEventListener('click', async e => {
   const sc = e.target.closest('[data-scope]'); if (sc) { const v = sc.dataset.scope; const l = S.a.scope || []; S.a.scope = l.includes(v) ? l.filter(x => x !== v) : l.length >= 2 ? [l[1], v] : l.concat(v); const y = scrollY; render(); scrollTo(0, y); return; }
@@ -193,7 +199,7 @@ app.addEventListener('click', async e => {
   if (a === 'prev') { S.page--; S.err = ''; render(); return scrollTo(0, 0); }
   if (a === 'next') {
     const pages = pagesOf(DEF[S.w]); const m = missing(pages[S.page].items); if (m) { S.err = m; return render(); }
-    if (S.page < pages.length - 1) { S.page++; S.err = ''; render(); scrollTo(0, 0); if (S.page % 3 === 0) save(S.w).catch(() => { }); return; }
+    if (S.page < pages.length - 1) { S.page++; S.err = ''; render(); scrollTo(0, 0); if (S.page % 3 === 0) save(S.w, null, !fin(S.f[S.w])).catch(() => { }); return; } // 이미 제출한 설문을 다시 고치는 중이면 완료 표시는 그대로
     S.busy = true; render();
     try { await save(S.w); if (LINK_W === S.w && (S.w === 'parent' || S.w === 'student')) await notifyT({ kind: 'form', tok: TOK, w: S.w }); S.busy = false; S.w = 'done-' + S.w; render(); scrollTo(0, 0); } catch (er) { S.busy = false; S.err = '저장하지 못했어요. 인터넷 연결을 확인해 주세요.'; render(); }
     return;

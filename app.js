@@ -22,6 +22,9 @@ const TSUBJS=SUBJS.filter(x=>x!==ACT);
 // 평가 결과 저장 + 학부모 알림: 하원할 때 수업 내용과 따로 한 번에. 이미 하원했거나 지난 날짜면 지금 보내요
 async function saveTest(t){const ref=await addDoc(collection(db,'tests'),t);const nm=(stu(t.sid)||{}).name||'';const r0=(D.att[t.date]||{})[t.sid];const later=t.date===TODAY&&!!r0&&r0.st!=='결석'&&!r0.out;/* 오늘 와 있고 아직 하원 전일 때만 하원까지 보류 */
   if(!later)await notifyParent(t.sid,testsNotice([Object.assign({id:ref.id},t)],nm,D.tests).replace(' 오늘 평가 결과예요',' '+fmtD(t.date)+' 평가 결과예요'));return {nm,later}}
+// 하원 때 보낼 평가 결과: 그날 등원해 있는 동안 넣어서 보류된 것만 (지난 날짜로 나중에 넣은 평가는 저장할 때 이미 보냈어요) · 오늘이 아니면 '오늘' 대신 날짜로
+const dueTests=(sid,d)=>D.tests.filter(x=>x.sid===sid&&x.date===d&&(d===TODAY||!x.ts||ds(new Date(x.ts-DAY_CUT*36e5))===d));
+const testsNoticeOn=(sid,d,nm)=>{const tn=testsNotice(dueTests(sid,d),nm,D.tests);return d===TODAY?tn:tn.replace(' 오늘 평가 결과예요',' '+fmtD(d)+' 평가 결과예요')};
 function tfInit(sid){const st=stu(sid);const l0=st&&sortLogs(D.logs.filter(l=>l.sid===sid&&!isAct(l))).pop();const subj=l0&&TSUBJS.includes(subjOf(l0))?subjOf(l0):'수학';const li=st&&latestIn(sid,subj);let course=li?li.course:st?curCourse(st,subj):null;if(!course||!CUR[course])course=st?defCourse(st.grade,subj):null;if(!course||!CUR[course])course=GROUPS[subj][0][1][0];U.tf={sid:sid||'',subj,course,units:[]}}
 import { HW_MAX, uploadHwPhoto, clearHwPhotos, hwPhotosHtml, syncHwReminders, removeHwReminder, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
 import { createTyping, TYPING_CSS, typingHtml } from './typing.js';
@@ -29,7 +32,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.28.0';
+const APP_VERSION = '2.29.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -86,7 +89,7 @@ const IC={
 };
 const ic=n=>'<svg viewBox="0 0 24 24">'+IC[n]+'</svg>';
 
-const unreadTeacher=()=>Object.values(D.threads).reduce((a,t)=>a+t.filter(m=>m.f==='o'&&!m.r).length,0);
+const unreadTeacher=()=>Object.entries(D.threads).reduce((a,[k,t])=>stu(k.split('|')[0])?a+t.filter(m=>m.f==='o'&&!m.r).length:a,0); // 재원생 대화방만 (퇴원생 방은 목록에 없어 열 수 없음)
 const unreadMine=()=>fthread(myKey()).filter(m=>(m.f==='t'||m.f==='s')&&!m.r).length;
 const mySids=()=>U.role==='student'?[U.me]:U.role==='parent'?famSids(U.me):[];
 const seenPosts=()=>U.role==='teacher'?D.notices:D.notices.filter(n=>visibleTo(n,mySids(),x=>(stu(x)||{}).grade,U.role));
@@ -114,7 +117,7 @@ const mLabel=m=>{const s=stu(m.sid);return (s?s.name:(m.name||''))+' '+REL[m.rel
 const mChip=m=>m.st==='ok'?'<span class="chip c-ok">연결됨</span>':m.st==='pending'?'<span class="chip c-warn">승인 대기</span>':m.st==='block'?'<span class="chip c-bad">차단</span>':'<span class="chip">미가입</span>';
 function mReqRows(){const l=mPending();if(!l.length)return '<div class="empty">가입 승인 대기가 없어요</div>';return l.map(m=>'<div class="row" style="flex-wrap:wrap"><div class="av'+(m.rel!=='student'?' p':'')+'">'+(m.rel==='student'?'학생':REL[m.rel].slice(0,2))+'</div><div class="grow"><div class="nm">'+esc(mLabel(m))+'</div><div class="sub">'+esc(maskP(m.phone))+' · 등록 번호 일치</div></div><div style="display:flex;gap:6px"><button class="btn sm ghost" data-act="mRej" data-id="'+m.id+'">거절</button><button class="btn sm" data-act="mOk" data-id="'+m.id+'">승인</button></div></div>').join('')}
 function inviteText(m){const s=stu(m.sid);const nm=s?s.name:(m.name||'');const who=m.rel==='student'?nm+' 학생':nm+' '+REL[m.rel];const tn=(D.cfg&&D.cfg.teacher)||'';
-  return '[더밀착수학] 안녕하세요, '+who+'. '+(tn?'더밀착수학 '+tn+' 원장':'더밀착수학')+'입니다.\n'+(m.rel==='student'?'출결·숙제·수업 기록':'출결·수업 기록·숙제·공지')+'을 확인하는 교습소 앱 안내드려요.\n\n▶ 설치 안내 (아이폰·갤럭시 따로 정리돼 있어요)\nhttps://themilchak-math.github.io/install.html\n\n가입할 때 이 번호('+fmtP(m.phone)+')와 원하는 비밀번호를 넣고, 문자로 오는 인증번호 6자리를 입력해 주세요. 인증하면 바로 이용할 수 있어요.\n'+'설치 후 앱에서 [알림 받기]를 꼭 눌러 주세요.'}
+  return '[더밀착수학] 안녕하세요, '+who+'. '+(tn?'더밀착수학 '+tn+' 원장':'더밀착수학')+'입니다.\n'+(m.rel==='student'?'출결·숙제·수업 기록':'출결·수업 기록·숙제·소식')+'을 확인하는 교습소 앱 안내드려요.\n\n▶ 설치 안내 (아이폰·갤럭시 따로 정리돼 있어요)\nhttps://themilchak-math.github.io/install.html\n\n가입할 때 이 번호('+fmtP(m.phone)+')와 원하는 비밀번호를 넣고, 문자로 오는 인증번호 6자리를 입력해 주세요. 인증하면 바로 이용할 수 있어요.\n'+'설치 후 앱에서 [알림 받기]를 꼭 눌러 주세요.'}
 const smsHref=m=>'sms:'+m.phone+(pushIOS()?'&':'?')+'body='+encodeURIComponent(inviteText(m));
 /* ===== 일정(시험기간·휴무·특수 일정) ===== */
 const EXAM_T=['1학기 중간고사','1학기 기말고사','2학기 중간고사','2학기 기말고사'];
@@ -205,13 +208,17 @@ function progressCard(s){
 }
 
 const splitBar=c=>'<div style="display:flex;height:10px;border-radius:6px;overflow:hidden;background:var(--soft)"><i style="width:'+c+'%;background:var(--pri)"></i><i style="width:'+(100-c)+'%;background:var(--acc)"></i></div><div style="display:flex;justify-content:space-between;font-size:12.5px;margin-top:3px"><span style="color:var(--pri);font-weight:700">개념 '+c+'%</span><span style="color:var(--acc);font-weight:700">문제풀이 '+(100-c)+'%</span></div>';
-function logBody(x){
-  return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b>'+fmtD(x.date)+' · '+esc(x.unit||subjOf(x)+' (메모 참고)')+'</b><span style="display:flex;gap:4px">'+(x.w&&x.w<100?'<span class="chip c-pri">그날 수업의 '+x.w+'%</span>':'')+'<span class="chip">'+esc(courseLabel(x.course,subjOf(x)))+'</span></span></div>'+(isAct(x)?'':'<div style="margin-top:8px">'+splitBar(ratioOf(x))+'</div>')+(x.cm?'<p class="sub" style="margin-top:6px">원장님 메모: '+esc(x.cm)+'</p>':'');
+function logBody(x,noDate){ // noDate: 날짜 머리글 아래에 묶어 보일 때(날짜 생략)
+  return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b>'+(noDate?'':fmtD(x.date)+' · ')+esc(x.unit||subjOf(x)+' (메모 참고)')+'</b><span style="display:flex;gap:4px">'+(x.w&&x.w<100?'<span class="chip c-pri">그날 수업의 '+x.w+'%</span>':'')+'<span class="chip">'+esc(courseLabel(x.course,subjOf(x)))+'</span></span></div>'+(isAct(x)?'':'<div style="margin-top:8px">'+splitBar(ratioOf(x))+'</div>')+(x.cm?'<p class="sub" style="margin-top:6px">원장님 메모: '+esc(x.cm)+'</p>':'');
 }
 
 function logList(sid,onlyShared){
   const l=sortLogs(D.logs.filter(x=>x.sid===sid&&(!onlyShared||x.sh))).reverse();
   if(!l.length)return '<div class="empty">아직 기록이 없어요</div>';
+  if(U.role!=='teacher'){ // 학부모·학생: 같은 날 기록은 날짜 머리글 하나 아래에 (그날 적은 순서대로)
+    const days=[];const by={};l.forEach(x=>{if(!by[x.date]){by[x.date]=[];days.push(x.date)}by[x.date].push(x)});
+    return days.map(d=>{const g=by[d].sort((a,b)=>(a.ts||0)-(b.ts||0));return '<div class="log"><div class="logday"><b>'+fmtD(d)+'</b>'+(g.length>1?'<span class="sub">'+g.length+'가지 공부</span>':'')+'</div>'+g.map(x=>'<div class="logit">'+logBody(x,true)+'</div>').join('')+'</div>'}).join('');
+  }
   return l.map(x=>'<div class="log">'+logBody(x)+(U.role==='teacher'?'<div style="display:flex;gap:6px;margin-top:8px;align-items:center;flex-wrap:wrap">'+(x.sh?'<span class="chip c-ok">학부모·학생 공유됨</span>':'<span class="chip">비공개</span>')+'<button class="btn sm ghost" data-act="togSh" data-id="'+x.id+'">'+(x.sh?'공유 끄기':'공유하기')+'</button><button class="btn sm ghost" data-act="delLog" data-id="'+x.id+'">삭제</button></div>':'')+'</div>').join('');
 }
 
@@ -260,11 +267,11 @@ function regOf(day,fb){ // 정산 등원 요일(원장님만) → 정규 예정 
 const attGrp=(r,planned)=>r&&r.st!=='결석'?(r.out?0:1):!r&&planned?2:3;
 function dayPlan(day){
   const a=D.att[day]||{};const reg=regOf(day);const ex=((D.extra[day]||{}).sids||[]).filter(id=>stu(id)&&!(reg||[]).includes(id));
-  const exSet=new Set(ex),regSet=new Set(reg||[]),absD=new Set(D.abs.filter(x=>x.date===day).map(x=>x.sid));
+  const exSet=new Set(ex),regSet=new Set(reg||[]),absD=new Set(D.abs.filter(x=>x.date===day&&(!reg||regSet.has(x.sid)||exSet.has(x.sid))).map(x=>x.sid)); // 원래 안 오는 날의 미등원 일정·결석 통보는 표시하지 않음
   const rk=x=>regSet.has(x.id)&&!(absD.has(x.id)&&!a[x.id])?3:exSet.has(x.id)?2:absD.has(x.id)?1:0;
   // 하원함 → 등원함(수업 중) → 등원 예정 → 나머지(결석·예정 없음)
   const order=[...D.students].sort((x,y)=>(attGrp(a[x.id],rk(x)>=2)-attGrp(a[y.id],rk(y)>=2))||(rk(y)-rk(x))||(exSet.has(x.id)&&exSet.has(y.id)?ex.indexOf(x.id)-ex.indexOf(y.id):x.name.localeCompare(y.name,'ko')));
-  const plan=!!(reg||ex.length);const exp=D.students.filter(x=>rk(x)>=2);
+  const plan=!!reg;/* 정규 예정을 모르면 보충이 있어도 '전체 인원 기준' */const exp=D.students.filter(x=>rk(x)>=2);
   const tag=x=>{const r=a[x.id];const C=(t,c)=>'<span class="chip '+(c||'')+'">'+t+'</span>';
     if(exSet.has(x.id))return !r?C('보충 예정','c-pri'):r.st==='결석'?C('결석','c-bad'):r.out?C('완료','c-pri'):C('수업중','c-ok');
     if(r&&r.st==='결석')return C('결석','c-bad');if(r&&r.out)return C('완료','c-pri');if(r)return C('수업중','c-ok');
@@ -303,7 +310,7 @@ function tHome(){
     pending().length?'<div class="card"><h3>등원 승인 대기 <small>'+pending().length+'건</small></h3>'+reqRows()+'</div>':'',
     lateCardApp(day),notYetH,(()=>{const ol=inL.filter(s=>!a[s.id].out&&loggedOn(s.id,day));return ol.length?'<div class="card hl"><h3>하원 안 누른 학생 <small>'+ol.length+'명</small></h3><div>'+ol.map(s=>'<b>'+esc(s.name)+'</b> <span class="sub">등원 '+esc(a[s.id].at||'')+'</span> <button class="btn sm" style="padding:2px 8px" data-act="tOut" data-id="'+s.id+'" data-v="'+day+'">하원</button>').join(' · ')+'</div></div>':''})(),(isOwnerMe()&&(D.apply||[]).length?'<div class="card" style="border-color:var(--acc)"><h3>신규 등록 신청 <small>'+D.apply.length+'건</small></h3>'+D.apply.map(a=>'<div class="row"><div class="grow"><div class="nm">'+esc(a.name)+' <small class="sub">'+esc(a.school)+' '+esc(a.grade)+'</small></div><div class="sub">'+esc(a.memo||'')+'</div></div></div>').join('')+'<p class="sub" style="margin:8px 0 0">PC 관리자 › 학생 관리에서 [승인]을 누르면 등록이 한 번에 끝나요.</p></div>':''),absTeacherCard(),mealCardApp(),
     leadHomeCard()].filter(Boolean);
-  const chips=P.order.filter(s=>!P.plan||P.rk(s)>0||a[s.id]).map(s=>'<span class="sb1" data-act="stuOpen" data-id="'+s.id+'" style="cursor:pointer"><b>'+esc(s.name)+'</b>'+(a[s.id]?attChip(a[s.id]):P.plan?P.tag(s):attChip(a[s.id]))+(loggedOn(s.id,day)?'<i class="lgok">기록✓</i>':'')+'</span>').join('');
+  const chips=P.order.filter(s=>!P.plan||P.rk(s)>0||a[s.id]).map(s=>'<span class="sb1" data-act="stuOpen" data-id="'+s.id+'" style="cursor:pointer"><b>'+esc(s.name)+'</b>'+(a[s.id]?attChip(a[s.id]):P.plan||P.exSet.has(s.id)?P.tag(s):attChip(a[s.id]))+(loggedOn(s.id,day)?'<i class="lgok">기록✓</i>':'')+'</span>').join('');
   const rest=P.plan?P.order.filter(s=>P.rk(s)===0&&!a[s.id]).length:0;
   return header(TNAME(),fmtD(day)+(day!==off(0)&&!U.dayPick?' · 모두 하원해서 다음 날 기준':''))+'<div class="body">'+pushLine+
   (todo.length?'<div class="todo"><h3>할 일 <span class="cnt">'+todo.length+'</span><span class="tsum">'+esc(todoSum(todo))+'</span></h3>'+todo.join('')+'</div>':(D.attLoaded?'<p class="todo0">✅ 지금 처리할 일이 없어요</p>':''))+
@@ -312,7 +319,7 @@ function tHome(){
   '<div class="card"><h3>출결 <button class="btn sm ghost" data-act="go" data-tab="att">자세히 ›</button></h3>'+dayNav(day)+
   (cand.length?'<div style="display:flex;gap:6px;margin-bottom:10px"><select id="exSel" style="flex:1;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--soft);color:var(--ink);min-height:40px"><option value="">보충 올 학생 선택</option>'+cand.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')+'</select><button class="btn sm" data-act="exAdd">+ 보충</button></div>':'')+
   '<div class="sboard">'+(chips||'<span class="sub">'+(P.plan?'예정된 학생이 없어요':'학생이 없어요')+'</span>')+'</div>'+(rest?'<p class="sub" style="margin:8px 0 0">그 외 '+rest+'명은 오늘 예정이 아니에요</p>':'')+'</div>'+
-  '<div class="quick">'+'<button data-act="sheet" data-s="notice">'+ic('note')+'공지 쓰기</button><button data-act="sheet" data-s="nv">'+ic('att')+'미등원 등록</button>'+(isOwnerMe()?'<button data-act="page" data-v="mng">'+ic('users')+'학생·앱 안내</button>':'')+'<button data-act="page" data-v="pcv">'+ic('log')+'PC 현황</button></div>'+
+  '<div class="quick">'+'<button data-act="sheet" data-s="notice">'+ic('note')+'소식 쓰기</button><button data-act="sheet" data-s="nv">'+ic('att')+'미등원 등록</button>'+(isOwnerMe()?'<button data-act="page" data-v="mng">'+ic('users')+'학생·앱 안내</button>':'')+'<button data-act="page" data-v="pcv">'+ic('log')+'PC 현황</button></div>'+
   '<p class="sub pcnote">👤 [학생] 탭에서 한 학생의 출결·기록·숙제·성적·납부·대화를 한 화면에서 · 정산·출제·문제은행은 [PC 현황]에서 보기</p></div>';
 }
 
@@ -425,7 +432,7 @@ function calCard(sid,teacher){
   }
   return '<div class="card"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><button class="btn sm ghost" data-act="calM" data-v="-1" aria-label="이전 달">‹</button><h3 style="margin:0">'+y+'년 '+m+'월 출결</h3><button class="btn sm ghost" data-act="calM" data-v="1" aria-label="다음 달">›</button></div>'+
   (teacher?'<div class="pills"><button data-act="calS" data-v="all" class="'+(sid==='all'?'on':'')+'">전체</button>'+D.students.map(x=>'<button data-act="calS" data-v="'+x.id+'" class="'+(sid===x.id?'on':'')+'">'+esc(x.name)+'</button>').join('')+'</div>':'')+
-  '<div class="cal">'+cells+'</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px"><span class="chip c-ok">등원 '+cnt[0]+'일</span><span class="chip c-bad">결석 '+cnt[2]+'일</span>'+(sid==='all'?'<span class="sub" style="font-size:13px">숫자는 그날 등원 인원</span>':'')+'</div>'+det+'</div>';
+  '<div class="cal">'+cells+'</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px"><span class="chip c-ok">등원 '+cnt[0]+(sid==='all'?'명':'일')+'</span><span class="chip c-bad">결석 '+cnt[2]+(sid==='all'?'명':'일')+'</span>'+(sid==='all'?'<span class="sub" style="font-size:13px">이번 달 모두 더한 인원 · 날짜 아래 숫자는 그날 등원 인원</span>':'')+'</div>'+det+'</div>';
 }
 
 /* ---------- 설정 (원장님·부원장 · 홈 오른쪽 위 ⚙) ---------- */
@@ -462,7 +469,7 @@ function tAtt(){
     else if(r.st==='결석')act='<button class="btn sm ghost" data-act="unabsent" data-id="'+s.id+'">결석 취소</button>';
     if(r&&r.st!=='결석')more+='<button class="btn sm ghost" style="color:var(--acc)" data-act="attDel" data-id="'+s.id+'">'+(U.attDelArm===s.id?'한 번 더 누르면 삭제':'기록 삭제')+'</button>';
     const op=U.attMore===s.id;
-    return '<div class="row" style="flex-wrap:wrap'+(P.plan&&g===0&&!r?';opacity:.5':'')+'"><div class="grow"><div class="nm" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+esc(s.name)+'<span style="display:inline-flex">'+(P.plan&&!r?P.tag(s):attChip(r))+'</span></div><div class="sub">'+esc(line)+'</div></div>'+act+(more?'<button class="btn sm ghost" style="padding:4px 10px" data-act="attMore" data-id="'+s.id+'" aria-label="더 보기">⋯</button>':'')+(op&&more?'<div style="width:100%;display:flex;justify-content:flex-end;gap:6px">'+more+'</div>':'')+'</div>'}).join('')+'</div>'})()+nvCardApp()+
+    return '<div class="row" style="flex-wrap:wrap'+(P.plan&&g===0&&!r?';opacity:.5':'')+'"><div class="grow"><div class="nm" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+esc(s.name)+'<span style="display:inline-flex">'+((P.plan||P.exSet.has(s.id))&&!r?P.tag(s):attChip(r))+'</span></div><div class="sub">'+esc(line)+'</div></div>'+act+(more?'<button class="btn sm ghost" style="padding:4px 10px" data-act="attMore" data-id="'+s.id+'" aria-label="더 보기">⋯</button>':'')+(op&&more?'<div style="width:100%;display:flex;justify-content:flex-end;gap:6px">'+more+'</div>':'')+'</div>'}).join('')+'</div>'})()+nvCardApp()+
   calCard(D.students.some(x=>x.id===U.calS)?U.calS:'all',true)+
   '<div class="card"><h3>최근 2주 출결 요약</h3>'+D.students.map(s=>{let c=[0,0];Object.keys(D.att).filter(d=>d>=off(-14)).forEach(d=>{const r=D.att[d][s.id];if(r)c[isIn(r)?0:1]++});return '<div class="row" style="flex-wrap:wrap"><div class="grow nm">'+esc(s.name)+'</div><span class="chip c-ok">등원 '+c[0]+'</span><span class="chip c-bad">결석 '+c[1]+'</span></div>'}).join('')+'</div></div>';
 }
@@ -523,7 +530,7 @@ function tComm(){
     // 닫은 대화: 목록에서만 숨겨요(내용은 그대로). [+ 새 대화 시작]에서 다시 열거나, 상대가 새 메시지를 보내면 다시 나타나요
     const hidT=k=>(D.hid||{})[k]||0;const isHid=i=>hidT(i.k)&&!fthread(i.k).some(m=>m.f==='o'&&(m.ts||0)>hidT(i.k));
     const nameK=k=>{const [sd,rr]=k.split('|');return rr!=='student'?famLabel(sd,REL[rr]):stu(sd).name+' 학생'};const empty=items.filter(i=>!i.last||isHid(i));const isP=i=>i.k.split('|')[1]!=='student';const mf=U.mf||'all';const allS=items.filter(i=>i.last&&!isHid(i));const pL=allS.filter(isP),sL=allS.filter(i=>!isP(i));const shown=mf==='parent'?pL:mf==='student'?sL:allS;const unOf=l=>l.reduce((a,i)=>a+i.un,0);const og=(lab,l)=>l.length?'<optgroup label="'+lab+'">'+l.map(i=>'<option value="'+esc(i.k)+'">'+esc(nameK(i.k))+'</option>').join('')+'</optgroup>':'';
-    inner=unreadMineCard()+(empty.length?'<select id="newChat" style="width:100%;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--soft);color:var(--ink);font-size:15px"><option value="">+ 새 대화 시작…</option>'+og('학부모',empty.filter(isP))+og('학생',empty.filter(i=>!isP(i)))+'</select>':'')+(allS.length?'<div class="pills">'+[['all','전체',allS],['parent','👪 학부모',pL],['student','🎒 학생',sL]].map(([v,lab,l])=>'<button data-act="mf" data-v="'+v+'" class="'+(mf===v?'on':'')+'">'+lab+' '+l.length+(unOf(l)?' · '+unOf(l):'')+'</button>').join('')+'</div>':'')+(shown.length?'':'<div class="empty">'+(allS.length?'이쪽 대화가 없어요':'아직 대화가 없어요')+'</div>')+'<div class="card"'+(shown.length?'':' hidden')+'>'+shown.map(i=>{const [sid,r]=i.k.split('|');const s=stu(sid);return '<button class="thr" data-act="open" data-k="'+i.k+'"><div class="av'+(r!=='student'?' p':'')+'">'+(r!=='student'?esc(REL[r]?REL[r].slice(0,2):'학부'):esc(s.name.slice(-2)))+'</div><div class="grow" style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:6px"><span class="nm">'+esc(r!=='student'?famLabel(sid,REL[r]):s.name+' 학생')+'</span><span class="sub">'+(i.last?esc(i.last.at.slice(5)):'')+'</span></div><div class="sub ell">'+(i.last?esc((i.last.del?'(삭제됨) ':'')+i.last.t):'대화를 시작해 보세요')+'</div></div>'+(i.un?'<span class="dot" style="position:static">'+i.un+'</span>':'')+'<span data-act="hideTh" data-k="'+i.k+'" title="목록에서 닫기 (대화 내용은 남아요)" style="padding:6px 4px 6px 8px;color:var(--mut);font-size:18px;line-height:1">×</span></button>'}).join('')+'</div>';
+    inner=unreadMineCard()+(empty.length?'<select id="newChat" style="width:100%;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--soft);color:var(--ink);font-size:15px"><option value="">+ 새 대화 시작…</option>'+og('학부모',empty.filter(isP))+og('학생',empty.filter(i=>!isP(i)))+'</select>':'')+(allS.length?'<div class="pills">'+[['all','전체',allS],['parent','👪 학부모',pL],['student','🎒 학생',sL]].map(([v,lab,l])=>'<button data-act="mf" data-v="'+v+'" class="'+(mf===v?'on':'')+'">'+lab+' '+l.length+(unOf(l)?' · '+unOf(l):'')+'</button>').join('')+'</div>':'')+(shown.length?'':'<div class="empty">'+(allS.length?'이쪽 대화가 없어요':D.msgLoaded?'아직 대화가 없어요':'대화를 불러오는 중…')+'</div>')+'<div class="card"'+(shown.length?'':' hidden')+'>'+shown.map(i=>{const [sid,r]=i.k.split('|');const s=stu(sid);return '<button class="thr" data-act="open" data-k="'+i.k+'"><div class="av'+(r!=='student'?' p':'')+'">'+(r!=='student'?esc(REL[r]?REL[r].slice(0,2):'학부'):esc(s.name.slice(-2)))+'</div><div class="grow" style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:6px"><span class="nm">'+esc(r!=='student'?famLabel(sid,REL[r]):s.name+' 학생')+'</span><span class="sub">'+(i.last?esc(i.last.at.slice(5)):'')+'</span></div><div class="sub ell">'+(i.last?esc((i.last.del?'(삭제됨) ':'')+i.last.t):'대화를 시작해 보세요')+'</div></div>'+(i.un?'<span class="dot" style="position:static">'+i.un+'</span>':'')+'<span data-act="hideTh" data-k="'+i.k+'" title="목록에서 닫기 (대화 내용은 남아요)" style="padding:6px 4px 6px 8px;color:var(--mut);font-size:18px;line-height:1">×</span></button>'}).join('')+'</div>';
   }
   return header('소통','학생·학부모 메시지와 소식')+'<div class="body">'+commTabs()+inner+'</div>';
 }
@@ -560,6 +567,7 @@ function tStu(){
   const a=D.att[TODAY]||{};const ex=new Set(dayPlan(TODAY).exp.map(x=>x.id));const list=D.students.filter(s=>!s.left).sort((x,y)=>(attGrp(a[x.id],ex.has(x.id))-attGrp(a[y.id],ex.has(y.id)))||(x.grade||'').localeCompare(y.grade||'','ko')||x.name.localeCompare(y.name,'ko'));
   return header('학생','눌러서 한 학생의 모든 것을 한 화면에서')+'<div class="body">'+
     list.map(s=>'<div class="row stuR" data-act="stuOpen" data-id="'+s.id+'" style="cursor:pointer;flex-wrap:wrap"><div class="av">'+esc(s.name.slice(-2))+'</div><div class="grow"><div class="nm">'+esc(s.name)+' <small class="sub">'+esc([s.grade,s.school].filter(Boolean).join(' · '))+'</small></div><div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px">'+attChip(a[s.id])+stuBadges(s)+'</div></div><span class="sub">›</span></div>').join('')+
+    (list.length?'':'<div class="empty">'+(D.stuLoaded?'등록된 학생이 없어요':'학생을 불러오는 중…')+'</div>')+
     '</div>';
 }
 function stuDetail(s){
@@ -978,7 +986,7 @@ const L=(q,fn)=>dataUnsubs.push(onSnapshot(q,fn,e=>console.warn('구독 오류',
 const B=(q,fn)=>baseUnsubs.push(onSnapshot(q,fn,e=>console.warn('구독 오류',e.code)));
 const sortMsgs=l=>l.sort((a,b)=>(a.ts||0)-(b.ts||0));
 const sortStu=()=>D.students.sort((a,b)=>a.name.localeCompare(b.name,'ko'));
-function resetD(){D.attLoaded=false;Object.assign(D,{tests:[],sched:{},calls:[],students:[],att:{},threads:{},hw:[],logs:[],notices:[],req:[],members:[],exams:[],staff:[],abs:[],fin:{},extra:{}})}
+function resetD(){D.attLoaded=false;D.stuLoaded=false;D.msgLoaded=false;Object.assign(D,{tests:[],sched:{},calls:[],students:[],att:{},threads:{},hw:[],logs:[],notices:[],req:[],members:[],exams:[],staff:[],abs:[],fin:{},extra:{}})}
 
 // 하원 누락 알림: 원장님·부원장 앱이 열려 있으면 1분마다 확인 (태블릿·PC와 겹쳐도 한 번만) · 등원 확인은 자동 발송 안 함(홈 ⏰)
 // 예전 버전 기기가 자동으로 보내지 않게 원장님 기기가 설정을 꺼 둠 (예전 코드는 lateAlert===false면 안 보냄)
@@ -993,9 +1001,9 @@ setInterval(()=>{if(U.role!=='teacher'||!isOwnerMe()||!U.finLoaded||!D.students.
 let schedT=null;const schedSoon=()=>{clearTimeout(schedT);schedT=setTimeout(()=>syncSched(db,{students:D.students,fin:isOwnerMe()?D.fin:null,extra:D.extra,sched:D.sched,owner:isOwnerMe()&&!!U.finLoaded,today:TODAY,att:D.attLoaded?D.att:null,sinfo:D.sinfoLoaded?D.sinfo:null}),1500)};
 function subTeacher(){
   resetD();
-  L(collection(db,'students'),s=>{D.students=docs(s).filter(x=>!x.left);sortStu();if(!stu(U.logS))U.logS=D.students[0]?D.students[0].id:null;sr()});
+  L(collection(db,'students'),s=>{D.stuLoaded=true;D.students=docs(s).filter(x=>!x.left);sortStu();if(!stu(U.logS))U.logS=D.students[0]?D.students[0].id:null;sr()});
   L(query(collection(db,'att'),where('date','>=',off(-200))),s=>{D.att={};docs(s).forEach(x=>{(D.att[x.date]||(D.att[x.date]={}))[x.sid]=x});if(!D.attLoaded)setTimeout(schedSoon,3000);D.attLoaded=true;sr()});
-  L(query(collection(db,'msgs'),where('ts','>=',now()-150*864e5)),s=>{D.threads={};docs(s).forEach(m=>(D.threads[m.th]||(D.threads[m.th]=[])).push(m));Object.values(D.threads).forEach(sortMsgs);if(U.chat)markRead(U.chat);sr()});
+  L(query(collection(db,'msgs'),where('ts','>=',now()-150*864e5)),s=>{D.msgLoaded=true;D.threads={};docs(s).forEach(m=>(D.threads[m.th]||(D.threads[m.th]=[])).push(m));Object.values(D.threads).forEach(sortMsgs);if(U.chat)markRead(U.chat);sr()});
   L(collection(db,'hw'),s=>{D.hw=docs(s);D.hwLoaded=true;sr();hwSoon()});
   L(collection(db,'logs'),s=>{D.logs=docs(s);sr()});
   L(query(collection(db,'tests'),where('date','>=',off(-400))),s=>{D.tests=docs(s);sr()});
@@ -1158,7 +1166,7 @@ function pushCard(){
   if(st==='ios-install')inner='<p class="sub" style="margin:0 0 10px">아이폰은 <b>홈 화면에 설치한 앱</b>에서만 알림을 받을 수 있어요.</p><button class="btn" style="width:100%" data-act="iosG">홈 화면에 추가하기</button>';
   else if(st==='unsupported')inner='<p class="sub" style="margin:0">이 브라우저는 알림을 지원하지 않아요. '+(pushIOS()?'iOS 16.4 이상으로 업데이트해 주세요.':'삼성 인터넷 또는 크롬을 최신으로 업데이트해 주세요.')+'</p>';
   else if(st==='denied')inner=(/Android/i.test(navigator.userAgent)&&isStandalone())?'<p class="sub" style="margin:0">이 앱의 알림이 꺼져 있어요.<br>① 홈 화면의 <b>더밀착수학 아이콘을 길게 누르기</b> → <b>ⓘ 앱 정보</b><br>② <b>알림</b> 누르기 → <b>알림 허용</b> 켜기<br>③ 앱을 닫았다가 다시 열고 [알림 받기] 누르기</p><button class="btn" style="width:100%;margin-top:10px" data-act="pushOn">다시 시도</button>':'<p class="sub" style="margin:0">알림이 차단돼 있어요. 휴대폰 <b>설정 → 알림</b>(또는 브라우저 사이트 설정)에서 더밀착수학 알림을 허용해 주세요.</p>';
-  else inner='<p class="sub" style="margin:0 0 10px">'+(U.role==='teacher'?'등원·가입 요청, 숙제 완료, 메시지가 오면':U.role==='student'?'새 숙제, 메시지·공지가 오면':'등·하원, 수업 기록, 새 숙제, 메시지·공지가 오면')+' 앱이 꺼져 있어도 알려 드려요.</p><button class="btn" style="width:100%" data-act="pushOn"'+(U.pushBusy?' disabled':'')+'>'+(U.pushBusy?'알림 켜는 중... (허용 창이 뜨면 [허용])':'알림 받기')+'</button>'+(U.pushErr?'<p style="margin:10px 0 0;color:var(--acc);font-size:14px;font-weight:700">'+esc(U.pushErr)+'</p>':'')+((U.pushHint||(/Android/i.test(navigator.userAgent)&&isSamsung()))?pushHelp():'')+'';
+  else inner='<p class="sub" style="margin:0 0 10px">'+(U.role==='teacher'?'등원·가입 요청, 숙제 완료, 메시지가 오면':U.role==='student'?'새 숙제, 메시지·소식이 오면':'등·하원, 수업 기록, 새 숙제, 메시지·소식이 오면')+' 앱이 꺼져 있어도 알려 드려요.</p><button class="btn" style="width:100%" data-act="pushOn"'+(U.pushBusy?' disabled':'')+'>'+(U.pushBusy?'알림 켜는 중... (허용 창이 뜨면 [허용])':'알림 받기')+'</button>'+(U.pushErr?'<p style="margin:10px 0 0;color:var(--acc);font-size:14px;font-weight:700">'+esc(U.pushErr)+'</p>':'')+((U.pushHint||(/Android/i.test(navigator.userAgent)&&isSamsung()))?pushHelp():'')+'';
   let pm='?';try{pm=Notification.permission}catch(e){pm='없음'}
   const ua=navigator.userAgent;const br=/SamsungBrowser\/([\d.]+)/.exec(ua);const ch=/Chrome\/(\d+)/.exec(ua);
   if(U.role==='teacher'&&U.page==='set')inner+='<p style="margin:10px 0 0;font-size:12px;color:#888">진단: v'+APP_VERSION+' · 권한 '+pm+' · '+(br?'삼성인터넷 '+br[1]:ch?'크롬 '+ch[1]:'기타')+' · '+(isStandalone()?'설치앱':'브라우저')+(U.pushAutoErr?' · 자동등록 실패: '+esc(U.pushAutoErr):'')+'</p>';
@@ -1324,7 +1332,7 @@ app.addEventListener('click',async e=>{
   if(a==='lfS'){initLf(v,U.lf&&U.lf.subj);return render()}
   if(a==='lfSj'){const f=U.lf;const st=stu(f.sid);const l=latestIn(f.sid,v);f.subj=v;f.course=l?l.course:curCourse(st,v);f.unit=l?l.unit:null;f.c=l?Math.round(ratioOf(l)/10)*10:50;f.ux='';lfStash();return render()}
   if(a==='lfItem'){lfOpen(+v);return render()}
-  if(a==='lfW'){const f=U.lf;lfStash();const n=f.items.length;const i=f.idx||0;const t=i===n-1?0:n-1;const others=f.items.reduce((a,it,k)=>k===i||k===t?a:a+(+it.w||0),0);const rest=100-(+v)-others;if(rest<0)return toast('비중 합이 100%를 넘어요. 다른 항목 비중을 먼저 줄여 주세요');f.items[i].w=+v;f.items[t].w=rest;f.w=+v;return render()}
+  if(a==='lfW'){const f=U.lf;lfStash();const n=f.items.length;const i=f.idx||0;const t=i===n-1?0:n-1;const others=f.items.reduce((a,it,k)=>k===i||k===t?a:a+(+it.w||0),0);const rest=100-(+v)-others;if(rest<0)return toast('비중 합이 100%를 넘어요. 다른 항목 비중을 먼저 줄여 주세요');if(rest<5)return toast('이렇게 하면 '+(t+1)+'번 항목이 '+rest+'%가 돼요. 항목마다 5% 이상 남게 골라 주세요');f.items[i].w=+v;f.items[t].w=rest;f.w=+v;return render()}
   if(a==='lfAdd'){lfStash();const f=U.lf;const it={subj:f.subj,course:f.course,unit:null,c:50,ux:'',w:0};f.items.push(it);lfOpen(f.items.length-1);lfEven();return render()}
   if(a==='lfDelItem'){const f=U.lf;lfStash();if(f.items.length<2)return;f.items.splice(f.idx,1);f.idx=Math.min(f.idx,f.items.length-1);Object.assign(f,f.items[f.idx]);lfEven();return render()}
   if(a==='psj'){U.psj=U.psj||{};U.psj[id]=v;delete U.pc[id];return render()}
@@ -1393,14 +1401,14 @@ app.addEventListener('click',async e=>{
     if(wifiOn()&&!U.wifiBusy){U.wifiBusy=true;U.wifiState='checking';render();let ok=false;try{const ip=await myIp();ok=!!(ip&&(D.cfg.wifiIps||[]).includes(ip))}catch(e){}U.wifiBusy=false;if(ok){try{await wifiIn(s)}catch(e){U.wifiState='err';toast('등원 기록에 실패했어요. 다시 눌러 주세요')}return render()}U.wifiState='no'}
     if(myReq(s.id))return toast('이미 요청했어요');const t=hm();await addDoc(collection(db,'reqs'),{sid:s.id,uid:ME.uid,at:t,date:TODAY,st:'pending',ts:now()});push(['teacher'],'[등원 요청] '+s.name+' 학생 '+t+' 등원'+(plannedToday(s.id)?'':' · 오늘 수업 예정 아님')+' · 승인해 주세요',{tag:'req'});return toast('원장님께 등원 승인 요청을 보냈어요')}
   if(a==='forceIn'){const s=stu(id);const pq=(D.req||[]).find(x=>x.sid===id&&x.st==='pending'&&x.date===curDay());const t=pq&&pq.at?pq.at:curDay()===TODAY?hm():(s.time||'16:00');await setDoc(doc(db,'att',curDay()+'_'+id),{sid:id,date:curDay(),st:'출석',at:t,by:'teacher',logged:loggedOn(id,curDay())});const q=(D.req||[]).find(x=>x.sid===id&&x.st==='pending');if(q)updateDoc(doc(db,'reqs',q.id),{st:'ok'}).catch(()=>{});const noti=curDay()===TODAY&&confirm(s.name+' 학생 등원 처리했어요.\n학부모님께 등원 알림을 보낼까요?');if(noti){const tx='[등원 알림] '+s.name+' 학생이 '+t+'에 등원했습니다.';push([id+'|parent'],tx);await msg(id+'|parent',id,'s',tx).catch(()=>{})}return toast(s.name+' 등원 처리 '+t+(noti?' · 학부모 알림 발송':''))}
-  // 자습 하원: 수업 기록 없이 하원 → 하원 알림만 (수업 내용·평가 결과 없이), 수업 기록 목록에서 빠져요
-  if(a==='selfOut'){const s=stu(id);const d=curDay();const r=(D.att[d]||{})[id];if(!r||r.st==='결석'||r.out)return;if(loggedOn(id,d))return toast('수업 기록이 있어요 · [하원] 버튼으로 처리해 주세요');if(!confirm(s.name+' 학생을 자습 하원으로 처리할까요?\n수업 기록 없이 하원 알림만 가요.'))return;const t=hm();await updateDoc(doc(db,'att',d+'_'+id),{out:t,self:true});const on=!(D.cfg&&D.cfg.autoNotify===false);if(on)await notifyParent(id,'[하원 알림] '+s.name+' 학생이 '+lateLabel(t)+'에 하원했습니다.');return toast(s.name+' 자습 하원 '+t+(on?' · 하원 알림 발송':''))}
+  // 자습 하원: 수업 기록 없이 하원 → 하원 알림(수업 내용 없이) + 아직 안 보낸 평가 결과('하원할 때 함께 알려요'라고 한 것), 수업 기록 목록에서 빠져요
+  if(a==='selfOut'){const s=stu(id);const d=curDay();const r=(D.att[d]||{})[id];if(!r||r.st==='결석'||r.out)return;if(loggedOn(id,d))return toast('수업 기록이 있어요 · [하원] 버튼으로 처리해 주세요');const on=!(D.cfg&&D.cfg.autoNotify===false);const tn=on?testsNoticeOn(id,d,s.name):'';if(!confirm(s.name+' 학생을 자습 하원으로 처리할까요?\n수업 기록 없이 하원 알림만 가요.'+(tn?'\n넣어 둔 평가 결과도 함께 알려요.':'')))return;const t=hm();await updateDoc(doc(db,'att',d+'_'+id),{out:t,self:true});if(on)await notifyParent(id,'[하원 알림] '+s.name+' 학생이 '+lateLabel(t)+'에 하원했습니다.');if(tn)await notifyParent(id,tn);return toast(s.name+' 자습 하원 '+t+(on?' · 하원 알림 발송':'')+(tn?' · 평가 결과 알림':''))}
   // 원장님 폰에서 하원 처리 (학습 정리 올린 학생): PC [하원 처리]와 같게 — 하원 알림(+수업 내용) → 평가 결과. 지난 날짜는 시각을 묻고 하원 알림은 안 보냄
   if(a==='tOut'){const s=stu(id);const d=v||curDay();const r=(D.att[d]||{})[id];if(!s||!r||r.st==='결석'||r.out)return;
     let t=d===TODAY?hm():prompt('하원 시각 (예: 22:00)','22:00');if(!t)return;t=t.trim();if(!/^\d{1,2}:\d\d$/.test(t))return toast('시각을 22:00 처럼 적어 주세요');t=t.padStart(5,'0');
     await updateDoc(doc(db,'att',d+'_'+id),{out:t});let ho=false;
     if(D.autoNotify&&d===TODAY){const sm=lessonSummary(D.logs.filter(l=>l.sid===id&&l.date===d&&l.sh));await notifyParent(id,'[하원 알림] '+s.name+' 학생이 '+lateLabel(t)+'에 하원했습니다.'+(sm?'\n'+sm:''));ho=true}
-    const tn=D.autoNotify?testsNotice(D.tests.filter(x=>x.sid===id&&x.date===d),s.name,D.tests):'';if(tn)await notifyParent(id,tn);
+    const tn=D.autoNotify?testsNoticeOn(id,d,s.name):'';if(tn)await notifyParent(id,tn);
     return toast(s.name+' 하원 처리 '+lateLabel(t)+(ho?' · 하원 알림':'')+(tn?(ho?'·':' · ')+'평가 결과 알림':''))}
   if(a==='cancelReq'){await deleteDoc(doc(db,'reqs',id));return toast('요청을 취소했어요')}
   if(a==='checkout'){
@@ -1620,7 +1628,7 @@ app.addEventListener('submit',async e=>{
   if(U.sheet==='log'){
     const f=U.lf;lfStash();const LD=curDay();
     const items=f.items.map(it=>Object.assign({},it,{none:it.unit==='__none',unit:it.unit==='__x'?(it.ux||'').trim():it.unit==='__none'?'':it.unit}));
-    const bad=items.findIndex(it=>!it.unit&&!it.none);if(items.length>1&&items.reduce((a,it)=>a+(+it.w||0),0)!==100)return toast('항목 비중 합이 100%가 되게 맞춰 주세요');if(bad>=0){lfOpen(bad);render();return toast((items.length>1?(bad+1)+'번 항목: ':'')+'단원을 선택해 주세요')}
+    const bad=items.findIndex(it=>!it.unit&&!it.none);if(items.length>1&&items.reduce((a,it)=>a+(+it.w||0),0)!==100)return toast('항목 비중 합이 100%가 되게 맞춰 주세요');if(items.length>1&&items.some(it=>!((+it.w||0)>0)))return toast('비중이 0%인 항목이 있어요. 비중을 주거나 그 항목을 빼 주세요');if(bad>=0){lfOpen(bad);render();return toast((items.length>1?(bad+1)+'번 항목: ':'')+'단원을 선택해 주세요')}
     if(items.some(it=>it.none)&&!(f.cm||'').trim()){f.showCm=true;render();return toast('단원 없이 기록하려면 메모에 오늘 한 내용을 꼭 적어 주세요')}
     const sid=f.sid;const s=stu(sid);const r=(D.att[LD]||{})[sid];const open=r&&r.st!=='결석'&&!r.out&&LD===off(0);
     const b=writeBatch(db);const ts=now();

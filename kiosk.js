@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(설정 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.5.2';
+export const KIOSK_VERSION = '1.6.0';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -95,7 +95,7 @@ const mini = (s, x) => '<div class="m ' + x.k + '"><b>' + esc(s.name) + (x.p ===
 
 function render(errMsg) {
   const el = $('app'); if (!el) return;
-  if (!errMsg && V.ov && V.ov.t === 'pin' && V.ov === V.lastOv && document.querySelector('.box.pin')) { V.dirty = true; return; } // 입력 중엔 뒤 화면을 다시 그리지 않음
+  if (!errMsg && V.ov && (V.ov.t === 'pin' || V.ov.t === 'conf') && V.ov === V.lastOv && document.querySelector('.box.pin')) { V.dirty = true; return; } // 번호 입력 중·이름 확인 3초 동안엔 뒤 화면을 다시 그리지 않음(진행 막대가 0으로 돌아가지 않게)
   V.dirty = false; queueMicrotask(() => { V.lastOv = V.ov; });
   if (!auth.currentUser || !D.cfg) { el.innerHTML = '<div class="pair"><div class="box"><p>' + esc(errMsg || '연결 중…') + '</p></div></div>'; return; }
   if (!paired() && D.blocked) {
@@ -156,12 +156,36 @@ const msgP = (sid, t) => Promise.all(PREL.map(r => addDoc(collection(db, 'msgs')
 const KQ = 'tmm-kiosk-push';
 const kqGet = () => { try { return JSON.parse(localStorage.getItem(KQ) || '[]'); } catch (e) { return []; } };
 const kqSet = l => { try { localStorage.setItem(KQ, JSON.stringify(l.slice(-60))); } catch (e) { } };
-function pushOrQueue(targets, text, opts) { if (navigator.onLine) sendPush(db, auth, targets, text, opts); else kqSet(kqGet().concat([{ targets, text, opts, at: Date.now() }])); }
+const kqAdd = (targets, text, opts) => kqSet(kqGet().concat([{ targets, text, opts, at: Date.now() }]));
+// 와이파이는 붙어 있는데 바깥 인터넷만 끊긴 경우: 브라우저는 '온라인'이라고 하므로, 보내기 전에 우리 사이트의 작은 파일을 받아 보고 확인해요
+// (?t= 가 붙은 요청은 서비스워커가 저장하지 않아서 진짜 연결될 때만 성공. 방금 확인됐으면 20초 동안은 다시 묻지 않음)
+let netOkAt = 0;
+const netDown = () => { V.netBad = true; netOkAt = 0; };
+async function netOk() {
+  if (!navigator.onLine) return false;
+  if (Date.now() - netOkAt < 20000) return true;
+  let tm = null;
+  try { const c = new AbortController(); tm = setTimeout(() => c.abort(), 4000); await fetch('./version.json?t=' + Date.now(), { cache: 'no-store', signal: c.signal }); netOkAt = Date.now(); V.netBad = false; return true; }
+  catch (e) { return false; } finally { clearTimeout(tm); }
+}
+// 인터넷이 안 되면(또는 방금 저장이 밀렸으면) 버리지 않고 대기열에 넣었다가 연결되면 보내요
+function pushOrQueue(targets, text, opts) {
+  if (!navigator.onLine || V.netBad) return kqAdd(targets, text, opts);
+  netOk().then(ok => { if (ok) sendPush(db, auth, targets, text, opts); else { netDown(); kqAdd(targets, text, opts); } });
+}
+let flushing = false;
 async function flushQueue() {
-  if (!navigator.onLine || !auth.currentUser) return; const l = kqGet(); if (!l.length) return; kqSet([]);
-  for (const x of l) { if (Date.now() - x.at > 6 * 36e5) continue; await sendPush(db, auth, x.targets, x.text + ' (인터넷 연결 지연)', x.opts); }
+  if (flushing || !navigator.onLine || !auth.currentUser || !paired()) return; if (!kqGet().length && !V.netBad) return;
+  flushing = true;
+  try {
+    if (!(await netOk())) return; // 아직 인터넷이 안 되면 그대로 두고 다음에 (방금 서버 저장이 확인됐으면 바로 보냄)
+    const l = kqGet(); if (!l.length) return; kqSet([]);
+    for (const x of l) { if (Date.now() - x.at > 6 * 36e5) continue; await sendPush(db, auth, x.targets, x.text + ' (인터넷 연결 지연)', x.opts); }
+  } finally { flushing = false; }
 }
 window.addEventListener('online', () => setTimeout(flushQueue, 3000));
+// 밀린 알림이 있거나 인터넷이 안 되던 중이면 30초마다 다시 확인
+setInterval(() => { if (V.netBad || kqGet().length) flushQueue(); }, 30000);
 function notify(s, t, teacherText) {
   pushOrQueue(['teacher'], teacherText, { tag: 'att' });
   if (D.cfg && D.cfg.autoNotify === false) return;
@@ -173,8 +197,26 @@ function notify(s, t, teacherText) {
 const lateFail = label => e => { console.warn('나중 저장 실패', e); pushOrQueue(['teacher'], '[출결 태블릿] 인터넷이 끊겼을 때 누른 기록이 저장되지 않았어요: ' + label + ' (' + ((e && e.code) || '오류') + ') · 확인해 주세요', { tag: 'kfail' }); };
 async function commit(p, label) {
   if (!navigator.onLine) { p.catch(lateFail(label)); V.queued = true; return; }
-  const r = await Promise.race([p.then(() => 'ok'), new Promise(z => setTimeout(() => z('slow'), 6000))]);
-  if (r === 'slow') { V.queued = true; p.catch(lateFail(label)); }
+  // 방금도 저장이 밀렸으면(인터넷만 끊긴 상태) 6초씩 세워 두지 않고 2.5초만 기다려요. 기록은 태블릿에 저장돼 있다가 연결되면 올라가요
+  const r = await Promise.race([p.then(() => 'ok'), new Promise(z => setTimeout(() => z('slow'), V.netBad ? 2500 : 6000))]);
+  if (r === 'slow') { V.queued = true; netDown(); p.catch(lateFail(label)); } // 알림도 대기열로 (pushOrQueue)
+  else { netOkAt = Date.now(); V.netBad = false; if (kqGet().length) setTimeout(flushQueue, 1500); } // 서버가 받았으니 인터넷이 되는 것 → 밀린 알림 보내기
+}
+// 저장이 0.8초 넘게 걸리면 '저장 중…'을 보여 줘요 (그동안 버튼은 안 눌림)
+function savingSoon(s) { clearTimeout(V.timer); return setTimeout(() => { if (!V.busy) return; V.ov = { t: 'info', name: s.name, msg: '저장 중…\n잠시만 기다려 주세요' }; render(); }, 800); }
+// 평가 결과 알림: PC·폰과 같은 문구가 되게, 다른 날 본 시험의 '오답 다시 풀기'는 원래 시험을 한 건씩 읽어 날짜를 붙여요 (2초 안에 못 읽으면 예전처럼 날짜 없이)
+async function testsOut(s, day) {
+  const mine = (D.tests || []).filter(x => x.sid === s.id && x.date === day); if (!mine.length) return;
+  const have = new Set(mine.map(x => x.id)); const need = [...new Set(mine.map(x => x.of).filter(id => id && !have.has(id)))].slice(0, 10);
+  let all = mine;
+  if (need.length) {
+    try {
+      const got = await Promise.race([Promise.all(need.map(id => getDoc(doc(db, 'tests', id)).then(d => d.exists() ? Object.assign({ id: d.id }, d.data()) : null).catch(() => null))), new Promise(z => setTimeout(() => z([]), 2000))]);
+      all = mine.concat(got.filter(x => x && x.sid === s.id));
+    } catch (e) { console.warn('tests', e); }
+  }
+  const tn = testsNotice(mine, s.name, all);
+  if (tn) { pushOrQueue([s.id + '|parent'], tn, { prune: false }); msgP(s.id, tn).catch(e => console.warn('msg', e)); }
 }
 
 /* ---------- 등원·하원 ---------- */
@@ -189,8 +231,7 @@ async function doOut(s) {
   await commit(updateDoc(doc(db, 'att', day + '_' + s.id), { out: t }), s.name + ' 하원 ' + t);
   const sm = lessonSummary(D.logs.filter(l => l.sid === s.id && l.date === day && l.sh));
   notify(s, '[하원 알림] ' + s.name + ' 학생이 ' + lateLabel(t) + '에 하원했습니다.' + (sm ? '\n' + sm : ''), '[하원] ' + s.name + ' 학생 ' + lateLabel(t) + ' 하원 (출결 태블릿)');
-  const tn = testsNotice((D.tests || []).filter(x => x.sid === s.id && x.date === day), s.name);
-  if (tn && !(D.cfg && D.cfg.autoNotify === false)) { pushOrQueue([s.id + '|parent'], tn, { prune: false }); msgP(s.id, tn).catch(e => console.warn('msg', e)); }
+  if (!(D.cfg && D.cfg.autoNotify === false)) testsOut(s, day).catch(e => console.warn('tests', e));
   return t;
 }
 
@@ -202,13 +243,13 @@ async function record(s, out) {
   // 정규 요일·보충이 아닌 날은 원장님 승인 요청 (일정 정보가 없으면 그대로 허용)
   if (!out && !r && plannedOn(D.sched[s.id], D.day, offDay(D.day)) === false) {
     if (D.reqs[s.id]) { V.ov = { t: 'info', name: s.name, msg: '이미 ' + D.reqs[s.id].at + '에 등원 승인을 요청했어요.\n원장님이 승인하면 등원돼요.' }; render(); return closeIn(4500); }
-    V.busy = true;
+    V.busy = true; const sv0 = savingSoon(s);
     try {
       const t = hm(); await commit(addDoc(collection(db, 'reqs'), { sid: s.id, uid: auth.currentUser.uid, at: t, date: D.day, st: 'pending', ts: Date.now(), by: 'kiosk' }), s.name + ' 등원 승인 요청 ' + t);
       pushOrQueue(['teacher'], '[등원 요청] ' + s.name + ' 학생 ' + t + ' 등원 · 오늘 수업 예정 아님 (출결 태블릿) · 승인해 주세요', { tag: 'req' });
       V.ov = { t: 'info', name: s.name, msg: '오늘은 수업 예정일이 아니에요.\n원장님께 등원 승인을 요청했어요.\n승인되면 등원으로 기록돼요.' };
     } catch (x) { V.ov = { t: 'err', msg: '요청하지 못했어요 (' + (x.code || x.message) + '). 원장님께 말해 주세요.' }; }
-    V.busy = false; render(); return closeIn(5000);
+    clearTimeout(sv0); V.busy = false; render(); return closeIn(5000);
   }
   if (out && !r) { V.ov = { t: 'info', name: s.name, msg: '오늘 등원 기록이 없어요. 원장님께 말해 주세요.' }; render(); return closeIn(4500); }
   if (out && r.st === '결석') { V.ov = { t: 'info', name: s.name, msg: '오늘 결석으로 처리돼 있어요. 원장님께 말해 주세요.' }; render(); return closeIn(4000); }
@@ -216,10 +257,10 @@ async function record(s, out) {
   // 학생 앱과 같은 규칙: 오늘 학습 기록이 저장돼야 하원할 수 있어요
   if (out && !r.logged) { V.ov = { t: 'info', name: s.name, msg: '아직 오늘 학습 기록이 없어서 하원할 수 없어요.\n원장님께 학습 기록을 부탁드려요.' }; render(); return closeIn(5000); }
   V.busy = true;
-  V.queued = false;
+  V.queued = false; const sv = savingSoon(s);
   try { const t = out ? await doOut(s) : await doIn(s); beep(out); V.ov = { t: 'done', name: s.name, out, msg: (out ? lateLabel(t) + ' 하원 · 오늘도 수고했어요!' : t + ' 등원 · 오늘도 화이팅!') + (V.queued ? '\n(인터넷이 끊겨 있어요 · 연결되면 자동으로 기록돼요)' : '') }; }
   catch (x) { V.ov = { t: 'err', msg: '기록하지 못했어요 (' + (x.code || x.message) + '). 다시 해 보거나 원장님께 말해 주세요.' }; }
-  V.busy = false; render(); closeIn(V.ov.t === 'err' ? 5000 : 2800);
+  clearTimeout(sv); V.busy = false; render(); closeIn(V.ov.t === 'err' ? 5000 : 2800);
 }
 function pinPaint() {
   const o = V.ov; const box = document.querySelector('.box.pin'); if (!o || o.t !== 'pin' || !box) return render();

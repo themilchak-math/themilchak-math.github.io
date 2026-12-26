@@ -7,13 +7,13 @@ import { evKind, recentLogs, testCard } from './adm-tests.js';
 
 /* ---------- 미등원 일정 (원장님·부원장이 기간·사유 등록 → 그 기간 등원 예정·식사 인원에서 빠짐) ---------- */
 function nvCard() {
-  const gs = nvGroups(D.abs, TODAY);
+  const gs = nvGroups(D.abs, TODAY); const own = isOwnerMe(); // 교습소 전체 휴무 등록·삭제는 원장님만 (부원장에게는 숨김)
   const fr = r => fmtD(r.from) + (r.to !== r.from ? ' ~ ' + fmtD(r.to) + ' <span class="sub">(' + r.ids.length + '일)</span>' : '');
   // 교습소 전체 휴무(일정 kind 'off') — 오늘 이후 것만 위에 함께 보여요
   const offs = D.exams.filter(e => evKind(e) === 'off' && (e.end || e.start) >= TODAY).sort((x, y) => x.start < y.start ? -1 : 1);
-  const offRows = offs.map(e => '<tr style="background:#fff4f4"><td style="width:110px"><b>🏫 교습소 휴무</b></td><td>' + fmtD(e.start) + (e.end && e.end !== e.start ? ' ~ ' + fmtD(e.end) : '') + (e.start <= TODAY ? ' ' + chip('진행 중', 'bad') : '') + '</td><td>' + esc(e.title || '') + (e.memo ? ' <span class="sub">' + esc(e.memo) + '</span>' : '') + '</td><td class="sub">전체 학생</td><td class="r"><button class="btn sm ghost" data-a="exDel" data-id="' + e.id + '">삭제</button></td></tr>').join('');
-  return '<section class="card"><h2>미등원 일정' + tip('여행·병원·시험 준비처럼 미리 정해진 미등원을 학생별로 등록해요. 그 기간엔 등원 예정 인원에서 빠지고, 오지 않으니 저녁 식사 명단에도 안 들어가요. 학부모님이 앱에서 알린 결석도 여기 함께 보여요. 맨 위 [🏫 교습소 전체 휴무]를 고르면 교습소 임시 휴무로 등록돼요: 모든 가족에게 휴무 안내 알림이 가고, 그날은 등원 예정·식사·늦음 알림에서 빠지며 와이파이 자동 등원 대신 승인 요청으로 바뀌어요.') + '</h2>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><select id="nvS" style="width:auto"><option value="">학생</option><option value="__off">🏫 교습소 전체 휴무</option>' + active().map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</select>' +
+  const offRows = offs.map(e => '<tr style="background:#fff4f4"><td style="width:110px;white-space:nowrap"><b>🏫 교습소 휴무</b></td><td>' + fmtD(e.start) + (e.end && e.end !== e.start ? ' ~ ' + fmtD(e.end) : '') + (e.start <= TODAY ? ' ' + chip('진행 중', 'bad') : '') + '</td><td>' + esc(e.title || '') + (e.memo ? ' <span class="sub">' + esc(e.memo) + '</span>' : '') + '</td><td class="sub">전체 학생</td><td class="r">' + (own ? '<button class="btn sm ghost" data-a="exDel" data-id="' + e.id + '">삭제</button>' : '') + '</td></tr>').join('');
+  return '<section class="card"><h2>미등원 일정' + tip('여행·병원·시험 준비처럼 미리 정해진 미등원을 학생별로 등록해요. 그 기간엔 등원 예정 인원에서 빠지고, 오지 않으니 저녁 식사 명단에도 안 들어가요. 학부모님이 앱에서 알린 결석도 여기 함께 보여요.' + (own ? ' 맨 위 [🏫 교습소 전체 휴무]를 고르면 교습소 임시 휴무로 등록돼요: 모든 가족에게 휴무 안내 알림이 가고, 그날은 등원 예정·식사·늦음 알림에서 빠지며 와이파이 자동 등원 대신 승인 요청으로 바뀌어요.' : ' 교습소 전체 휴무는 원장님이 등록해요.')) + '</h2>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><select id="nvS" style="width:auto"><option value="">학생</option>' + (own ? '<option value="__off">🏫 교습소 전체 휴무</option>' : '') + active().map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</select>' +
     '<input type="date" id="nvA" value="' + TODAY + '" style="width:auto"> ~ <input type="date" id="nvB" value="' + TODAY + '" style="width:auto">' +
     '<input id="nvR" placeholder="사유 (예: 가족 여행, 입원, 시험 공부)" maxlength="60" style="flex:1;min-width:200px"><button class="btn sm" data-a="nvAdd">등록</button></div>' +
     (gs.length || offs.length ? '<table><tbody>' + offRows + gs.map(g => { const st = stu(g.sid) || { name: '?' };
@@ -157,7 +157,12 @@ function pLog() {
     return keys.map((key, k) => {
       const wDef = evenW(nK, k);
       const kv = id => V.keep && V.keep[id + key] && V.keep[id + key].v;
-      const pre = !done.length ? logPre(s.id, day)[k] : null; const kj = kv('lj_') || (pre && pre.subj); const d = defaultsFor(s, SUBJS.includes(kj) ? kj : null);
+      const pre = !done.length ? logPre(s.id, day)[k] : null;
+      // 평가 결과가 새로 들어온(바뀐) 줄은 화면에 남아 있던 예전 과목·과정·단원 칸 값을 버리고 평가 내용으로 채워요 — 한 번만. 그 뒤 직접 고친 값은 그대로 (메모는 건드리지 않음)
+      { const ps = V.logPreSig || (V.logPreSig = {}); const sig = pre ? [day, pre.subj, pre.course, pre.unit, pre.memo].join('|') : '';
+        if (sig && ps[key] !== sig && V.keep) ['lj_', 'lc_', 'lu_', 'lpc_', 'lpp_'].forEach(p => { delete V.keep[p + key]; });
+        if (sig) ps[key] = sig; else delete ps[key]; }
+      const kj = kv('lj_') || (pre && pre.subj); const d = defaultsFor(s, SUBJS.includes(kj) ? kj : null);
       if (pre && !kv('lc_') && !kv('lu_')) { d.course = pre.course; d.unit = pre.unit; d.c = 30; d.pp = 70; } const kc = kv('lc_'); if (kc && CUR[kc] !== undefined && kc !== d.course && Object.keys(BY_SUBJ[d.subj]).includes(kc)) { d.course = kc; d.unit = null; }
       const first = k === 0;
       return '<tr class="' + (came ? 'came' : '') + (first ? '' : ' sub2') + '"><td>' + (first ? '<input type="checkbox" id="lk_' + s.id + '" ' + (came && !done.length ? 'checked' : '') + '>' : '') + '</td><td>' + (first ? '<b>' + esc(s.name) + '</b><div class="sub">' + esc(s.grade) + ' · ' + (a[s.id] ? (a[s.id].st === '결석' ? '결석' : '등원') : '미등원') + '</div>' + (!done.length && logPre(s.id, day).length ? '<div style="font-size:11.5px;color:#7a3fd1;font-weight:700;margin-top:3px">📝 평가 결과로 채움 · 확인 후 저장</div>' : '') + '<button class="btn xs ghost" style="margin-top:4px" data-a="logAdd" data-id="' + s.id + '">+ 단원·과목</button>' : '<span class="sub">↳ ' + (k + 1) + '번째</span>' + (k === keys.length - 1 ? ' <button class="btn xs ghost" data-a="logDelRow" data-id="' + s.id + '" title="이 줄 빼기">✕</button>' : '')) + '</td>' +
@@ -168,7 +173,7 @@ function pLog() {
         '<td><input id="lm_' + key + '" value="' + esc(pre && pre.memo && !kv('lm_') ? pre.memo : '') + '" placeholder="' + (first ? '특별한 일만 (단원 없이 기록하면 필수)' : '이 줄 메모 (단원 없이 기록하면 필수)') + '"></td>' +
         '<td>' + (first && done.length ? chip('오늘 ' + done.length + '건 저장됨', 'ok') : '') + '</td>' +
         '<td class="r">' + (first ? '<button class="btn xs" data-a="saveLog" data-id="' + s.id + '">저장</button>' : '') + '</td></tr>';
-    }).join('') + (nK > 1 ? '<tr class="sub2 wrow"><td></td><td><span class="sub" style="font-weight:700">항목 비중</span><div class="sub" style="font-size:11px">경계를 끌어서 조정</div></td><td colspan="6">' + wBar(s.id, nK) + '</td><td colspan="2"></td></tr>' : '');
+    }).join('') + (nK > 1 ? '<tr class="sub2 wrow"><td></td><td><span class="sub" style="font-weight:700">항목 비중</span><div class="sub" style="font-size:11px">경계를 끌어서 조정</div></td><td colspan="6">' + wBar(s.id, nK) + '</td><td></td></tr>' : '');
   }).join('');
   return '<h1>수업 기록' + tip((isT ? '오늘' : '그날') + ' 등원한 학생만 보여요. 두 단원·과목 이상 했으면 [+ 단원·과목]. 개념 비중을 고르면 문제풀이는 자동(합 100%). 저장하면 하원 버튼이 열리고 학부모·학생에게 공유돼요. 숨길 기록은 아래 최근 기록에서 [비공개].') + '</h1>' + dayBar(day, isT) +
     '<div class="bar"><button class="btn" data-a="saveChecked">체크한 학생 한꺼번에 저장</button><button class="btn ghost" data-a="modal" data-v="act">🎬 다 같이 특별활동</button>' + (hidden ? '<button class="btn sm ghost" style="margin-left:auto" data-a="logAll">' + (V.logAll ? '오늘 등원한 학생만 보기' : '등원 안 한 학생도 보기 (' + hidden + '명)') + '</button>' : '') + '</div>' +

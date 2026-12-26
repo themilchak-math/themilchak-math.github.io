@@ -13,7 +13,7 @@ const FIN_MAX = 20; // 기존 엑셀과 같은 한 달 최대 학생 줄 수
 const won = n => (n === '' || n == null) ? '' : Number(n).toLocaleString('ko-KR');
 const finSet = () => Object.assign({ meal: 8000, cap1: 6, cap2: 9, sibPct: 10, longAmt: 40000 }, D.finSet || {});
 // 할인: 형제(정가의 %) + 장기수강(정액). 체크하면 할인 칸이 자동으로 채워져요 (직접 고쳐 써도 돼요)
-const isLong = r => r.lng != null ? !!r.lng : +r.disc === finSet().longAmt;
+const isLong = r => r.lng != null ? !!r.lng : finSet().longAmt > 0 && +r.disc === finSet().longAmt; // 장기 할인을 0원으로 두면 체크 안 한 옛 줄이 모두 '장기'로 보이지 않게
 const autoDisc = r => { const set = finSet(); const v = (r.sib ? Math.round((+r.price || 0) * set.sibPct / 100) : 0) + (isLong(r) ? set.longAmt : 0); r.disc = v ? v : ''; };
 const ymOf = d => d.slice(0, 7);
 const ymLabel = ym => ym.replace('-', '.');
@@ -70,6 +70,14 @@ const joinedOf = s => (D.sinfo[s.id] || {}).joined || '';
 const byJoin = (a, b) => (joinedOf(a) || '9999') .localeCompare(joinedOf(b) || '9999') || a.name.localeCompare(b.name, 'ko');
 const inMonth = (s, ym) => { const j = joinedOf(s); return !j || j.slice(0, 7) <= ym; };
 const blankFinRow = r => !r.price && !r.disc && !r.extra && !r.book && !r.bookAmt && !r.memo && !(r.d || []).some(Boolean);
+// 그 달 정산을 만들기 전에 저녁 식대를 먼저 저장하면 줄 없는 달이 생겨요 → 정산을 열 때 [새 달 만들기]처럼 가장 가까운 앞 달의 학생·요일·원비를 채워요
+// (줄이 0개일 때만 → 두 번 채워지지 않음 · 납부 표시·교재비는 넘기지 않음 · 식대 출석표·확인 표시는 그대로)
+function finFill(m) {
+  if (!m || !D.finLoaded || m.ym < ymOf(TODAY) || (m.rows || []).length) return false;
+  const p = finMonths().find(k => k < m.ym && ((D.fin[k] || {}).rows || []).length); if (!p) return false;
+  const rows = clone(D.fin[p].rows).filter(r => { const s = r.sid ? stu(r.sid) : D.students.find(x => x.name === r.name); return !s || !s.left; }).map(unpaidRow);
+  if (!rows.length) return false; m.rows = rows; return true;
+}
 function finSync(m) {
   if (!m || m.ym < ymOf(TODAY)) return false; m.rows = m.rows || []; let ch = false;
   for (const s of active()) { const r = m.rows.find(x => x.sid === s.id || (!x.sid && x.name === s.name));
@@ -82,7 +90,7 @@ function finSync(m) {
 const CONSULT = 'https://themilchak-math.github.io/consult.html';
 const formOf = l => (l && l.tok && D.forms[l.tok]) || null;
 const formUrl = (tok, w) => CONSULT + '?t=' + tok + (w ? '&w=' + w : '');
-const formChips = f => !f ? '' : f.st === 'remote' ? chip('📝 비대면 입학신청서 ✓', 'ok') : [['student', '학생 설문'], ['parent', '학부모 설문'], ['apply', '입학신청서']].map(([k, t]) => chip(t + (f[k] ? ' ✓' : ''), f[k] ? 'ok' : '')).join(' ') + (f.st !== 'open' ? ' ' + chip('링크 닫힘', '') : '');
+const formChips = f => !f ? '' : f.st === 'remote' ? chip('📝 비대면 입학신청서 ✓', 'ok') : [['student', '학생 설문'], ['parent', '학부모 설문'], ['apply', '입학신청서']].map(([k, t]) => chip(t + (f[k] ? (f[k].part ? ' 작성 중' : ' ✓') : ''), f[k] ? (f[k].part ? 'warn' : 'ok') : '')).join(' ') + (f.st !== 'open' ? ' ' + chip('링크 닫힘', '') : '');
 // 진단 추가 창: 이름·어머님 번호·학생 번호가 다 맞아야 저장 버튼이 켜져요
 window.__leadV = f => { const ph = x => /^01\d{8,9}$/.test(String(x && x.value || '').replace(/\D/g, '')); const nm = !!(f.ldN && f.ldN.value.trim()) && ph(f.p_ldM); const st = f.p_ldP && String(f.p_ldP.value || '').replace(/\D/g, ''); const ok = nm && ph(f.p_ldP);
   f.querySelectorAll('[type=submit]').forEach(b => { b.disabled = b.dataset.need === 'm' ? !(nm && (!st || ph(f.p_ldP))) : !ok; }); }; // ⚡ 테스트만: 학생 번호 없어도 돼요
@@ -123,7 +131,7 @@ function payRow(l, dash) {
   const b = billOf(l); const own = isOwnerMe();
   const info = esc([b.cls, b.amt ? won(b.amt) + '원' : '', b.phone && '보호자 ' + fmtP(b.phone)].filter(Boolean).join(' · '));
   const msg = !l.billSent ? '<b style="color:#00a37a">💳 입학신청서 접수 · 결제선생 청구서를 보내 주세요</b>' : '<b style="color:var(--warn)">⏳ 청구서 보냄(' + esc(l.billSent.slice(5).replace('-', '/')) + ') · 납부 기다리는 중</b>';
-  const btns = !own ? '' : (!l.billSent ? (b.amt ? '<button class="btn xs ghost" data-a="billCopy" data-id="' + l.id + '">금액 복사</button>' : '') + '<a class="btn xs" style="background:#00c896" href="' + PAYSSAM_URL + '" target="_blank" rel="noopener">💳 결제선생 열기</a><button class="btn xs ghost" data-a="billSent" data-id="' + l.id + '">청구서 보냈어요</button>' : '') +
+  const btns = !own ? '' : (!l.billSent ? (b.amt ? '<button class="btn xs ghost" data-a="billCopy" data-id="' + l.id + '">금액 복사</button>' : '') + '<a class="btn xs" style="background:#007a5c" href="' + PAYSSAM_URL + '" target="_blank" rel="noopener">💳 결제선생 열기</a><button class="btn xs ghost" data-a="billSent" data-id="' + l.id + '">청구서 보냈어요</button>' : '') +
     '<button class="btn ' + (l.billSent ? 'sm' : 'xs ghost') + '" style="' + (l.billSent ? 'background:var(--ok)' : '') + '" data-a="leadPaid" data-id="' + l.id + '">✓ 납부 완료 → 학생 등록</button>';
   if (dash) return '<div class="row" style="flex-wrap:wrap;gap:6px"><div class="grow"><b>' + esc(l.name) + '</b> <span class="sub">' + esc(l.grade || '') + '</span><div class="sub">' + msg + ' · ' + info + '</div></div>' + btns + '</div>';
   return '<div class="payx"><div class="sub">' + msg + ' · ' + info + '</div><div class="bar" style="margin:6px 0 0">' + btns + '</div></div>';
@@ -229,10 +237,10 @@ function pFin() {
   if (!isOwnerMe()) return '<h1>정산</h1><section class="card"><p class="empty">원장님만 볼 수 있어요</p></section>';
   const ms = finMonths(); const set = finSet();
   if (!V.ym || (!D.fin[V.ym] && !finCur())) { if (ms.length) finOpen(ms.includes(ymOf(TODAY)) ? ymOf(TODAY) : ms[0]); }
-  const m = finCur(); if (m && finSync(m)) finTouch();
+  const m = finCur(); if (m) { const filled = finFill(m), synced = finSync(m); if (filled || synced) finTouch(); }
   const head = '<h1>정산' + tip('원비 = 정가 − 할인 (교습소 수입) · 식대는 별도 사업자 청구 · 학부모 총 납부액 = 이번 달 원비(선불) + 전월 식대(후불)') + '</h1>' +
     '<div class="bar">' + ms.map(ym => '<button class="btn sm ' + (ym === V.ym ? '' : 'ghost') + '" data-a="finYm" data-v="' + ym + '">' + ymLabel(ym) + '</button>').join(' ') +
-    ' <button class="btn sm" data-a="finNew">+ 새 달 만들기</button><span style="flex:1"></span><a class="btn sm" href="' + PAYSSAM_URL + '" target="_blank" rel="noopener" style="background:#00c896;border-color:#00c896">💳 결제선생 열기</a> <label class="btn sm ghost" style="cursor:pointer">엑셀 불러오기<input type="file" id="xlIn" accept=".xlsx" hidden></label> <button class="btn sm ghost" data-a="xlOut">엑셀로 내보내기</button></div>';
+    ' <button class="btn sm" data-a="finNew">+ 새 달 만들기</button><span style="flex:1"></span><a class="btn sm" href="' + PAYSSAM_URL + '" target="_blank" rel="noopener" style="background:#007a5c;border-color:#007a5c">💳 결제선생 열기</a> <label class="btn sm ghost" style="cursor:pointer">엑셀 불러오기<input type="file" id="xlIn" accept=".xlsx" hidden></label> <button class="btn sm ghost" data-a="xlOut">엑셀로 내보내기</button></div>';
   if (!m && !D.finLoaded) return head + '<section class="card"><p class="empty">정산을 불러오는 중이에요…</p></section>';
   if (!m) return head + '<section class="card"><p class="empty">아직 정산 자료가 없어요. [엑셀 불러오기]로 기존 파일을 가져오거나 [+ 새 달 만들기]를 누르세요.</p></section>' + finSummary() + finSettings(set);
   const C = calcMonth(m, set); const ym = m.ym; const P = 'fn_' + ym.replace('-', '') + '_';
@@ -309,7 +317,7 @@ async function syncBills() {
 function finNewMonth() {
   const ms = finMonths(); let ym;
   if (!ms.length) ym = ymOf(TODAY); else { const [y, mo] = ms[0].split('-').map(Number); ym = mo === 12 ? (y + 1) + '-01' : y + '-' + pad(mo + 1); }
-  const prev = ms.length ? D.fin[ms[0]] : null;
+  const pk = ms.find(k => ((D.fin[k] || {}).rows || []).length); const prev = pk ? D.fin[pk] : null; // 줄이 있는 가장 최근 달에서 복사 (식대만 먼저 저장된 빈 달은 건너뜀)
   // 지난달 학생·원비는 복사하되 납부 표시는 넘기지 않아요 (새 달은 미납으로 시작)
   const rows = prev ? clone(prev.rows).filter(r => { const s = r.sid ? stu(r.sid) : D.students.find(x => x.name === r.name); return !s || !s.left; }).map(unpaidRow) : D.students.filter(s => !s.left).slice(0, FIN_MAX).map(s => ({ name: s.name, sid: s.id, course: '', d: [0, 0, 0, 0, 0, 0], price: '', disc: '', extra: '', book: '', memo: '' }));
   return { ym, rows, meals: {} };

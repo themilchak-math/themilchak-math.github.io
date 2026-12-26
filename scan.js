@@ -137,11 +137,20 @@ export function openScanner(file, info = {}) {
     };
     const step2 = async () => {
       root.innerHTML = '<h4>✨ 스캔 결과 ' + tag + '</h4><div class="seg"><button data-m="gray">흑백 스캔</button><button data-m="color">원본 색</button><button data-m="raw">보정 없이</button></div><div class="stage" style="margin-top:8px"><div class="busy">스캔하는 중…</div></div><div class="bt"><button data-k="back">‹ 모서리 다시</button><button class="pri" data-k="ok">이 사진 쓰기</button></div>';
-      const stage = root.querySelector('.stage'); let res = null;
-      const run = async () => { root.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === mode)); stage.innerHTML = '<div class="busy">스캔하는 중…</div>'; await new Promise(r => setTimeout(r, 30)); res = await processScan(src, q, mode); stage.innerHTML = ''; const c = res.canvas; c.style.background = '#fff'; stage.appendChild(c); };
+      const stage = root.querySelector('.stage'), okB = root.querySelector('[data-k=ok]'); let res = null, failed = false, seq = 0;
+      // seq: 방식 버튼을 빨리 바꿔 눌러도 마지막에 고른 것만 화면·결과에 남게. 실패하면(메모리 부족 등) 안내하고 원본 사진으로 계속할 수 있게
+      const run = async () => {
+        const my = ++seq; res = null; failed = false; okB.textContent = '이 사진 쓰기';
+        root.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === mode)); stage.innerHTML = '<div class="busy">스캔하는 중…</div>'; await new Promise(r => setTimeout(r, 30));
+        if (my !== seq) return;
+        let r = null; try { r = await processScan(src, q, mode); if (!r || !r.blob || !r.blob.size) throw new Error('empty'); } catch (e) { console.warn('scan', e); r = null; }
+        if (my !== seq) return;
+        if (!r) { failed = true; okB.textContent = '원본 사진 쓰기'; stage.innerHTML = '<div class="busy" style="flex-direction:column;gap:10px;text-align:center;padding:0 24px"><span>스캔하지 못했어요</span><span style="font-weight:400;font-size:14px;line-height:1.5">다른 방식을 눌러 다시 해 보거나,<br>아래 [원본 사진 쓰기]를 누르면 찍은 사진을 그대로 써요.</span></div>'; return; }
+        res = r; stage.innerHTML = ''; const c = res.canvas; c.style.background = '#fff'; stage.appendChild(c);
+      };
       root.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; run(); });
-      root.querySelector('[data-k=back]').onclick = step1;
-      root.querySelector('[data-k=ok]').onclick = () => { if (!res) return; done(new File([res.blob], 'scan.jpg', { type: 'image/jpeg' })); };
+      root.querySelector('[data-k=back]').onclick = () => { seq++; step1(); };
+      okB.onclick = () => { if (failed) return done(file); if (!res) return; done(new File([res.blob], 'scan.jpg', { type: 'image/jpeg' })); };
       await run();
     };
     step1();
