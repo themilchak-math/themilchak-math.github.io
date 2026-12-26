@@ -65,10 +65,12 @@ async function loadBad() {
   try { const L = await ghf('/contents/req?ref=main'); S.badQ = new Set((Array.isArray(L) ? L : []).map(f => f.name).filter(n => /^bad_\d{8}-\d{6}_.+\.json$/.test(n)).map(n => n.replace(/^bad_\d{8}-\d{6}_/, '').replace(/\.json$/, ''))); }
   catch (e) { console.warn('신고 목록', e); }
 }
+// 문제은행 저장소(GitHub)로 나가는 글에는 세트 제목을 쓰지 않아요(취약 공략 제목에는 학생 이름이 들어 있음) → 종류·과정·날짜만. 세트 번호는 따로 감
+const ghTitle = st => st ? [st.src, st.course, st.date].filter(Boolean).join(' ') : '';
 // 신고 저장: 미리보기 창(window.opener.__drBad)에서 부름 → math-bank main의 req/에 남기면 매시간 처리가 원인을 찾아 고치고 오류 장부에 적음
 async function reportBad(r) {
   const qid = String(r.qid || ''); if (!qid) throw new Error('문항 번호가 없어요');
-  const rec = { qid, reason: String(r.reason || '기타').slice(0, 40), note: String(r.note || '').slice(0, 500), where: r.where === '정답' ? '정답·해설' : '문제', set: r.set || '', title: r.title || '', no: r.no || null, at: new Date().toISOString() };
+  const rec = { qid, reason: String(r.reason || '기타').slice(0, 40), note: String(r.note || '').slice(0, 500), where: r.where === '정답' ? '정답·해설' : '문제', set: r.set || '', title: ghTitle((S.sets || []).find(x => x.id === r.set)), no: r.no || null, at: new Date().toISOString() };
   await commit([{ path: 'req/bad_' + stamp() + '_' + qid + '.json', text: JSON.stringify(rec, null, 1) }], '신고: ' + qid + ' · ' + rec.reason);
   S.badQ.add(qid);
 }
@@ -301,7 +303,7 @@ async function saveSet(o) {
   const id = 'dr_set_' + Date.now().toString(36);
   const v = Object.assign({ k: 'drset', ts: Date.now() }, o);
   await X.setDoc(X.doc(X.db, 'fin', id), v); S.sets.unshift(Object.assign({ id }, v));
-  if (v.qids && v.qids.length) putReq('sol_' + id.slice(7), { qids: v.qids, title: v.title }); // ③ 해설 준비 요청
+  if (v.qids && v.qids.length) putReq('sol_' + id.slice(7), { qids: v.qids, title: ghTitle(v) }); // ③ 해설 준비 요청
   return id;
 }
 // 매시간 처리(Claude)에게 일을 맡기는 요청 파일: math-bank main의 req/<이름>.json (처리하면 지워져요)

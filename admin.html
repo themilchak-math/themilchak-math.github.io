@@ -42,14 +42,14 @@ main>*{max-width:1400px}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 8px;border-top:1px solid var(--line);vertical-align:middle}thead th{border-top:0;color:var(--mut);font-weight:500;font-size:13px;white-space:nowrap}
 td.r,th.r{text-align:right;white-space:nowrap}.cen{text-align:center}
 .sub{color:var(--mut);font-size:13px}.empty{color:var(--mut);text-align:center;padding:14px 0;margin:0}.err{color:var(--acc);font-weight:700}
-.paycell{white-space:nowrap}.pay{display:inline-flex;align-items:center;gap:3px;margin:1px 4px 1px 0;padding:2px 7px 2px 4px;border-radius:8px;background:#fde6e0;color:var(--acc);font-size:12px;font-weight:700;cursor:pointer}.pay input{margin:0}.pay.on{background:#e3f4ea;color:var(--ok)}.pay small{font-weight:400;margin-left:2px}
+.paycell{white-space:nowrap}.pay{display:inline-flex;align-items:center;gap:3px;margin:1px 4px 1px 0;padding:2px 7px 2px 4px;border-radius:8px;background:#fde6e0;color:#b3300f;font-size:12px;font-weight:700;cursor:pointer}.pay input{margin:0}.pay.on{background:#e3f4ea;color:#0a6b35}.pay small{font-weight:400;margin-left:2px}
 .chip{display:inline-flex;font-size:12px;font-weight:700;padding:2px 9px;border-radius:20px;background:var(--soft);color:var(--mut);white-space:nowrap}
 .chip.ok{background:#e3f4ea;color:#0a6b35}.chip.warn{background:#faefd9;color:#8a5200}.chip.bad{background:#fde6e0;color:#b3300f}.chip.pri{background:#e6e9ff;color:var(--pri)}
 .badge{background:var(--acc);color:#fff;border-radius:10px;font-size:11.5px;font-weight:700;padding:0 7px;min-width:20px;text-align:center}
 .btn{border:0;background:var(--pri);color:#fff;border-radius:10px;padding:0 16px;min-height:40px;font-weight:700;cursor:pointer}
 a.btn{display:inline-flex;align-items:center;text-decoration:none;vertical-align:middle}
 .btn.ghost{background:var(--soft);color:var(--pri)}.btn.sm{min-height:34px;padding:0 12px;font-size:13px}.btn.xs{min-height:28px;padding:0 9px;font-size:12.5px;border-radius:8px}
-.btn.danger{color:var(--acc)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.danger{color:#c4320f}.btn:disabled{opacity:.45;cursor:not-allowed}
 .btn:focus-visible,nav button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}.bar .mon{font-size:17px;min-width:110px;text-align:center}
 .sw{display:inline-flex;align-items:center;gap:6px;margin-left:auto;color:var(--mut);font-size:13.5px}
@@ -63,7 +63,7 @@ table.stu td{font-size:13.5px;vertical-align:middle}table.stu td:nth-child(-n+4)
 table.att{font-size:12.5px}table.att th,table.att td{padding:5px 3px;text-align:center;border:1px solid var(--line)}table.att th.nm{text-align:left;padding:5px 10px;white-space:nowrap;position:sticky;left:0;background:#fff}
 table.att .sun{color:var(--acc)}table.att .sat{color:var(--pri)}table.att .tdy{outline:2px solid var(--ink);outline-offset:-2px}
 td.c{min-width:28px;height:30px;font-weight:700}td.c[data-a]{cursor:pointer}td.c[data-a]:hover{background:var(--soft)}
-td.c.ok{background:#e3f4ea;color:var(--ok)}td.c.warn{background:#faefd9;color:var(--warn)}td.c.bad{background:#fde6e0;color:var(--acc)}
+td.c.ok{background:#e3f4ea;color:#0a6b35}td.c.warn{background:#faefd9;color:#8a5200}td.c.bad{background:#fde6e0;color:#b3300f}
 td.sum{font-weight:700;background:var(--soft)}.legend{margin:10px 0 0}
 .cps{display:flex;align-items:center;gap:8px;min-width:230px}.cps span{font-size:12px;white-space:nowrap;min-width:54px}.cps .cpl{color:#2f5be0;text-align:right}.cps .cpp{color:#d0731b}.cps b{font-size:14px}.cpr{-webkit-appearance:none;appearance:none;flex:1;height:10px;border-radius:6px;background:linear-gradient(90deg,#4a72f0 0 var(--v),#f3a24a var(--v) 100%);outline:none;cursor:pointer;min-width:110px;padding:0;border:0}.cpr::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#fff;border:2px solid #1d2a44;box-shadow:0 1px 4px rgba(0,0,0,.25)}.cpr::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:2px solid #1d2a44}.cps.off{opacity:.35;pointer-events:none}
 .wbar{position:relative;height:34px;border-radius:10px;overflow:visible;background:#eef1f8;user-select:none;touch-action:none;margin:2px 0}.wseg{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:4px;font-size:12px;color:#fff;overflow:hidden;white-space:nowrap;padding:0 6px;box-sizing:border-box}.wseg .wnm{overflow:hidden;text-overflow:ellipsis;max-width:60%;opacity:.95}.wseg i{font-style:normal;font-weight:800}.wseg.w0{background:#4a72f0;border-radius:10px 0 0 10px}.wseg.w1{background:#7a3fd1}.wseg.w2{background:#1a9d6b}.wseg.w3{background:#d0731b}.wseg:last-of-type{border-radius:0 10px 10px 0}.wh{position:absolute;top:-4px;bottom:-4px;width:14px;margin-left:-7px;cursor:ew-resize;z-index:2;display:flex;justify-content:center}.wh::after{content:'';width:6px;border-radius:4px;background:#fff;border:2px solid #1d2a44;box-shadow:0 1px 3px rgba(0,0,0,.3)}.wbar.drag{cursor:ew-resize}table.log tr.wrow td{padding-top:4px;padding-bottom:12px}
@@ -166,6 +166,14 @@ label.btn{display:inline-flex;flex-direction:row;align-items:center;gap:0;border
 </head>
 <body>
 <div id="app"></div>
+<script>
+// 12초 안에 화면이 안 뜨면(파일 하나를 못 받았거나 연결이 끊겼을 때) 안내와 [다시 열기]를 보여 줘요. 화면이 뜨면 안내를 치워요
+(function(){var up=function(){var a=document.getElementById('app');return !!(a&&a.querySelector('aside,#loginF'))};var box=null,n=0;
+var t=setInterval(function(){n++;if(up()){if(box){box.remove();box=null}clearInterval(t);return}
+if(n>=12&&!box){box=document.createElement('div');box.id='loadFail';box.setAttribute('role','alert');box.style.cssText='position:fixed;left:50%;top:24px;transform:translateX(-50%);z-index:50;background:#fff;color:#11152b;border:1.5px solid #f2522e;border-radius:14px;padding:14px 18px;box-shadow:0 6px 24px rgba(0,0,0,.15);display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:92%;font-size:14.5px';
+box.innerHTML='<span>화면을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.</span><button type="button" onclick="location.reload()" style="border:0;background:#2b44ff;color:#fff;border-radius:10px;padding:0 14px;min-height:36px;font-weight:700;cursor:pointer;white-space:nowrap">다시 열기</button>';document.body.appendChild(box)}
+if(n>900)clearInterval(t)},1000)})();
+</script>
 <script type="module" src="./admin.js"></script>
 </body>
 </html>

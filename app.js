@@ -9,7 +9,7 @@ import { buildItems, calHtml } from './calendar.js';
 import { CATS, catOf, catLabel, catPush, freshToken, uploadFile, deleteFiles, fmtSize, filesHtml, lightbox, visibleTo, toLabel, TO_OPTS, parseTo, pushKeys, okLink, BOARD_CSS, MSG_MAX_FILES, msgAutoText, msgQueueHtml, msgFilesHtml, MSG_FILE_CSS } from './board.js';
 {const st=document.createElement('style');st.textContent=BOARD_CSS+MSG_FILE_CSS+TYPING_CSS+'.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}'+'.notice p{white-space:pre-wrap}.bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}.bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:14px}.bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';document.head.appendChild(st)}
 import { syncSched, plannedOn } from './sched.js';
-import { billYm, billCardHtml, computeBills, writeBills } from './bills.js';
+import { billYm, billCardHtml, computeBills, writeBills, ymPrev } from './bills.js';
 import { openScanner } from './scan.js';
 import { nvGroups, addNv, delNv, editNv, NV_MAX } from './absplan.js';
 import { nextWeekdays, syncDinner } from './dinner.js';
@@ -22,8 +22,11 @@ const TSUBJS=SUBJS.filter(x=>x!==ACT);
 // 평가 결과 저장 + 학부모 알림: 하원할 때 수업 내용과 따로 한 번에. 이미 하원했거나 지난 날짜면 지금 보내요
 async function saveTest(t){const ref=await addDoc(collection(db,'tests'),t);const nm=(stu(t.sid)||{}).name||'';const r0=(D.att[t.date]||{})[t.sid];const later=t.date===TODAY&&!!r0&&r0.st!=='결석'&&!r0.out;/* 오늘 와 있고 아직 하원 전일 때만 하원까지 보류 */
   if(!later)await notifyParent(t.sid,testsNotice([Object.assign({id:ref.id},t)],nm,D.tests).replace(' 오늘 평가 결과예요',' '+fmtD(t.date)+' 평가 결과예요'));return {nm,later}}
-// 하원 때 보낼 평가 결과: 그날 등원해 있는 동안 넣어서 보류된 것만 (지난 날짜로 나중에 넣은 평가는 저장할 때 이미 보냈어요) · 오늘이 아니면 '오늘' 대신 날짜로
-const dueTests=(sid,d)=>D.tests.filter(x=>x.sid===sid&&x.date===d&&(d===TODAY||!x.ts||ds(new Date(x.ts-DAY_CUT*36e5))===d));
+// 하원 때 보낼 평가 결과: 그 학생이 그날 등원한 시각 이후에 저장한 것만 — 등원 전에 넣은 것과 지난 날짜로 나중에 넣은 것은 저장할 때 이미 보냈어요(saveTest) · 오늘이 아니면 '오늘' 대신 날짜로
+// 등원 시각은 출결의 at(시:분, 그 분의 0초) · 새벽 3시 전 시각은 다음 날 새벽 · 시각을 모르면 0
+const inAtMs=(sid,d)=>{const r=(D.att[d]||{})[sid];const m=r&&r.st!=='결석'&&/^(\d{1,2}):(\d\d)$/.exec(r.at||'');if(!m)return 0;const t=new Date(d+'T00:00');t.setHours(+m[1],+m[2],0,0);if(+m[1]<DAY_CUT)t.setDate(t.getDate()+1);return t.getTime()};
+// 저장한 날(새벽 3시 기준)이 평가 날짜와 같아야 하고, 등원 시각을 모르면(0) 그날 저장한 것 모두 · ts가 숫자가 아니면 빠뜨리지 않게 보내요 (PC·태블릿과 같은 규칙)
+const dueTests=(sid,d)=>{const t0=inAtMs(sid,d);return D.tests.filter(x=>{if(x.sid!==sid||x.date!==d)return false;if(typeof x.ts!=='number'||!x.ts)return true;return x.ts>=t0&&ds(new Date(x.ts-DAY_CUT*36e5))===d})};
 const testsNoticeOn=(sid,d,nm)=>{const tn=testsNotice(dueTests(sid,d),nm,D.tests);return d===TODAY?tn:tn.replace(' 오늘 평가 결과예요',' '+fmtD(d)+' 평가 결과예요')};
 function tfInit(sid){const st=stu(sid);const l0=st&&sortLogs(D.logs.filter(l=>l.sid===sid&&!isAct(l))).pop();const subj=l0&&TSUBJS.includes(subjOf(l0))?subjOf(l0):'수학';const li=st&&latestIn(sid,subj);let course=li?li.course:st?curCourse(st,subj):null;if(!course||!CUR[course])course=st?defCourse(st.grade,subj):null;if(!course||!CUR[course])course=GROUPS[subj][0][1][0];U.tf={sid:sid||'',subj,course,units:[]}}
 import { HW_MAX, uploadHwPhoto, clearHwPhotos, hwPhotosHtml, syncHwReminders, removeHwReminder, cleanHwOrphans, HW_GRADES, resText, resHtml, hwStats, hwStatsHtml } from './hwphoto.js';
@@ -32,7 +35,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.29.0';
+const APP_VERSION = '2.30.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -59,8 +62,8 @@ const noshowAt=sid=>{const m=[sid+'|parent',sid+'|mother',sid+'|father'].flatMap
 const noshowTxt=s=>'[미등원 안내] '+s.name+' 학생이 아직 등원하지 않았어요. 혹시 늦거나 못 오게 되면 원장님께 알려 주세요.';
 // 평소보다 30분 넘게 안 온 학생: 자동 알림 대신 홈 할 일에 띄우고 원장님이 눌러서 보냄 (오늘만)
 const lateNow=day=>day!==TODAY||!D.sched?[]:lateList({day,nowHm:hm(),students:D.students,att:D.att[day]||{},sched:D.sched,absSids:new Set((D.abs||[]).filter(x=>x.date===day).map(x=>x.sid)),offDay:(D.exams||[]).some(e=>evKind(e)==='off'&&onDay(e,day))});
-const lateCardApp=day=>{const l=lateNow(day);return l.length?'<div class="card hl"><h3>⏰ 평소보다 늦은 학생 <small>'+l.length+'명</small></h3><div>'+l.map(({s,usual,min})=>'<b>'+esc(s.name)+'</b> <span class="sub">평소 '+usual+' · '+(min>=60?Math.floor(min/60)+'시간'+(min%60?' '+(min%60)+'분':''):min+'분')+' 지남</span>'+(noshowAt(s.id)?' <span class="chip c-ok">보냄 '+noshowAt(s.id)+'</span>':' <button class="btn sm" style="padding:2px 8px" data-act="lateSend" data-id="'+s.id+'" data-v="'+usual+'">등원 확인 보내기</button>')).join('<br>')+'</div></div>':''};
-const noshowBtn=(x,day)=>day!==TODAY?'':(noshowAt(x.id)?' <span class="chip c-ok">안내 '+noshowAt(x.id)+'</span>':' <button class="btn sm ghost" style="padding:2px 8px" data-act="noshow" data-id="'+x.id+'">미등원 안내</button>');
+const lateCardApp=day=>{const l=lateNow(day);return l.length?'<div class="card hl"><h3>⏰ 평소보다 늦은 학생 <small>'+l.length+'명</small></h3><div>'+l.map(({s,usual,min})=>'<b>'+esc(s.name)+'</b> <span class="sub">평소 '+usual+' · '+(min>=60?Math.floor(min/60)+'시간'+(min%60?' '+(min%60)+'분':''):min+'분')+' 지남</span>'+(noshowAt(s.id)?' <span class="chip c-ok">보냄 '+noshowAt(s.id)+'</span>':' <button class="btn sm tp" data-act="lateSend" data-id="'+s.id+'" data-v="'+usual+'">등원 확인 보내기</button>')).join('<br>')+'</div></div>':''};
+const noshowBtn=(x,day)=>day!==TODAY?'':(noshowAt(x.id)?' <span class="chip c-ok">안내 '+noshowAt(x.id)+'</span>':' <button class="btn sm ghost tp" data-act="noshow" data-id="'+x.id+'">미등원 안내</button>');
 // 형제: 같은 학부모 번호로 연결된 학생들 → 학부모 대화는 하나로 묶어 보여요 ("홍길동/길순 학부모님")
 const famSids=sid=>{let l;if(U.role==='teacher'){const ph=new Set((D.members||[]).filter(m=>m.sid===sid&&m.rel!=='student'&&m.phone).map(m=>m.phone));l=[...new Set([sid,...(D.members||[]).filter(m=>m.rel!=='student'&&ph.has(m.phone)).map(m=>m.sid)])]}else l=U.role==='parent'&&ME&&ME.sids?ME.sids.filter(x=>ME.rels[x]!=='student'):[sid];l=l.filter(x=>stu(x));if(!l.includes(sid)&&stu(sid))l.push(sid);return l.sort((a,b)=>stu(a).name.localeCompare(stu(b).name,'ko'))};
 const famLabel=(sid,suf)=>{suf=' '+(suf||'학부모님');const l=famSids(sid).map(x=>stu(x).name);if(l.length<2)return (l[0]||(stu(sid)||{}).name||'')+suf;return l[0]+'/'+l.slice(1).map(n=>n[0]===l[0][0]?n.slice(1):n).join('/')+suf};
@@ -73,6 +76,9 @@ const parKeys=sid=>{const f=famSids(sid);return PREL.filter(r=>(D.members||[]).s
 const stuKey=sid=>joinedM((D.members||[]).find(m=>m.sid===sid&&m.rel==='student'))?[sid+'|student']:[];
 // 학생·학부모가 지운 메시지(del)는 가족 화면에선 완전히 안 보이고, 원장님·부원장 화면에만 '삭제한 메시지'로 남아요
 const fthread=k=>famKeys(k).flatMap(x=>thread(x)).filter(m=>U.role==='teacher'||!m.del).sort((a,b)=>(a.ts||0)-(b.ts||0));
+// 원장님이 학부모님께 글을 쓰는 방: 그 관계(아버님·어머님)로 번호가 등록된 형제 중 이름순 첫째의 방 — 이름순 첫째에게 그 번호가 없으면 그분은 첫째 방을 못 읽어요. 등록된 형제가 없으면 이름순 첫째 (PC 관리자와 같은 규칙) · 읽을 때는 fthread가 형제 방을 모두 합쳐 보여 줘요
+// ① 재원 중인 형제만(전부 퇴원이면 전체) ② 그 관계로 앱에 가입한(joinedM) 형제 중 이름순 첫째 ③ 없으면 그 관계 번호가 등록된 첫째 ④ 없으면 이름순 첫째
+const famRoom=(sid,r)=>{const f0=famSids(sid);const live=f0.filter(x=>!stu(x).left);const f=live.length?live:f0;const pick=t=>f.find(x=>(D.members||[]).some(m=>m.sid===x&&m.rel===r&&t(m)));return (pick(joinedM)||pick(()=>true)||f[0]||sid)+'|'+r};
 const myKey=()=>U.me+'|'+(U.role==='parent'&&ME&&ME.rels&&PREL.includes(ME.rels[U.me])?ME.rels[U.me]:U.role);
 
 const IC={
@@ -101,7 +107,7 @@ function tabsFor(){
   const t={teacher:[['home','홈'],['stu','학생'],['att','출결'],['lead','진단'],...(isOwnerMe()?[['pay','납부']]:[]),['comm','소통']],
     student:[['home','홈'],['hw','숙제'],['log','내 진도'],['comm','소통']],
     parent:[['home','홈'],['att','출결'],['hw','숙제'],['log','학습기록'],['comm','소통']]}[U.role];
-  return t.map(([k,l])=>'<button data-tab="'+k+'" class="'+(U.tab===k?'on':'')+'">'+ic(k==='stu'?'users':k)+l+(k==='comm'&&c?'<span class="dot">'+c+'</span>':'')+(k==='lead'&&U.role==='teacher'&&leadN()?'<span class="dot">'+leadN()+'</span>':'')+(k==='pay'&&U.role==='teacher'&&payN()?'<span class="dot">'+payN()+'</span>':'')+(k==='att'&&U.role==='teacher'&&pending().length?'<span class="dot">'+pending().length+'</span>':'')+'</button>').join('');
+  return t.map(([k,l])=>'<button data-tab="'+k+'" class="'+(U.tab===k?'on':'')+'">'+ic(k==='stu'?'users':k)+l+(k==='comm'&&c?'<span class="dot">'+c+'</span>':'')+(k==='lead'&&U.role==='teacher'&&leadN()?'<span class="dot">'+leadN()+'</span>':'')+(k==='pay'&&U.role==='teacher'&&payDot()?'<span class="dot">'+payDot()+'</span>':'')+(k==='att'&&U.role==='teacher'&&pending().length?'<span class="dot">'+pending().length+'</span>':'')+'</button>').join('');
 }
 
 
@@ -268,11 +274,13 @@ const attGrp=(r,planned)=>r&&r.st!=='결석'?(r.out?0:1):!r&&planned?2:3;
 function dayPlan(day){
   const a=D.att[day]||{};const reg=regOf(day);const ex=((D.extra[day]||{}).sids||[]).filter(id=>stu(id)&&!(reg||[]).includes(id));
   const exSet=new Set(ex),regSet=new Set(reg||[]),absD=new Set(D.abs.filter(x=>x.date===day&&(!reg||regSet.has(x.sid)||exSet.has(x.sid))).map(x=>x.sid)); // 원래 안 오는 날의 미등원 일정·결석 통보는 표시하지 않음
-  const rk=x=>regSet.has(x.id)&&!(absD.has(x.id)&&!a[x.id])?3:exSet.has(x.id)?2:absD.has(x.id)?1:0;
+  const gone=id=>absD.has(id)&&!a[id]; // 결석 통보·미등원 일정이 있고 아직 안 온 학생은 예정에서 빼요 (정규·보충 모두, PC와 같게)
+  const rk=x=>regSet.has(x.id)&&!gone(x.id)?3:exSet.has(x.id)&&!gone(x.id)?2:absD.has(x.id)?1:0;
   // 하원함 → 등원함(수업 중) → 등원 예정 → 나머지(결석·예정 없음)
   const order=[...D.students].sort((x,y)=>(attGrp(a[x.id],rk(x)>=2)-attGrp(a[y.id],rk(y)>=2))||(rk(y)-rk(x))||(exSet.has(x.id)&&exSet.has(y.id)?ex.indexOf(x.id)-ex.indexOf(y.id):x.name.localeCompare(y.name,'ko')));
   const plan=!!reg;/* 정규 예정을 모르면 보충이 있어도 '전체 인원 기준' */const exp=D.students.filter(x=>rk(x)>=2);
   const tag=x=>{const r=a[x.id];const C=(t,c)=>'<span class="chip '+(c||'')+'">'+t+'</span>';
+    if(!r&&absD.has(x.id))return C(D.abs.some(y=>y.sid===x.id&&y.date===day&&y.grp)?'미등원 일정':'결석 통보','c-bad');
     if(exSet.has(x.id))return !r?C('보충 예정','c-pri'):r.st==='결석'?C('결석','c-bad'):r.out?C('완료','c-pri'):C('수업중','c-ok');
     if(r&&r.st==='결석')return C('결석','c-bad');if(r&&r.out)return C('완료','c-pri');if(r)return C('수업중','c-ok');
     if(absD.has(x.id))return C(D.abs.some(y=>y.sid===x.id&&y.date===day&&y.grp)?'미등원 일정':'결석 통보','c-bad');return regSet.has(x.id)?C('예정','c-warn'):C('없음')};
@@ -298,23 +306,23 @@ function tHome(){
   const extraIn=Math.max(0,present-expIn);const inL=D.students.filter(s=>a[s.id]&&a[s.id].st!=='결석');const allOut=present>0&&P.exp.every(x=>a[x.id])&&inL.every(s=>a[s.id].out);
   const kpiApp=()=>!D.attLoaded?'<div><b style="font-size:17px;color:#8a8fa3">…</b><span>출결 불러오는 중</span></div>':P.plan&&!P.exp.length&&!present?'<div><b style="font-size:17px;color:#8a8fa3">😴 수업 없음</b><span>오늘 예정된 수업이 없어요</span></div>'
     :allOut?'<div><b style="font-size:17px;color:#1a7f4b">✅ 수업 종료</b><span>'+present+'명 모두 하원</span></div>'
-    :'<div><b>'+(P.plan?present+'/'+(P.exp.length+extraIn):present+'/'+D.students.filter(x=>!(P.absD.has(x.id)&&!a[x.id])).length)+'</b><span>'+(P.plan?'예정 등원'+(P.ex.length?' (보충 '+P.ex.length+')':'')+(extraIn?' · 예정 외 '+extraIn:''):'등원')+'</span></div>';
+    :'<div><b>'+(P.plan?present+'/'+(P.exp.length+extraIn):present+'/'+D.students.filter(x=>!(P.absD.has(x.id)&&!a[x.id])).length)+'</b><span>'+(P.plan?'예정 등원'+(P.exp.some(x=>P.exSet.has(x.id))?' (보충 '+P.exp.filter(x=>P.exSet.has(x.id)).length+')':'')+(extraIn?' · 예정 외 '+extraIn:''):'등원')+'</span></div>';
   const notYet=P.exp.filter(x=>!a[x.id]);const rg=notYet.filter(x=>!P.exSet.has(x.id)),sp=notYet.filter(x=>P.exSet.has(x.id));
-  const cand=D.students.filter(x=>P.rk(x)<2&&!(a[x.id]&&a[x.id].st!=='결석'));
+  const cand=D.students.filter(x=>P.rk(x)<2&&!P.exSet.has(x.id)&&!(a[x.id]&&a[x.id].st!=='결석'));
   const toCheck=D.hw.filter(h=>h.st==='done');const hwOpen=D.hw.filter(h=>h.st==='todo'&&stu(h.sid)&&!stu(h.sid).left),hwLate=hwOpen.filter(h=>h.due<TODAY).length;
-  const inB=x=>' <button class="btn sm" style="padding:2px 8px" data-act="forceIn" data-id="'+x.id+'">등원</button>';
-  const notYetH=notYet.length?'<div class="card"><h3>'+(day<off(0)?'오지 않은 학생':'아직 안 온 학생')+' <small>'+notYet.length+'명</small></h3><div>'+rg.map(x=>'<b>'+esc(x.name)+'</b>'+inB(x)+noshowBtn(x,day)).join(' · ')+(sp.length?(rg.length?' &nbsp; ':'')+'<span class="chip c-pri">보충</span> '+sp.map(x=>'<b>'+esc(x.name)+'</b>'+inB(x)+noshowBtn(x,day)+' <button class="btn sm ghost" style="padding:2px 8px" data-act="exRm" data-id="'+x.id+'">×</button>').join(' · '):'')+'</div></div>':'';
+  const inB=x=>' <button class="btn sm tp" data-act="forceIn" data-id="'+x.id+'">등원</button>';
+  const notYetH=notYet.length?'<div class="card"><h3>'+(day<off(0)?'오지 않은 학생':'아직 안 온 학생')+' <small>'+notYet.length+'명</small></h3><div>'+rg.map(x=>'<b>'+esc(x.name)+'</b>'+inB(x)+noshowBtn(x,day)).join(' · ')+(sp.length?(rg.length?' &nbsp; ':'')+'<span class="chip c-pri">보충</span> '+sp.map(x=>'<b>'+esc(x.name)+'</b>'+inB(x)+noshowBtn(x,day)+' <button class="btn sm ghost tp" data-act="exRm" data-id="'+x.id+'">×</button>').join(' · '):'')+'</div></div>':'';
   const pushLine=pushCard()?'<div class="card slim"><span>🔔 이 폰은 알림이 꺼져 있어요</span><button class="btn sm" data-act="page" data-v="set">켜기</button><button class="btn sm ghost" data-act="pushHide">나중에</button></div>':'';
   // ① 할 일: 지금 처리할 게 있을 때만 한 상자에
   const todo=[((D.calls||[]).filter(callOpen).length?'<div class="card hl"><h3>📞 전화 상담 요청 '+D.calls.filter(callOpen).length+'</h3>'+callsHtml(D.calls.filter(callOpen),{attr:'data-act',sm:'sm',esc,fmtD,fmtP})+'</div>':''),(isOwnerMe()&&stPending().length?'<div class="card" style="border-color:var(--warn)"><h3>부원장 가입 승인 <small>'+stPending().length+'건</small></h3>'+staffRows().replace(/<div class="row"/g,'<div class="row"')+'</div>':''),(mPending().length?'<div class="card" style="border-color:var(--warn)"><h3>가입 승인 대기 <small>'+mPending().length+'건</small></h3>'+mReqRows()+'</div>':''),
     pending().length?'<div class="card"><h3>등원 승인 대기 <small>'+pending().length+'건</small></h3>'+reqRows()+'</div>':'',
-    lateCardApp(day),notYetH,(()=>{const ol=inL.filter(s=>!a[s.id].out&&loggedOn(s.id,day));return ol.length?'<div class="card hl"><h3>하원 안 누른 학생 <small>'+ol.length+'명</small></h3><div>'+ol.map(s=>'<b>'+esc(s.name)+'</b> <span class="sub">등원 '+esc(a[s.id].at||'')+'</span> <button class="btn sm" style="padding:2px 8px" data-act="tOut" data-id="'+s.id+'" data-v="'+day+'">하원</button>').join(' · ')+'</div></div>':''})(),(isOwnerMe()&&(D.apply||[]).length?'<div class="card" style="border-color:var(--acc)"><h3>신규 등록 신청 <small>'+D.apply.length+'건</small></h3>'+D.apply.map(a=>'<div class="row"><div class="grow"><div class="nm">'+esc(a.name)+' <small class="sub">'+esc(a.school)+' '+esc(a.grade)+'</small></div><div class="sub">'+esc(a.memo||'')+'</div></div></div>').join('')+'<p class="sub" style="margin:8px 0 0">PC 관리자 › 학생 관리에서 [승인]을 누르면 등록이 한 번에 끝나요.</p></div>':''),absTeacherCard(),mealCardApp(),
+    lateCardApp(day),notYetH,(()=>{const ol=inL.filter(s=>!a[s.id].out&&loggedOn(s.id,day));return ol.length?'<div class="card hl"><h3>하원 안 누른 학생 <small>'+ol.length+'명</small></h3><div>'+ol.map(s=>'<b>'+esc(s.name)+'</b> <span class="sub">등원 '+esc(a[s.id].at||'')+'</span> <button class="btn sm tp" data-act="tOut" data-id="'+s.id+'" data-v="'+day+'">하원</button>').join(' · ')+'</div></div>':''})(),(isOwnerMe()&&(D.apply||[]).length?'<div class="card" style="border-color:var(--acc)"><h3>신규 등록 신청 <small>'+D.apply.length+'건</small></h3>'+D.apply.map(a=>'<div class="row"><div class="grow"><div class="nm">'+esc(a.name)+' <small class="sub">'+esc(a.school)+' '+esc(a.grade)+'</small></div><div class="sub">'+esc(a.memo||'')+'</div></div></div>').join('')+'<p class="sub" style="margin:8px 0 0">PC 관리자 › 학생 관리에서 [승인]을 누르면 등록이 한 번에 끝나요.</p></div>':''),absTeacherCard(),mealCardApp(),
     leadHomeCard()].filter(Boolean);
   const chips=P.order.filter(s=>!P.plan||P.rk(s)>0||a[s.id]).map(s=>'<span class="sb1" data-act="stuOpen" data-id="'+s.id+'" style="cursor:pointer"><b>'+esc(s.name)+'</b>'+(a[s.id]?attChip(a[s.id]):P.plan||P.exSet.has(s.id)?P.tag(s):attChip(a[s.id]))+(loggedOn(s.id,day)?'<i class="lgok">기록✓</i>':'')+'</span>').join('');
   const rest=P.plan?P.order.filter(s=>P.rk(s)===0&&!a[s.id]).length:0;
   return header(TNAME(),fmtD(day)+(day!==off(0)&&!U.dayPick?' · 모두 하원해서 다음 날 기준':''))+'<div class="body">'+pushLine+
   (todo.length?'<div class="todo"><h3>할 일 <span class="cnt">'+todo.length+'</span><span class="tsum">'+esc(todoSum(todo))+'</span></h3>'+todo.join('')+'</div>':(D.attLoaded?'<p class="todo0">✅ 지금 처리할 일이 없어요</p>':''))+
-  '<div class="stats">'+kpiApp()+'<div data-act="go" data-tab="lead" style="cursor:pointer"><b>'+leadN()+'</b><span>진단·상담 할 일</span></div>'+(isOwnerMe()?'<div data-act="go" data-tab="pay" style="cursor:pointer"><b'+(payN()?' style="color:var(--bad)"':'')+'>'+payN()+'</b><span>미납 학생</span></div>':'')+'<div data-act="go" data-tab="comm" style="cursor:pointer"><b>'+unreadTeacher()+'</b><span>새 메시지</span></div></div>'+
+  '<div class="stats">'+kpiApp()+'<div data-act="go" data-tab="lead" style="cursor:pointer"><b>'+leadN()+'</b><span>진단·상담 할 일</span></div>'+(isOwnerMe()?(()=>{const c=billYm(),pre=payPre(c),n=payN(),o=pre?payUn(ymPrev(c)):0;return '<div data-act="go" data-tab="pay" style="cursor:pointer"><b'+(n&&!pre?' style="color:var(--bad)"':'')+'>'+n+'</b><span>'+(pre?moA(c)+' 납부 전':'미납 학생')+(o?' · <em style="font-style:normal;font-weight:700;color:var(--bad)">'+moA(ymPrev(c))+' 미납 '+o+'</em>':'')+'</span></div>'})():'')+'<div data-act="go" data-tab="comm" style="cursor:pointer"><b>'+unreadTeacher()+'</b><span>새 메시지</span></div></div>'+
   (P.ev.length?'<div class="card"'+(P.ev.some(e=>evKind(e)==='off')?' style="border-color:var(--acc)"':'')+'><h3>일정</h3>'+P.ev.map(e=>examRow(e,false)).join('')+'</div>':'')+
   '<div class="card"><h3>출결 <button class="btn sm ghost" data-act="go" data-tab="att">자세히 ›</button></h3>'+dayNav(day)+
   (cand.length?'<div style="display:flex;gap:6px;margin-bottom:10px"><select id="exSel" style="flex:1;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--soft);color:var(--ink);min-height:40px"><option value="">보충 올 학생 선택</option>'+cand.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')+'</select><button class="btn sm" data-act="exAdd">+ 보충</button></div>':'')+
@@ -399,18 +407,32 @@ function tLead(){
 
 /* ---------- 납부 확인 (원장님 폰: 이번 청구 달 미납 보고 바로 체크) ---------- */
 const PAYK_A={fee:'paidFee',meal:'paidMeal',book:'paidBook'};
-function payList(){const ym=billYm();if(!D.finAll||!D.fin)return null;return {ym,has:!!D.fin[ym],list:computeBills({fin:D.finAll,settings:D.finSetAll,students:D.students,ym}).map(x=>({...x.data,st:stu(x.data.sid)})).filter(x=>x.st&&x.items.length)}}
-const payN=()=>{const p=payList();return p&&p.has?p.list.filter(x=>x.items.some(i=>!i.paid)).length:0};
+// 볼 수 있는 달: 이번 청구 달(말일부터는 다음 달)과 그 앞 달 · 금액 계산은 bills.js computeBills 그대로
+// 납부 기한은 그 달 4일 → 아직 기한 전인 달은 '미납'이 아니라 '납부 전'
+const payYms=()=>{const c=billYm();return [ymPrev(c),c]};
+const payYm=()=>payYms().includes(U.payYm)?U.payYm:billYm();
+const payPre=ym=>ds(new Date())<=ym+'-04';
+const payWord=ym=>payPre(ym)?'납부 전':'미납';
+const moA=ym=>(+ym.slice(5))+'월';
+// 앞 달은 그 달 정산이 있을 때만 (없으면 다른 달 금액을 베껴 보여 주지 않아요)
+function payList(ym){ym=ym||billYm();if(!D.finAll||!D.fin)return null;const has=!!D.fin[ym];return {ym,has,list:has||ym===billYm()?computeBills({fin:D.finAll,settings:D.finSetAll,students:D.students,ym}).map(x=>({...x.data,st:stu(x.data.sid)})).filter(x=>x.st&&x.items.length):[]}}
+const payUn=ym=>{const p=payList(ym);return p&&p.has?p.list.filter(x=>x.items.some(i=>!i.paid)).length:0};
+const payN=()=>payUn(billYm());
+// 납부 탭 숫자: 기한 전에는 앞 달에 아직 안 낸 학생 수(진짜 미납), 기한이 지나면 이번 청구 달 미납
+const payDot=()=>payPre(billYm())?payUn(ymPrev(billYm())):payN();
 function tPay(){
-  const p=payList();if(!p)return header('납부 확인','')+'<div class="body"><div class="empty">불러오는 중…</div></div>';
-  const m=+p.ym.slice(5);const all=U.payAll;
+  const ym=payYm();const p=payList(ym);if(!p)return header('납부 확인','')+'<div class="body"><div class="empty">불러오는 중…</div></div>';
+  const m=+p.ym.slice(5);const all=U.payAll;const cur=ym===billYm(),pre=payPre(ym),pw=payWord(ym);
+  const months='<div class="pills">'+payYms().map(y=>'<button data-act="payYm" data-v="'+y+'" class="'+(y===ym?'on':'')+'">'+moA(y)+' 청구'+(payUn(y)?' · '+payWord(y)+' '+payUn(y):'')+'</button>').join('')+'</div>';
+  if(!p.has&&!cur)return header('납부 확인',m+'월 청구 · 결제선생에서 들어온 것 체크')+'<div class="body">'+months+'<div class="card"><h3>'+m+'월 정산이 없어요</h3><p class="sub" style="margin:0">'+m+'월 정산을 만든 적이 없어서 보여 줄 납부 내역이 없어요.</p></div></div>';
   const un=p.list.filter(x=>x.items.some(i=>!i.paid));const sum=un.reduce((a,x)=>a+x.items.filter(i=>!i.paid).reduce((b,i)=>b+i.amt,0),0);
   const rows=(all?p.list:un).sort((a,b)=>a.st.name.localeCompare(b.st.name,'ko'));
-  return header('납부 확인',m+'월 청구 · 결제선생에서 들어온 것 체크')+'<div class="body">'+
+  return header('납부 확인',m+'월 청구 · 결제선생에서 들어온 것 체크')+'<div class="body">'+months+
+    (pre?'<p class="sub" style="margin:0 0 10px">'+m+'월분은 '+m+'월 4일까지 내는 돈이라 아직 미납이 아니에요.</p>':'')+
     (!p.has?'<div class="card" style="border-color:var(--warn)"><h3>'+m+'월 정산이 아직 없어요</h3><p class="sub" style="margin:0">PC 관리자 › 정산에서 '+m+'월을 만들면 여기서 납부 체크를 할 수 있어요. 아래는 지난달 기준 예상 금액이에요.</p></div>':'')+
-    '<div class="stats"><div><b>'+un.length+'<small style="font-size:13px;color:var(--sub);margin-left:4px">/ '+p.list.length+'명</small></b><span>미납</span></div><div><b style="font-size:18px">'+wonA(sum)+'</b><span>미납 합계(원)</span></div></div>'+
-    '<div class="pills"><button data-act="payAll" data-v="0" class="'+(all?'':'on')+'">미납만</button><button data-act="payAll" data-v="1" class="'+(all?'on':'')+'">전체</button></div>'+
-    (rows.length?rows.map(x=>'<div class="card"><h3 style="margin-bottom:6px">'+esc(x.st.name)+' <small>'+wonA(x.total)+'원</small></h3><div class="btnrow">'+x.items.map(i=>'<button class="paytg'+(i.paid?' on':'')+'" data-act="payTg" data-id="'+x.sid+'" data-v="'+i.k+'"'+(p.has?'':' disabled')+'><b>'+(i.paid?'✓ ':'')+i.l+'</b><span>'+esc(i.sub)+' · '+wonA(i.amt)+'원</span>'+(i.paid?'<small>'+esc(String(i.paid).slice(5).replace('-','/'))+' 납부</small>':'<small>미납</small>')+'</button>').join('')+'</div></div>').join(''):'<p class="todo0">✅ '+m+'월 미납이 없어요</p>')+
+    '<div class="stats"><div><b>'+un.length+'<small style="font-size:13px;color:var(--sub);margin-left:4px">/ '+p.list.length+'명</small></b><span>'+pw+'</span></div><div><b style="font-size:18px">'+wonA(sum)+'</b><span>'+pw+' 합계(원)</span></div></div>'+
+    '<div class="pills"><button data-act="payAll" data-v="0" class="'+(all?'':'on')+'">'+pw+'만</button><button data-act="payAll" data-v="1" class="'+(all?'on':'')+'">전체</button></div>'+
+    (rows.length?rows.map(x=>'<div class="card"><h3 style="margin-bottom:6px">'+esc(x.st.name)+' <small>'+wonA(x.total)+'원</small></h3><div class="btnrow">'+x.items.map(i=>'<button class="paytg'+(i.paid?' on':'')+'" data-act="payTg" data-id="'+x.sid+'" data-v="'+i.k+'" data-ym="'+ym+'"'+(!i.paid&&pre?' style="border-color:var(--line);background:var(--scr)"':'')+(p.has?'':' disabled')+'><b>'+(i.paid?'✓ ':'')+i.l+'</b><span>'+esc(i.sub)+' · '+wonA(i.amt)+'원</span>'+(i.paid?'<small>'+esc(String(i.paid).slice(5).replace('-','/'))+' 납부</small>':'<small'+(pre?' style="color:var(--sub)"':'')+'>'+pw+'</small>')+'</button>').join('')+'</div></div>').join(''):'<p class="todo0">✅ '+(p.list.length?(pre?m+'월분은 모두 납부했어요':m+'월 미납이 없어요'):m+'월 청구가 없어요')+'</p>')+
     '<p class="sub" style="text-align:center">할인·금액 수정과 식대·교재비 입력은 PC 정산에서 해요</p></div>';
 }
 
@@ -482,8 +504,8 @@ function checkCard(s){
   else if(!r&&U.wifiState==='checking')m='<p style="margin:0">교습소 와이파이 확인 중...</p>';
   else if(!r)m='<p class="sub" style="margin:0 0 10px">'+(wifiOn()?'교습소 와이파이에 연결돼 있으면 앱을 열거나 버튼을 누를 때 바로 등원돼요. 와이파이가 아니면 원장님 승인 요청으로 가요.':'교습소에 도착하면 눌러 주세요 · 원장님이 승인하면 등원이 기록돼요')+'</p><button class="btn" style="width:100%;min-height:52px;font-size:17px" data-act="checkin">등원하기</button>';
   else if(r.st==='결석')m='<p style="margin:0">오늘은 결석으로 처리되었어요.</p>';
-  else if(r.out)m='<p style="margin:0">오늘 수업 끝! 수고했어요.</p>';
-  else m='<p class="sub" style="margin:0 0 10px">'+(lg?'원장님이 오늘 학습 정리를 올렸어요. 하원 체크를 해주세요.':'원장님이 오늘 학습 정리를 올리면 하원할 수 있어요.')+'</p><button class="btn" style="width:100%;min-height:52px;font-size:17px" data-act="checkout"'+(lg?'':' disabled')+'>'+(lg?'하원 체크':'하원 잠김 · 학습 정리 대기')+'</button>';
+  else if(r.out)m=U.outBusy?'<p style="margin:0 0 4px;font-weight:700">학부모님께 알림 보내는 중…</p><p class="sub" style="margin:0">'+(navigator.onLine===false?'인터넷이 연결되면 바로 보내요. 앱을 닫아도 다음에 열 때 이어서 보내요.':'화면을 끄지 말고 잠시만 기다려 주세요.')+'</p>':'<p style="margin:0">오늘 수업 끝! 수고했어요.</p>';
+  else m='<p class="sub" style="margin:0 0 10px">'+(lg?'원장님이 오늘 학습 정리를 올렸어요. 하원 체크를 해주세요.':'원장님이 오늘 학습 정리를 올리면 하원할 수 있어요.')+'</p><button class="btn" style="width:100%;min-height:52px;font-size:17px" data-act="checkout"'+(lg&&!U.outBusy?'':' disabled')+'>'+(U.outBusy?'하원 처리 중…':lg?'하원 체크':'하원 잠김 · 학습 정리 대기')+'</button>';
   return '<div class="card"><h3>오늘 등·하원 '+attChip(r)+'</h3>'+m+'</div>';
 }
 
@@ -530,7 +552,7 @@ function tComm(){
     // 닫은 대화: 목록에서만 숨겨요(내용은 그대로). [+ 새 대화 시작]에서 다시 열거나, 상대가 새 메시지를 보내면 다시 나타나요
     const hidT=k=>(D.hid||{})[k]||0;const isHid=i=>hidT(i.k)&&!fthread(i.k).some(m=>m.f==='o'&&(m.ts||0)>hidT(i.k));
     const nameK=k=>{const [sd,rr]=k.split('|');return rr!=='student'?famLabel(sd,REL[rr]):stu(sd).name+' 학생'};const empty=items.filter(i=>!i.last||isHid(i));const isP=i=>i.k.split('|')[1]!=='student';const mf=U.mf||'all';const allS=items.filter(i=>i.last&&!isHid(i));const pL=allS.filter(isP),sL=allS.filter(i=>!isP(i));const shown=mf==='parent'?pL:mf==='student'?sL:allS;const unOf=l=>l.reduce((a,i)=>a+i.un,0);const og=(lab,l)=>l.length?'<optgroup label="'+lab+'">'+l.map(i=>'<option value="'+esc(i.k)+'">'+esc(nameK(i.k))+'</option>').join('')+'</optgroup>':'';
-    inner=unreadMineCard()+(empty.length?'<select id="newChat" style="width:100%;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--soft);color:var(--ink);font-size:15px"><option value="">+ 새 대화 시작…</option>'+og('학부모',empty.filter(isP))+og('학생',empty.filter(i=>!isP(i)))+'</select>':'')+(allS.length?'<div class="pills">'+[['all','전체',allS],['parent','👪 학부모',pL],['student','🎒 학생',sL]].map(([v,lab,l])=>'<button data-act="mf" data-v="'+v+'" class="'+(mf===v?'on':'')+'">'+lab+' '+l.length+(unOf(l)?' · '+unOf(l):'')+'</button>').join('')+'</div>':'')+(shown.length?'':'<div class="empty">'+(allS.length?'이쪽 대화가 없어요':D.msgLoaded?'아직 대화가 없어요':'대화를 불러오는 중…')+'</div>')+'<div class="card"'+(shown.length?'':' hidden')+'>'+shown.map(i=>{const [sid,r]=i.k.split('|');const s=stu(sid);return '<button class="thr" data-act="open" data-k="'+i.k+'"><div class="av'+(r!=='student'?' p':'')+'">'+(r!=='student'?esc(REL[r]?REL[r].slice(0,2):'학부'):esc(s.name.slice(-2)))+'</div><div class="grow" style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:6px"><span class="nm">'+esc(r!=='student'?famLabel(sid,REL[r]):s.name+' 학생')+'</span><span class="sub">'+(i.last?esc(i.last.at.slice(5)):'')+'</span></div><div class="sub ell">'+(i.last?esc((i.last.del?'(삭제됨) ':'')+i.last.t):'대화를 시작해 보세요')+'</div></div>'+(i.un?'<span class="dot" style="position:static">'+i.un+'</span>':'')+'<span data-act="hideTh" data-k="'+i.k+'" title="목록에서 닫기 (대화 내용은 남아요)" style="padding:6px 4px 6px 8px;color:var(--mut);font-size:18px;line-height:1">×</span></button>'}).join('')+'</div>';
+    inner=unreadMineCard()+(empty.length?'<select id="newChat" style="width:100%;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--soft);color:var(--ink);font-size:15px"><option value="">+ 새 대화 시작…</option>'+og('학부모',empty.filter(isP))+og('학생',empty.filter(i=>!isP(i)))+'</select>':'')+(allS.length?'<div class="pills">'+[['all','전체',allS],['parent','👪 학부모',pL],['student','🎒 학생',sL]].map(([v,lab,l])=>'<button data-act="mf" data-v="'+v+'" class="'+(mf===v?'on':'')+'">'+lab+' '+l.length+(unOf(l)?' · '+unOf(l):'')+'</button>').join('')+'</div>':'')+(shown.length?'':'<div class="empty">'+(allS.length?'이쪽 대화가 없어요':D.msgLoaded?'아직 대화가 없어요':'대화를 불러오는 중…')+'</div>')+'<div class="card"'+(shown.length?'':' hidden')+'>'+shown.map(i=>{const [sid,r]=i.k.split('|');const s=stu(sid);return '<button class="thr" data-act="open" data-k="'+i.k+'"><div class="av'+(r!=='student'?' p':'')+'">'+(r!=='student'?esc(REL[r]?REL[r].slice(0,2):'학부'):esc(s.name.slice(-2)))+'</div><div class="grow" style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:6px"><span class="nm">'+esc(r!=='student'?famLabel(sid,REL[r]):s.name+' 학생')+'</span><span class="sub">'+(i.last?esc(i.last.at.slice(5)):'')+'</span></div><div class="sub ell">'+(i.last?esc((i.last.del?'(삭제됨) ':'')+i.last.t):'대화를 시작해 보세요')+'</div></div>'+(i.un?'<span class="dot" style="position:static">'+i.un+'</span>':'')+'<span data-act="hideTh" data-k="'+i.k+'" title="목록에서 닫기 (대화 내용은 남아요)" style="padding:11px 10px 11px 14px;margin:-5px -6px -5px 0;color:var(--mut);font-size:18px;line-height:1">×</span></button>'}).join('')+'</div>';
   }
   return header('소통','학생·학부모 메시지와 소식')+'<div class="body">'+commTabs()+inner+'</div>';
 }
@@ -547,7 +569,7 @@ async function bankLoadA(){ // 문제은행 목록(취약점·현황 보기용) 
   U.bankBusy=true;render();
   try{const get=p=>fetch(BANK_API+p+'?ref=main',{cache:'no-store',headers:{Authorization:'Bearer '+D.bankTok,Accept:'application/vnd.github.raw+json'}}).then(r=>{if(!r.ok)throw new Error('GitHub '+r.status);return r.json()});
     const [idx,tax]=await Promise.all([get('index.json'),get('taxonomy.json')]);D.bankIdx=idx.filter(q=>!q.dup_of);D.bankTax=tax.units||{}}
-  catch(e){toast('문제은행을 불러오지 못했어요 ('+e.message+')')}
+  catch(e){console.warn('bank',e);toast('문제은행을 불러오지 못했어요. '+(/GitHub 40[13]/.test(e.message||'')?'PC [문제은행]에서 접근 키를 다시 설정해 주세요.':/GitHub/.test(e.message||'')?'잠시 후 다시 눌러 주세요.':'인터넷 연결을 확인해 주세요.'))}
   U.bankBusy=false;render();
 }
 const SEMN={'M1-1':'중1-1','M1-2':'중1-2','M2-1':'중2-1','M2-2':'중2-2','M3-1':'중3-1','M3-2':'중3-2'};
@@ -561,7 +583,7 @@ function weakA(sid){
 const stuBadges=s=>{const un=['mother','father','student'].reduce((a,r)=>a+fthread(s.id+'|'+r).filter(m=>m.f==='o'&&!m.r).length,0);
   const hw=D.hw.filter(h=>h.sid===s.id&&h.st==='done').length;const late=D.hw.filter(h=>h.sid===s.id&&h.st==='todo'&&h.due<TODAY).length;
   const p=isOwnerMe()&&payList();const unpaid=p&&p.has&&p.list.some(x=>x.sid===s.id&&x.items.some(i=>!i.paid));
-  return (un?'<span class="chip c-bad">💬 '+un+'</span>':'')+(hw?'<span class="chip c-pri">숙제 확인 '+hw+'</span>':'')+(late?'<span class="chip c-warn">숙제 지남 '+late+'</span>':'')+(unpaid?'<span class="chip c-bad">미납</span>':'')};
+  return (un?'<span class="chip c-bad">💬 '+un+'</span>':'')+(hw?'<span class="chip c-pri">숙제 확인 '+hw+'</span>':'')+(late?'<span class="chip c-warn">숙제 지남 '+late+'</span>':'')+(unpaid?(payPre(p.ym)?'<span class="chip">납부 전</span>':'<span class="chip c-bad">미납</span>'):'')};
 function tStu(){
   if(U.stuD&&stu(U.stuD))return stuDetail(stu(U.stuD));
   const a=D.att[TODAY]||{};const ex=new Set(dayPlan(TODAY).exp.map(x=>x.id));const list=D.students.filter(s=>!s.left).sort((x,y)=>(attGrp(a[x.id],ex.has(x.id))-attGrp(a[y.id],ex.has(y.id)))||(x.grade||'').localeCompare(y.grade||'','ko')||x.name.localeCompare(y.name,'ko'));
@@ -595,7 +617,7 @@ function stuDetail(s){
   const weak=!own?'':!D.bankIdx?'<button class="btn sm ghost" data-act="bankLoadA"'+(U.bankBusy?' disabled':'')+'>'+(U.bankBusy?'불러오는 중…':'취약 단원·유형 보기')+'</button>':!W||!W.tot?'<p class="sub" style="margin:0">아직 채점한 출제 문제가 없어요</p>':'<p class="sub" style="margin:0 0 6px">채점한 '+W.tot+'문항 중 '+W.bad+'개 틀림</p>'+W.list.slice(0,8).map(x=>'<div class="row"><div class="grow"><div class="nm" style="font-size:13px">'+esc(x.u)+'</div><div class="sub">'+esc(x.t||'')+'</div></div><span class="chip '+(x.w/x.n>=0.5?'c-bad':'c-warn')+'">'+x.w+'/'+x.n+'</span></div>').join('')+'<p class="sub" style="margin:8px 0 0">맞춤 문제 출제는 PC [문제 출제]에서 해요</p>';
   // 납부
   const p=own&&payList();const bill=p&&p.list.find(x=>x.sid===s.id);
-  const pay=!own?'':!p?'<p class="sub" style="margin:0">불러오는 중…</p>':!bill?'<p class="sub" style="margin:0">'+(+p.ym.slice(5))+'월 청구가 없어요</p>':'<div class="sub" style="margin-bottom:6px">'+(+p.ym.slice(5))+'월 · '+wonA(bill.total)+'원</div><div class="btnrow">'+bill.items.map(i=>'<button class="paytg'+(i.paid?' on':'')+'" data-act="payTg" data-id="'+s.id+'" data-v="'+i.k+'"'+(p.has?'':' disabled')+'><b>'+(i.paid?'✓ ':'')+esc(i.l)+'</b><span>'+esc(i.sub||'')+' · '+wonA(i.amt)+'원</span><small>'+(i.paid?esc(String(i.paid).slice(5).replace('-','/'))+' 납부':'미납')+'</small></button>').join('')+'</div>';
+  const pay=!own?'':!p?'<p class="sub" style="margin:0">불러오는 중…</p>':!bill?'<p class="sub" style="margin:0">'+(+p.ym.slice(5))+'월 청구가 없어요</p>':'<div class="sub" style="margin-bottom:6px">'+(+p.ym.slice(5))+'월 · '+wonA(bill.total)+'원</div><div class="btnrow">'+bill.items.map(i=>'<button class="paytg'+(i.paid?' on':'')+'" data-act="payTg" data-id="'+s.id+'" data-v="'+i.k+'"'+(p.has?'':' disabled')+'><b>'+(i.paid?'✓ ':'')+esc(i.l)+'</b><span>'+esc(i.sub||'')+' · '+wonA(i.amt)+'원</span><small'+(!i.paid&&payPre(p.ym)?' style="color:var(--sub)"':'')+'>'+(i.paid?esc(String(i.paid).slice(5).replace('-','/'))+' 납부':payWord(p.ym))+'</small></button>').join('')+'</div>';
   return header(s.name,[s.grade,s.school].filter(Boolean).join(' · '),true).replace('<div class="hdr">','<div class="hdr chat">')+'<div class="body">'+
     '<div class="card"><div class="btnrow">'+(talk||'<span class="sub">연결된 앱 계정이 없어요</span>')+'</div>'+(lastMsg?'<div style="margin-top:8px">'+lastMsg+'</div>':'')+'</div>'+
     '<div class="card"><h3>오늘 '+attChip(r)+' <small>'+esc(line)+'</small></h3><div class="btnrow">'+act+'</div><p class="sub" style="margin:8px 0 0">최근 4주 등원 '+c[0]+' · 결석 '+c[1]+'</p></div>'+
@@ -612,7 +634,7 @@ function stuDetail(s){
 function pcView(){
   const own=isOwnerMe();const p=own&&payList();
   const fin=!p?'<p class="sub" style="margin:0">불러오는 중…</p>':(()=>{const tot=p.list.reduce((a,x)=>a+x.total,0),un=p.list.filter(x=>x.items.some(i=>!i.paid)),uns=un.reduce((a,x)=>a+x.items.filter(i=>!i.paid).reduce((b,i)=>b+i.amt,0),0);
-    return '<div class="stats"><div><b style="font-size:18px">'+wonA(tot)+'</b><span>'+(+p.ym.slice(5))+'월 청구(원)</span></div><div><b style="font-size:18px">'+wonA(tot-uns)+'</b><span>납부</span></div><div data-act="go" data-tab="pay" style="cursor:pointer"><b style="color:var(--bad)">'+un.length+'</b><span>미납 학생 ›</span></div></div>'+(p.has?'':'<p class="sub" style="margin:0">'+(+p.ym.slice(5))+'월 정산은 아직 PC에서 안 만들었어요(예상 금액)</p>')})();
+    return '<div class="stats"><div><b style="font-size:18px">'+wonA(tot)+'</b><span>'+(+p.ym.slice(5))+'월 청구(원)</span></div><div><b style="font-size:18px">'+wonA(tot-uns)+'</b><span>납부</span></div><div data-act="go" data-tab="pay" style="cursor:pointer"><b'+(payPre(p.ym)?'':' style="color:var(--bad)"')+'>'+un.length+'</b><span>'+payWord(p.ym)+' 학생 ›</span></div></div>'+(p.has?'':'<p class="sub" style="margin:0">'+(+p.ym.slice(5))+'월 정산은 아직 PC에서 안 만들었어요(예상 금액)</p>')})();
   const sets=(D.drSets||[]).slice().sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,12);
   const dr=sets.length?sets.map(x=>{const rs=(D.drRes||[]).filter(r=>r.set===x.id);return '<div class="row"><div class="grow"><div class="nm" style="font-size:14px">'+esc(x.title||'출제')+'</div><div class="sub">'+esc(x.date||'')+' · '+(x.qids||[]).length+'문항 · '+esc((x.sids||[]).map(id=>(stu(id)||{}).name||'').filter(Boolean).join(', '))+'</div></div>'+(x.pending?'<span class="chip">처리 대기</span>':'<span class="chip '+(rs.length>=(x.sids||[]).length?'c-ok':'c-warn')+'">채점 '+rs.length+'/'+(x.sids||[]).length+'</span>')+'</div>'}).join(''):'<p class="sub" style="margin:0">출제한 문제가 없어요</p>';
   const B=D.bankIdx;const bank=!B?'<button class="btn sm ghost" data-act="bankLoadA"'+(U.bankBusy?' disabled':'')+'>'+(U.bankBusy?'불러오는 중…':'문제은행 현황 불러오기')+'</button>':(()=>{const n=k=>B.filter(k).length;
@@ -700,7 +722,7 @@ function hwSubSheet(){
   return '<div class="sheetbg" data-act="'+(U.busy?'noop':'close')+'"><form class="sheet" id="hwSubF"><h3>숙제 제출 <small class="sub" style="font-weight:400">'+esc(h.title)+'</small></h3>'+
     (h.redo?'<p class="sub" style="color:var(--bad);margin:0 0 8px">↩ 원장님: '+esc(h.redo.c||'다시 해서 제출해 주세요')+'</p>':'')+
     '<p class="sub" style="margin:0 0 10px">푼 페이지를 사진으로 찍어 올려 주세요 (최대 '+HW_MAX+'장). 찍으면 <b>스캔한 것처럼</b> 반듯하고 깨끗하게 바꿔서 보내요. 원장님이 확인하면 사진은 서버에서 지워져요.</p>'+
-    (n?'<div class="bimgs" style="margin-bottom:8px">'+o.urls.map((u,i)=>'<span class="bth" style="position:relative"><img src="'+u+'" alt=""><button type="button" data-act="hwRm" data-v="'+i+'" style="position:absolute;top:2px;right:2px;background:#000a;color:#fff;border:0;border-radius:99px;width:24px;height:24px;font-size:14px">✕</button></span>').join('')+'</div>':'')+
+    (n?'<div class="bimgs" style="margin-bottom:8px">'+o.urls.map((u,i)=>'<span class="bth" style="position:relative"><img src="'+u+'" alt=""><button type="button" data-act="hwRm" data-v="'+i+'" aria-label="사진 빼기" style="position:absolute;top:0;right:0;width:40px;height:40px;padding:2px;border:0;background:none;display:flex;justify-content:flex-end;align-items:flex-start;cursor:pointer"><span style="background:#000a;color:#fff;border-radius:99px;width:24px;height:24px;font-size:14px;line-height:24px;text-align:center;pointer-events:none">✕</span></button></span>').join('')+'</div>':'')+
     (n<HW_MAX?'<div style="display:grid;grid-template-columns:1.3fr 1fr;gap:8px"><button type="button" class="btn" data-act="hwPick" data-v="cam">📷 '+(n?'한 장 더 찍기':'사진 찍기')+'</button><button type="button" class="btn ghost" data-act="hwPick" data-v="alb">🖼 앨범에서</button></div>':'')+
     '<label class="f" style="margin-top:10px"><span>원장님께 한마디 (선택)</span><input id="hwNote" maxlength="200" placeholder="예: 7번 모르겠어요" value="'+esc(o.note||'')+'"></label>'+
     '<div class="acts"><button type="button" class="btn ghost" data-act="close"'+(U.busy?' disabled':'')+'>취소</button><button class="btn" type="submit"'+(!n||U.busy?' disabled':'')+'>'+(U.busy?esc(U.busy===true?'올리는 중…':U.busy):'사진 '+n+'장 제출하기')+'</button></div></form></div>';
@@ -760,9 +782,9 @@ function sheetHtml(){
     const ed=U.bEdit&&D.notices.find(n=>n.id===U.bEdit);const qk=ed?(U.bKeep||[]):[];const ql=U.bl||[];h='<h3>'+(ed?'✏️ 소식 수정':'소식 글쓰기')+'</h3><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px"><label class="f"><span>말머리</span><select id="bCat">'+cats.map(c=>'<option value="'+c[0]+'">'+c[1]+'</option>').join('')+'</select></label><label class="f"><span>보는 사람</span><select id="bTo">'+TO_OPTS.map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('')+'</select></label></div>'+
     '<label class="f"><span>날짜 <small class="sub" style="font-weight:400">비워 두면 오늘</small></span><input type="date" id="bD"></label><label class="f"><span>제목</span><input id="nT"></label><label class="f"><span>내용</span><textarea id="nB"></textarea></label>'+
     '<label class="btn ghost" style="display:block;text-align:center;cursor:pointer;margin-bottom:6px">📷 사진·파일 고르기<input type="file" id="bFile" multiple accept="image/*,.pdf,.hwp,.hwpx,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip" hidden></label><p class="sub" style="margin:0 0 6px">사진은 자동으로 줄여서 올려요 · 파일 하나 50MB까지</p>'+
-    (qk.length?'<ul class="bq">'+qk.map((x,i)=>'<li>'+(x.img?'🖼️':'📎')+' <span class="n">'+esc(x.name)+'</span><span class="sub">올린 파일</span><button type="button" class="btn sm ghost" style="padding:2px 8px" data-act="bkDel" data-id="'+i+'">×</button></li>').join('')+'</ul>':'')+
-    (q.length?'<ul class="bq">'+q.map((x,i)=>'<li>'+(/^image\//.test(x.type)?'🖼️':'📎')+' <span class="n">'+esc(x.name)+'</span><span class="sub">'+fmtSize(x.size)+'</span><button type="button" class="btn sm ghost" style="padding:2px 8px" data-act="bfDel" data-id="'+i+'">×</button></li>').join('')+'</ul>':'')+
-    (ql.length?'<ul class="bq">'+ql.map((x,i)=>'<li>🔗 <span class="n">'+esc(x.name)+'</span><button type="button" class="btn sm ghost" style="padding:2px 8px" data-act="blDel" data-id="'+i+'">×</button></li>').join('')+'</ul>':'')+'<label class="f"><span>구글 드라이브 링크 '+(ql.length?'추가 ':'')+'(선택)</span><input id="bLu" placeholder="큰 파일·동영상은 링크로"></label>'+'<label class="sw" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="bNoti" checked>🔔 알림 보내기</label>'+(own?'<label class="sw" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="nP">상단 고정</label>':'')+(U.bBusy?'<p class="sub" style="color:var(--pri);font-weight:700">'+esc(U.bBusy)+'</p>':'');}
+    (qk.length?'<ul class="bq">'+qk.map((x,i)=>'<li>'+(x.img?'🖼️':'📎')+' <span class="n">'+esc(x.name)+'</span><span class="sub">올린 파일</span><button type="button" class="btn sm ghost tp" data-act="bkDel" data-id="'+i+'">×</button></li>').join('')+'</ul>':'')+
+    (q.length?'<ul class="bq">'+q.map((x,i)=>'<li>'+(/^image\//.test(x.type)?'🖼️':'📎')+' <span class="n">'+esc(x.name)+'</span><span class="sub">'+fmtSize(x.size)+'</span><button type="button" class="btn sm ghost tp" data-act="bfDel" data-id="'+i+'">×</button></li>').join('')+'</ul>':'')+
+    (ql.length?'<ul class="bq">'+ql.map((x,i)=>'<li>🔗 <span class="n">'+esc(x.name)+'</span><button type="button" class="btn sm ghost tp" data-act="blDel" data-id="'+i+'">×</button></li>').join('')+'</ul>':'')+'<label class="f"><span>구글 드라이브 링크 '+(ql.length?'추가 ':'')+'(선택)</span><input id="bLu" placeholder="큰 파일·동영상은 링크로"></label>'+'<label class="sw" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="bNoti" checked>🔔 알림 보내기</label>'+(own?'<label class="sw" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="nP">상단 고정</label>':'')+(U.bBusy?'<p class="sub" style="color:var(--pri);font-weight:700">'+esc(U.bBusy)+'</p>':'');}
   if(t==='log'){
     const f=U.lf;const s=stu(f.sid);const us=f.subj===ACT?unitsOf(f.sid,f.course):unitPick(f.sid,f.course);
     const chips=(act,val)=>'<div class="pg">'+PCT.map(v=>'<button type="button" data-act="'+act+'" data-v="'+v+'" class="'+(val===v?'on':'')+'">'+v+'</button>').join('')+'</div>';
@@ -868,6 +890,7 @@ function waitView(){
     '<button class="btn" style="width:100%" data-act="smsSend"'+(U.smsBusy?' disabled':'')+'>'+(U.smsBusy?'보내는 중…':U.smsConf?'인증번호 다시 받기':'인증번호 받기')+'</button>'+
     (U.smsConf?'<form id="smsF" style="margin-top:12px"><label class="f"><span>인증번호 6자리</span><input id="smsC" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="문자로 받은 숫자"></label><button class="btn" style="width:100%" type="submit"'+(U.smsBusy?' disabled':'')+'>확인</button></form>':'')+
     '</div><div class="card"><p class="sub" style="margin:0">문자가 안 오면 스팸 문자함도 확인해 주세요. 계속 안 오면 원장님께 말씀해 주세요.</p></div>'+outCard+'</div>';
+  if((!U.wait||!U.wait.length)&&U.waitCache)return authHeader('인터넷 연결을 확인하는 중이에요',fmtP(ME.phone||''))+'<div class="body"><div class="card"><p style="margin:0 0 12px">등록된 번호를 확인하려면 인터넷이 필요해요. 와이파이나 데이터가 켜져 있는지 확인해 주세요. 연결되면 바로 이어져요.</p><button class="btn ghost" style="width:100%" data-act="reload">다시 열기</button></div></div>';
   if(!U.wait||!U.wait.length)return authHeader('등록된 번호를 찾지 못했어요',fmtP(ME.phone||''))+'<div class="body"><div class="card"><p style="margin:0">이 번호는 아직 원장님께 등록되지 않았어요. 원장님께 번호 등록을 요청한 뒤 앱을 다시 열어 주세요.</p></div>'+outCard+'</div>';
   const rows=U.wait.map(m=>{const nm=(m.name||'')+' '+REL[m.rel];
     const st=m.st==='pending'?'<span class="chip c-warn">원장님 승인 대기</span>':m.st==='block'?'<span class="chip c-bad">이용 제한</span>':m.st==='ok'?'<span class="chip c-ok">연결됨</span>':'<button class="btn sm" data-act="reclaim">다시 요청</button>';
@@ -939,7 +962,7 @@ function render(){
   const bodyEl=app.querySelector('.body');const scroll=bodyEl?bodyEl.scrollTop:0;
   let html;
   try{
-    if(U.screen==='loading')html=authHeader('더밀착수학','불러오는 중...')+'<div class="body"><div class="empty">잠시만요...</div></div>';
+    if(U.screen==='loading')html=authHeader('더밀착수학',U.netWait?'인터넷 연결을 확인하는 중이에요':'불러오는 중...')+'<div class="body">'+(U.netWait?'<div class="card"><p style="margin:0 0 6px;font-weight:700">인터넷 연결을 확인하는 중이에요</p><p class="sub" style="margin:0 0 12px">와이파이나 데이터가 켜져 있는지 확인해 주세요. 연결되면 바로 열려요.</p><button class="btn ghost" style="width:100%" data-act="reload">다시 열기</button></div>':'<div class="empty">잠시만요...</div>')+'</div>';
     else if(U.screen==='auth')html=authView();
     else if(U.screen==='wait')html=waitView();
     else if(U.screen==='staffWait')html=staffWaitView();
@@ -949,7 +972,7 @@ function render(){
       if(U.sheet==='inst')html+=instSheet();else if(U.sheet)html+=sheetHtml();
       if(!U.sheet&&!U.chat&&!U.update&&!pb)html+=installBar();
     }
-  }catch(err){console.error(err);html=authHeader('잠시 문제가 생겼어요','')+'<div class="body"><div class="card"><p>화면을 그리다 오류가 났어요. 새로고침해 주세요.</p><p class="sub">'+esc(err.message)+'</p><button class="btn" data-act="reload">새로고침</button></div></div>'}
+  }catch(err){console.error(err);html=authHeader('잠시 문제가 생겼어요','')+'<div class="body"><div class="card"><p style="margin:0 0 6px;font-weight:700">화면을 보여 주다가 문제가 생겼어요.</p><p class="sub" style="margin:0 0 12px">[새로고침]을 눌러 주세요. 계속 이러면 이 화면을 찍어 원장님께 보내 주세요.</p><button class="btn" style="width:100%" data-act="reload">새로고침</button><p class="sub" style="margin:10px 0 0;font-size:11px;opacity:.7">(오류 정보: '+esc(String(err&&err.message||err).slice(0,120))+')</p></div></div>'}
   html+=updBar();
   if(U.iosGuide&&isIOS()&&!isStandalone())html+=iosGuide();
   if(U.toast)html+='<div class="toast" role="status">'+esc(U.toast)+'</div>';
@@ -974,9 +997,17 @@ let tt;
 const toast=m=>{U.toast=m;clearTimeout(tt);tt=setTimeout(()=>{U.toast='';render()},2800);render()};
 // 처리 중 실패가 조용히 묻히면 화면에 알려요 — 저장·권한·연결 오류만, 5초에 한 번
 let lastErrToast=0;
-const errMsg=e=>{const c=(e&&e.code)||'';return c.includes('permission-denied')?'권한이 없어 처리하지 못했어요. 앱을 다시 열어 주세요.':c.includes('unavailable')||c.includes('network')||(e&&e.name==='TypeError'&&/fetch/i.test(e.message||''))?'인터넷 연결이 불안정해 처리하지 못했어요. 다시 해 주세요.':c?'처리하지 못했어요 ('+c+'). 다시 해 주세요.':''};
+// 오류는 쉬운 우리말로 — 모르는 오류만 끝에 (오류 코드 …)를 붙여요
+const errCode=c=>c?' (오류 코드 '+String(c).replace(/^auth\//,'')+')':'';
+const ERR_KO={'not-found':'찾을 수 없어요. 이미 지워졌을 수 있어요. 화면을 새로 열어 주세요.','unauthenticated':'로그인이 풀렸어요. 앱을 다시 열어 로그인해 주세요.','resource-exhausted':'지금 요청이 너무 많아요. 잠시 후 다시 해 주세요.','deadline-exceeded':'응답이 늦어 처리하지 못했어요. 잠시 후 다시 해 주세요.','aborted':'잠깐 겹쳐서 처리하지 못했어요. 다시 해 주세요.','cancelled':'처리가 중간에 멈췄어요. 다시 해 주세요.','already-exists':'이미 저장돼 있어요.','failed-precondition':'지금은 처리할 수 없어요. 앱을 닫았다가 다시 열어 주세요.'};
+const AUTH_KO={'auth/network-request-failed':'인터넷 연결을 확인해 주세요.','auth/too-many-requests':'요청이 너무 많아요. 잠시 후 다시 해 주세요.','auth/user-disabled':'이 계정은 지금 쓸 수 없어요. 원장님께 말씀해 주세요.','auth/requires-recent-login':'다시 로그인한 뒤 해 주세요.','auth/user-token-expired':'로그인이 풀렸어요. 다시 로그인해 주세요.','auth/invalid-email':'휴대폰번호를 다시 확인해 주세요.','auth/missing-password':'비밀번호를 넣어 주세요.','auth/invalid-login-credentials':'번호나 비밀번호가 맞지 않아요.','auth/internal-error':'잠시 문제가 생겼어요. 조금 뒤에 다시 해 주세요.','auth/operation-not-allowed':'지금은 쓸 수 없는 기능이에요. 원장님께 말씀해 주세요.','auth/web-storage-unsupported':'이 브라우저에서는 로그인할 수 없어요. 크롬이나 사파리로 열어 주세요.','auth/invalid-app-credential':'보안 확인에 실패했어요. 앱을 닫았다가 다시 열어 주세요.','auth/missing-verification-code':'인증번호를 넣어 주세요.','auth/invalid-verification-id':'인증번호 시간이 지났어요. [인증번호 다시 받기]를 눌러 주세요.','auth/session-expired':'인증번호 시간이 지났어요. [인증번호 다시 받기]를 눌러 주세요.'};
+const errMsg=e=>{const c=e&&typeof e.code==='string'?e.code:'';if(c.includes('permission-denied'))return '권한이 없어 처리하지 못했어요. 앱을 다시 열어 주세요.';if(c.includes('unavailable')||c.includes('network')||(e&&e.name==='TypeError'&&/fetch|load failed|network/i.test(e.message||'')))return '인터넷 연결이 불안정해 처리하지 못했어요. 다시 해 주세요.';if(!c)return '';if(AUTH_KO[c])return AUTH_KO[c];const k=Object.keys(ERR_KO).find(x=>c.includes(x));return k?ERR_KO[k]:'처리하지 못했어요. 잠시 후 다시 해 주세요.'+errCode(c)};
+// 올리기 실패처럼 안내문이 따로 올 때: 우리말 안내면 그대로, 영어면 쉬운 말로
+const koMsg=(e,fb)=>errMsg(e)||(e&&/[가-힣]/.test(e.message||'')?e.message:fb);
+// 알림 켜기 안내 끝의 영어 정보 "(timeout:sw)"는 작은 글씨로
+const errHtml=t=>{t=String(t||'');const i=t.search(/\s*\((?=[^가-힣]*$)/);return i>0?esc(t.slice(0,i))+' <small style="font-weight:400;font-size:11px;opacity:.75">'+esc(t.slice(i).trim())+'</small>':esc(t)};
 addEventListener('unhandledrejection',ev=>{const m=errMsg(ev.reason);if(m&&Date.now()-lastErrToast>5000){lastErrToast=Date.now();toast(m)}});
-const fail=(e,m)=>{console.error(e);toast(m||('저장하지 못했어요. 인터넷 연결을 확인해 주세요.'))};
+const fail=(e,m)=>{console.error(e);toast(m||errMsg(e)||'저장하지 못했어요. 인터넷 연결을 확인해 주세요.')};
 
 /* ================= 데이터 구독 ================= */
 let baseUnsubs=[],dataUnsubs=[];
@@ -984,6 +1015,9 @@ const stopData=()=>{dataUnsubs.forEach(f=>f());dataUnsubs=[]};
 const stopAll=()=>{stopData();baseUnsubs.forEach(f=>f());baseUnsubs=[]};
 const L=(q,fn)=>dataUnsubs.push(onSnapshot(q,fn,e=>console.warn('구독 오류',e.code)));
 const B=(q,fn)=>baseUnsubs.push(onSnapshot(q,fn,e=>console.warn('구독 오류',e.code)));
+// 인터넷이 끊겨 서버 답을 못 받은 채 온 '없음'(캐시 결과)은 진짜 없음이 아니에요 → 연결될 때까지 기다려요. BM: 서버 답이 오면(내용이 같아도) 다시 알려 주는 구독
+const BM=(q,fn)=>baseUnsubs.push(onSnapshot(q,{includeMetadataChanges:true},fn,e=>console.warn('구독 오류',e.code)));
+const offMiss=s=>!!(s&&s.metadata&&s.metadata.fromCache)||navigator.onLine===false;
 const sortMsgs=l=>l.sort((a,b)=>(a.ts||0)-(b.ts||0));
 const sortStu=()=>D.students.sort((a,b)=>a.name.localeCompare(b.name,'ko'));
 function resetD(){D.attLoaded=false;D.stuLoaded=false;D.msgLoaded=false;Object.assign(D,{tests:[],sched:{},calls:[],students:[],att:{},threads:{},hw:[],logs:[],notices:[],req:[],members:[],exams:[],staff:[],abs:[],fin:{},extra:{}})}
@@ -1030,11 +1064,11 @@ function subTeacher(){
   if(isOwnerMe())L(collection(db,'fin'),s=>{D.fin={};s.docs.forEach(d=>{if(d.id.startsWith('m_'))D.fin[d.id.slice(2)]=d.data()});U.finLoaded=true;schedSoon();sr()});
 }
 function subFamily(){
-  resetD();const attBy={};
+  resetD();const attBy={};outAttOk={};
   const rebuildAtt=()=>{D.att={};Object.values(attBy).flat().forEach(x=>{(D.att[x.date]||(D.att[x.date]={}))[x.sid]=x})};
   ME.sids.forEach(sid=>{
     L(doc(db,'students',sid),d=>{D.students=D.students.filter(x=>x.id!==sid);if(d.exists())D.students.push({id:d.id,...d.data()});sortStu();sr()});
-    L(query(collection(db,'att'),where('sid','==',sid)),s=>{attBy[sid]=docs(s);rebuildAtt();U.attReady=true;sr();setTimeout(autoCheckin,300)});
+    L(query(collection(db,'att'),where('sid','==',sid)),s=>{attBy[sid]=docs(s);rebuildAtt();U.attReady=true;if(!(s.metadata&&s.metadata.fromCache))outAttOk[sid]=true;sr();setTimeout(autoCheckin,300);setTimeout(outResume,600)});
     L(query(collection(db,'hw'),where('sid','==',sid)),s=>{D.hw=D.hw.filter(h=>h.sid!==sid).concat(docs(s));sr()});
     L(query(collection(db,'logs'),where('sid','==',sid),where('sh','==',true)),s=>{D.logs=D.logs.filter(h=>h.sid!==sid).concat(docs(s));sr()});
     L(query(collection(db,'tests'),where('sid','==',sid)),s=>{D.tests=D.tests.filter(h=>h.sid!==sid).concat(docs(s));sr()});
@@ -1059,8 +1093,10 @@ onAuthStateChanged(auth,user=>{
   if(user)freshToken(auth).then(render).catch(()=>{});
   stopAll();U.attReady=false;U.wifiState=null;U.staffSub=false;U.isStaff=false;U.staffDoc=null;U.famStarted=false;U.famSig=null;U.claimed=false;U.comm='msg';U.hwF='all';U.calS='all';U.pushX={};U.me=null;U.logS=null;U.ret=null;U.lf=null;ME.uid=null;U.sheet=null;U.chat=null;U.page=null;U.tab='home';
   if(!user){U.screen='auth';render();return}
-  ME.uid=user.uid;ME.phone=phoneOf(user);U.screen='loading';render();
-  B(doc(db,'config','main'),d=>{
+  ME.uid=user.uid;ME.phone=phoneOf(user);U.screen='loading';U.netWait=navigator.onLine===false;render();
+  BM(doc(db,'config','main'),d=>{
+    if(!d.exists()&&offMiss(d)){if(U.screen==='loading'&&!U.pendingSetup){U.netWait=true;render()}return} // "아직 원장님 설정이 안 된 앱"으로 가지 않게
+    U.netWait=false;
     D.cfg=d.exists()?d.data():null;D.autoNotify=D.cfg?D.cfg.autoNotify!==false:true;
     if(!D.cfg){if(U.pendingSetup)return;U.screen='auth';U.authMsg='아직 원장님 설정이 안 된 앱이에요.';render();return}
     if(D.cfg.owner===ME.uid){if(U.role!=='teacher'||U.screen!=='app'){U.role='teacher';U.screen='app';stopData();subTeacher();autoPush();announceUpdate(db,auth)}sr();return}
@@ -1084,7 +1120,9 @@ function checkStaff(){
   },e=>{console.warn('staff',e.code);goFam();sr()}));
 }
 function startFamily(){
-  B(doc(db,'users',ME.uid),d=>{
+  BM(doc(db,'users',ME.uid),d=>{
+    if(!d.exists()&&offMiss(d)){if(!U.famSig){U.netWait=true;U.screen='loading';sr()}return} // 끊긴 채 열면 '등록된 번호를 찾지 못했어요'로 가지 않게
+    U.netWait=false;
     const p=d.exists()?d.data():{};const sids=p.sids||[];
     const sig=JSON.stringify([sids,p.ths||[]]);
     if(sids.length){
@@ -1098,8 +1136,8 @@ function watchMembers(){
   if(memUnsub)return;
   // 문자 인증을 마친 번호만 아직 가입 안 한 등록을 보고 가입 신청할 수 있어요. 인증 전이면 이미 신청한 등록만 보여요
   const ok=phoneOk();
-  memUnsub=onSnapshot(ok?query(collection(db,'members'),where('phone','==',ME.phone)):query(collection(db,'members'),where('phone','==',ME.phone),where('uid','==',ME.uid),where('st','in',['pending','ok','block'])),async s=>{
-    const ms=docs(s);U.wait=ms;
+  memUnsub=onSnapshot(ok?query(collection(db,'members'),where('phone','==',ME.phone)):query(collection(db,'members'),where('phone','==',ME.phone),where('uid','==',ME.uid),where('st','in',['pending','ok','block'])),{includeMetadataChanges:true},async s=>{
+    const ms=docs(s);U.wait=ms;U.waitCache=!ms.length&&offMiss(s);
     if(ok&&ms.some(m=>m.st==='none'||(m.st==='pending'&&m.uid===ME.uid))&&!U.claimed){U.claimed=true;await claim(ms)}
     sr();
   },e=>console.warn(e));
@@ -1107,7 +1145,7 @@ function watchMembers(){
 }
 // 문자 인증: 로그인한 계정에 이 번호를 연결해요 (구글이 보내는 인증 문자)
 const phoneOk=()=>{const u=auth.currentUser;return !!(u&&ME.phone&&u.phoneNumber==='+82'+ME.phone.slice(1))};
-const smsErr=c=>({'auth/invalid-verification-code':'인증번호가 맞지 않아요. 다시 확인해 주세요.','auth/code-expired':'인증번호 시간이 지났어요. [인증번호 다시 받기]를 눌러 주세요.','auth/too-many-requests':'요청이 너무 많아요. 잠시 후 다시 해 주세요.','auth/credential-already-in-use':'이 번호는 다른 계정에 이미 인증돼 있어요. 원장님께 말씀해 주세요.','auth/account-exists-with-different-credential':'이 번호는 다른 계정에 이미 인증돼 있어요. 원장님께 말씀해 주세요.','auth/invalid-phone-number':'휴대폰번호 형식이 맞지 않아요.','auth/quota-exceeded':'오늘 보낼 수 있는 문자 수를 넘었어요. 원장님께 말씀해 주세요.','auth/network-request-failed':'인터넷 연결을 확인해 주세요.','auth/captcha-check-failed':'보안 확인에 실패했어요. 앱을 닫았다가 다시 열어 주세요.'}[c]||'문자 인증을 하지 못했어요 ('+c+')');
+const smsErr=c=>({'auth/invalid-verification-code':'인증번호가 맞지 않아요. 다시 확인해 주세요.','auth/code-expired':'인증번호 시간이 지났어요. [인증번호 다시 받기]를 눌러 주세요.','auth/too-many-requests':'요청이 너무 많아요. 잠시 후 다시 해 주세요.','auth/credential-already-in-use':'이 번호는 다른 계정에 이미 인증돼 있어요. 원장님께 말씀해 주세요.','auth/account-exists-with-different-credential':'이 번호는 다른 계정에 이미 인증돼 있어요. 원장님께 말씀해 주세요.','auth/invalid-phone-number':'휴대폰번호 형식이 맞지 않아요.','auth/quota-exceeded':'오늘 보낼 수 있는 문자 수를 넘었어요. 원장님께 말씀해 주세요.','auth/network-request-failed':'인터넷 연결을 확인해 주세요.','auth/captcha-check-failed':'보안 확인에 실패했어요. 앱을 닫았다가 다시 열어 주세요.'}[c]||AUTH_KO[c]||'문자 인증을 하지 못했어요. 잠시 후 다시 해 주세요.'+errCode(c));
 let rcv=null;
 function recaptcha(){
   if(rcv)return rcv;let box=document.getElementById('rcBox');
@@ -1149,6 +1187,35 @@ const famName=()=>{const s=stu(U.me);return U.role==='student'?(s?s.name:'')+' �
 // 자동 알림은 어머님·아버님 대화방에 각각 따로 남겨요 → 읽음도 각자. 푸시는 예전처럼 '학생id|parent'로 한 번(두 분 기기 모두 받음)
 const PTH=sid=>PREL.map(r=>sid+'|'+r);
 const sysP=(sid,t)=>Promise.all(PTH(sid).map(th=>msg(th,sid,'s',t)));
+/* 학생 [하원 체크] 알림: 다 보낼 때까지 '알림 보내는 중…'을 유지하고, 그 사이 앱이 닫히면 다음에 열 때(같은 계정·6시간 안) 이어서 보내요.
+   보낼 일을 이 폰에 적어 두고(localStorage) 단계가 끝날 때마다 표시 → 끝난 단계는 다시 하지 않아요.
+   대화방 글은 문서 이름을 정해 두어서(날짜·하원 시각·학생·종류·방) 같은 글을 두 번 써도 한 건만 남아요. 푸시는 같은 tag라 혹시 두 번 가도 알림창에는 하나만 남아요. */
+const OUT_KEY='tmm-outjob';
+const outLoad=()=>{try{const j=JSON.parse(localStorage.getItem(OUT_KEY)||'null');return j&&j.uid&&j.sid&&j.date&&j.out&&j.t1&&j.done?j:null}catch(e){return null}};
+const outSave=j=>{try{localStorage.setItem(OUT_KEY,JSON.stringify(j))}catch(e){}};
+const outClear=()=>{try{localStorage.removeItem(OUT_KEY)}catch(e){}};
+let outAttOk={}; // 서버에서 받은 출결이 있는 학생 (끊긴 채 받은 빈 결과로 판단하지 않게)
+async function outFlow(j){
+  const base='o'+j.date.replace(/-/g,'')+j.out.replace(':','')+'_'+j.sid+'_';
+  for(const [k,tx] of [['a',j.t1],['b',j.t2]]){if(!tx)continue;
+    for(const r of PREL){if(j.done[k+r])continue;
+      try{await setDoc(doc(db,'msgs',base+k+r),{th:j.sid+'|'+r,sid:j.sid,f:'s',t:tx,at:j.at,ts:j.ts+(k==='b'?1:0),r:false})}
+      catch(e){if(!e||e.code!=='permission-denied')throw e} // 이미 써 둔 글(고쳐 쓰기는 규칙이 막아요)이면 넘어가요
+      j.done[k+r]=1;outSave(j)}
+    if(!j.done[k+'p']){if(navigator.onLine===false)throw new Error('offline');await sendPush(db,auth,[j.sid+'|parent'],tx,{tag:'out'+k+j.date+j.sid});j.done[k+'p']=1;outSave(j)}
+  }
+  outClear();
+}
+async function outResume(){
+  const j=outLoad();if(!j||U.outBusy)return;
+  if(now()-j.ts>6*36e5){outClear();return}
+  if(j.uid!==ME.uid||U.role==='teacher'||!(ME.sids||[]).includes(j.sid)||!outAttOk[j.sid]||navigator.onLine===false)return;
+  const r=(D.att[j.date]||{})[j.sid];if(!r||r.out!==j.out||!D.autoNotify){outClear();return} // 하원이 저장되지 않았거나(다시 누르면 돼요) 다른 곳에서 하원 처리했으면 보낼 것이 없어요
+  U.outBusy=true;sr();
+  try{await outFlow(j);toast('하원 알림을 마저 보냈어요')}catch(e){console.warn('outResume',e&&(e.code||e.message))}
+  U.outBusy=false;sr();
+}
+addEventListener('online',()=>{outResume();sr()});
 function notifyParent(sid,text){if(!D.autoNotify)return Promise.resolve();push([sid+'|parent'],text);return sysP(sid,text).catch(e=>console.warn(e))}
 function pushHelp(){
   const android=/Android/i.test(navigator.userAgent);
@@ -1166,7 +1233,7 @@ function pushCard(){
   if(st==='ios-install')inner='<p class="sub" style="margin:0 0 10px">아이폰은 <b>홈 화면에 설치한 앱</b>에서만 알림을 받을 수 있어요.</p><button class="btn" style="width:100%" data-act="iosG">홈 화면에 추가하기</button>';
   else if(st==='unsupported')inner='<p class="sub" style="margin:0">이 브라우저는 알림을 지원하지 않아요. '+(pushIOS()?'iOS 16.4 이상으로 업데이트해 주세요.':'삼성 인터넷 또는 크롬을 최신으로 업데이트해 주세요.')+'</p>';
   else if(st==='denied')inner=(/Android/i.test(navigator.userAgent)&&isStandalone())?'<p class="sub" style="margin:0">이 앱의 알림이 꺼져 있어요.<br>① 홈 화면의 <b>더밀착수학 아이콘을 길게 누르기</b> → <b>ⓘ 앱 정보</b><br>② <b>알림</b> 누르기 → <b>알림 허용</b> 켜기<br>③ 앱을 닫았다가 다시 열고 [알림 받기] 누르기</p><button class="btn" style="width:100%;margin-top:10px" data-act="pushOn">다시 시도</button>':'<p class="sub" style="margin:0">알림이 차단돼 있어요. 휴대폰 <b>설정 → 알림</b>(또는 브라우저 사이트 설정)에서 더밀착수학 알림을 허용해 주세요.</p>';
-  else inner='<p class="sub" style="margin:0 0 10px">'+(U.role==='teacher'?'등원·가입 요청, 숙제 완료, 메시지가 오면':U.role==='student'?'새 숙제, 메시지·소식이 오면':'등·하원, 수업 기록, 새 숙제, 메시지·소식이 오면')+' 앱이 꺼져 있어도 알려 드려요.</p><button class="btn" style="width:100%" data-act="pushOn"'+(U.pushBusy?' disabled':'')+'>'+(U.pushBusy?'알림 켜는 중... (허용 창이 뜨면 [허용])':'알림 받기')+'</button>'+(U.pushErr?'<p style="margin:10px 0 0;color:var(--acc);font-size:14px;font-weight:700">'+esc(U.pushErr)+'</p>':'')+((U.pushHint||(/Android/i.test(navigator.userAgent)&&isSamsung()))?pushHelp():'')+'';
+  else inner='<p class="sub" style="margin:0 0 10px">'+(U.role==='teacher'?'등원·가입 요청, 숙제 완료, 메시지가 오면':U.role==='student'?'새 숙제, 메시지·소식이 오면':'등·하원, 수업 기록, 새 숙제, 메시지·소식이 오면')+' 앱이 꺼져 있어도 알려 드려요.</p><button class="btn" style="width:100%" data-act="pushOn"'+(U.pushBusy?' disabled':'')+'>'+(U.pushBusy?'알림 켜는 중... (허용 창이 뜨면 [허용])':'알림 받기')+'</button>'+(U.pushErr?'<p style="margin:10px 0 0;color:var(--acc);font-size:14px;font-weight:700">'+errHtml(U.pushErr)+'</p>':'')+((U.pushHint||(/Android/i.test(navigator.userAgent)&&isSamsung()))?pushHelp():'')+'';
   let pm='?';try{pm=Notification.permission}catch(e){pm='없음'}
   const ua=navigator.userAgent;const br=/SamsungBrowser\/([\d.]+)/.exec(ua);const ch=/Chrome\/(\d+)/.exec(ua);
   if(U.role==='teacher'&&U.page==='set')inner+='<p style="margin:10px 0 0;font-size:12px;color:#888">진단: v'+APP_VERSION+' · 권한 '+pm+' · '+(br?'삼성인터넷 '+br[1]:ch?'크롬 '+ch[1]:'기타')+' · '+(isStandalone()?'설치앱':'브라우저')+(U.pushAutoErr?' · 자동등록 실패: '+esc(U.pushAutoErr):'')+'</p>';
@@ -1293,6 +1360,7 @@ app.addEventListener('click',async e=>{
   if(a==='leadSeg'){U.leadSeg=el.dataset.v;return render()}
   if(a==='leadMoreA'){U.leadMore=U.leadMore===el.dataset.id?null:el.dataset.id;return render()}
   if(a==='payAll'){U.payAll=el.dataset.v==='1';return render()}
+  if(a==='payYm'){U.payYm=v;return render()}
   if(a==='bookCopyA'){try{await navigator.clipboard.writeText(bookText());toast('예약 안내 문구와 링크를 복사했어요')}catch(e){prompt('복사해서 보내세요',bookText())}return}
   if(a==='leadNoA'){const l=D.leads.find(x=>x.id===el.dataset.id);if(!l||!confirm(l.name+' 학생을 노쇼·취소로 정리할까요?'))return;await updateDoc(doc(db,'leads',l.id),{st:'lost',noshow:true,fresh:false,up:TODAY});const fm=D.forms&&l.tok&&D.forms[l.tok];if(fm&&fm.st==='open')await updateDoc(doc(db,'forms',l.tok),{st:'closed',up:Date.now()}).catch(()=>{});return toast('노쇼·취소로 정리했어요')}
   if(a==='leadBackA'){const l=D.leads.find(x=>x.id===el.dataset.id);if(!l)return;await updateDoc(doc(db,'leads',l.id),{st:leadHasResult(l)?'done':'booked',noshow:false,up:TODAY});return toast('다시 예약 중으로 옮겼어요')}
@@ -1303,10 +1371,10 @@ app.addEventListener('click',async e=>{
     if(D.students.some(x=>x.name===l.name&&!x.left)&&!confirm('이미 '+l.name+' 학생이 있어요. 그래도 새로 등록할까요?'))return;
     if(!confirm(l.name+' 학생 첫 달 교습비 납부를 확인했나요?\n\n확인을 누르면 입학신청서 내용으로 학생 등록 · 앱 연결 번호 · 학생명부 · 이번 달 정산(원비 납부 ✓)이 한 번에 처리돼요.'))return;
     if(U.busy)return;U.busy=true;try{const r=await enrollLead(db,l,formOfA(l),{members:D.members,today:TODAY,paid:true});toast(r.name+' 등록 완료'+(r.auto?' · 형제 부모님 계정에 자동 연결':'')+' · 학생 관리에서 설치 안내 문자를 보내 주세요')}catch(e){console.warn(e);toast('등록에 실패했어요. 다시 눌러 주세요')}U.busy=false;return render()}
-  if(a==='payTg'){if(!isOwnerMe())return;const ym=billYm();const m=D.fin&&D.fin[ym];if(!m)return toast('이번 달 정산을 PC에서 먼저 만들어 주세요');
+  if(a==='payTg'){if(!isOwnerMe())return;const ym=payYms().includes(el.dataset.ym)?el.dataset.ym:billYm();/* 누른 버튼이 보여 주던 달에만 체크 (이번 청구 달·앞 달) */const m=D.fin&&D.fin[ym];if(!m)return toast(moA(ym)+' 정산을 PC에서 먼저 만들어 주세요');
     const rows=JSON.parse(JSON.stringify(m.rows||[]));const r=rows.find(x=>x.sid===el.dataset.id);if(!r)return;const k=PAYK_A[el.dataset.v];
     if(r.paid){Object.values(PAYK_A).forEach(pk=>{if(!r[pk])r[pk]=r.paid});delete r.paid}const on=!r[k];r[k]=on?TODAY:'';
-    await updateDoc(doc(db,'fin','m_'+ym),{rows});return toast((stu(r.sid)||{name:r.name}).name+' '+({fee:'원비',meal:'식대',book:'교재비'}[el.dataset.v])+(on?' 납부 ✓':' 납부 취소'))}
+    await updateDoc(doc(db,'fin','m_'+ym),{rows});return toast((stu(r.sid)||{name:r.name}).name+' '+(ym===billYm()?'':moA(ym)+' 청구 ')+({fee:'원비',meal:'식대',book:'교재비'}[el.dataset.v])+(on?' 납부 ✓':' 납부 취소'))}
   if(a==='go'){U.tab=el.dataset.tab;if(U.tab!=='home'&&U.tab!=='att')U.dayPick=null;if(el.dataset.comm)U.comm=el.dataset.comm;U.chat=null;U.page=null;return render()}
   if(a==='back'){if(U.chat||U.page){U.chat=null;U.page=null}else U.stuD=null;return render()}
   if(a==='stuOpen'){U.stuD=id||el.dataset.id;U.tab='stu';U.dayPick=null;U.page=null;U.chat=null;U.sdOpen={};return render()}
@@ -1317,9 +1385,9 @@ app.addEventListener('click',async e=>{
   if(a==='calD'){U.calD=v;return render()}
   if(a==='calS'){U.calS=v;return render()}
   if(a==='mealT'){const k=el.dataset.k;if(U.mealNo.has(k))U.mealNo.delete(k);else U.mealNo.add(k);return render()}
-  if(a==='mealSave'){const day=off(0);U.mealBusy=true;render();try{const n=await saveMeal(db,day,mealPeople(D.students,D.att[day]||{}),U.mealNo);toast('저녁 식대 '+n+'명 저장했어요 · 고칠 땐 정산 식대 출석표에서')}catch(e){toast('저장하지 못했어요 ('+(e.code||e.message)+')')}U.mealBusy=false;return render()}
+  if(a==='mealSave'){const day=off(0);U.mealBusy=true;render();try{const n=await saveMeal(db,day,mealPeople(D.students,D.att[day]||{}),U.mealNo);toast('저녁 식대 '+n+'명 저장했어요 · 고칠 땐 정산 식대 출석표에서')}catch(e){console.warn('meal',e);toast(errMsg(e)||'저장하지 못했어요. 잠시 후 다시 해 주세요.')}U.mealBusy=false;return render()}
   if(a==='hideTh'){const k=el.dataset.k;await setDoc(doc(db,'config','hid'),{[k]:now()},{merge:true});if(U.chat===k)U.chat=null;return toast('목록에서 닫았어요 · [+ 새 대화 시작]에서 다시 열 수 있어요')}
-  if(a==='open'){const [sd,rr]=el.dataset.k.split('|');U.chat=rr!=='student'&&U.role==='teacher'?famSids(sd)[0]+'|'+rr:el.dataset.k;markRead(U.chat);return render()}
+  if(a==='open'){const [sd,rr]=el.dataset.k.split('|');U.chat=rr!=='student'&&U.role==='teacher'?famRoom(sd,rr):el.dataset.k;markRead(U.chat);return render()}
   if(a==='sheet'){
     if(el.dataset.s==='log'||el.dataset.s==='hw'){if(!D.students.length)return toast('학생을 먼저 등록해 주세요');}
     U.sheet=el.dataset.s;if(U.sheet==='leadMemo')U.leadId=el.dataset.id;if(U.sheet==='nv')U.nvEdit=el.dataset.id||null;if(U.sheet==='notice'){U.bEdit=null;U.bKeep=[];U.bl=[];U.bf=[]}if(U.sheet==='log'){const c=D.students.filter(x=>isIn((D.att[curDay()]||{})[x.id]));initLf((c.find(x=>x.id===U.logS)||c[0]||stu(U.logS)||D.students[0]).id)}return render()}
@@ -1412,12 +1480,15 @@ app.addEventListener('click',async e=>{
     return toast(s.name+' 하원 처리 '+lateLabel(t)+(ho?' · 하원 알림':'')+(tn?(ho?'·':' · ')+'평가 결과 알림':''))}
   if(a==='cancelReq'){await deleteDoc(doc(db,'reqs',id));return toast('요청을 취소했어요')}
   if(a==='checkout'){
-    const s=stu(U.me);const r=(D.att[TODAY]||{})[s.id];if(!r||!r.logged)return toast('아직 하원할 수 없어요');
-    const out=hm();await updateDoc(doc(db,'att',TODAY+'_'+s.id),{out});const sm=lessonSummary(D.logs.filter(l=>l.sid===s.id&&l.date===TODAY&&l.sh));
-    await notifyParent(s.id,'[하원 알림] '+s.name+' 학생이 '+lateLabel(out)+'에 하원했습니다.'+(sm?'\n'+sm:''));
-    // 오늘 평가·문제 결과는 수업 내용과 따로 한 번에
-    const tn=testsNotice(D.tests.filter(t=>t.sid===s.id&&t.date===TODAY),s.name,D.tests);if(tn)await notifyParent(s.id,tn);
-    return toast('하원 완료! 수고했어요');
+    const s=stu(U.me);const r=(D.att[TODAY]||{})[s.id];if(U.outBusy)return;if(!r||!r.logged)return toast('아직 하원할 수 없어요');
+    const out=hm();const sm=lessonSummary(D.logs.filter(l=>l.sid===s.id&&l.date===TODAY&&l.sh));
+    // 평가·문제 결과는 수업 내용과 따로 한 번에 — 오늘 등원한 뒤에 넣은 것만 (등원 전에 넣은 것은 저장할 때 이미 갔어요)
+    const tn=testsNotice(dueTests(s.id,TODAY),s.name,D.tests);
+    const j=D.autoNotify?{uid:ME.uid,sid:s.id,date:TODAY,out,at:stamp(),ts:now(),t1:'[하원 알림] '+s.name+' 학생이 '+lateLabel(out)+'에 하원했습니다.'+(sm?'\n'+sm:''),t2:tn||'',done:{}}:null;
+    U.outBusy=true;if(j)outSave(j);render();
+    try{await updateDoc(doc(db,'att',TODAY+'_'+s.id),{out})}catch(e){U.outBusy=false;outClear();throw e}
+    if(j){try{await outFlow(j)}catch(e){console.warn('checkout',e&&(e.code||e.message));U.outBusy=false;return toast('하원은 기록됐어요. 학부모님 알림은 인터넷이 되면 이어서 보낼게요')}}
+    U.outBusy=false;return toast('하원 완료! 수고했어요');
   }
   if(a==='absent'){const s=stu(id);if(!confirm(s.name+' 학생을 '+fmtD(curDay())+' 결석으로 처리할까요?'+(curDay()===TODAY?'\n학부모님께 결석 알림이 가요.':'')))return;await setDoc(doc(db,'att',curDay()+'_'+id),{sid:id,date:curDay(),st:'결석',at:'',by:'teacher'});if(curDay()===TODAY)await notifyParent(id,'[출결 알림] '+s.name+' 학생이 오늘 결석으로 처리되었습니다.');return toast('결석 처리했어요')}
   if(a==='testNew'){tfInit(U.logS);U.sheet='test';return render()}
@@ -1468,7 +1539,7 @@ app.addEventListener('change',async e=>{
   try{
   if(t.id==='bFile'&&t.files){(U.bf=U.bf||[]).push(...t.files);t.value='';return render()}
   if(t.id==='whoSel'){U.me=t.value;famRole();U.chat=null;U.tab='home';U.wifiState=null;setTimeout(autoCheckin,300);return render()}
-  if(t.id==='newChat'&&t.value){U.chat=t.value;if((D.hid||{})[t.value])setDoc(doc(db,'config','hid'),{[t.value]:0},{merge:true}).catch(()=>{});markRead(U.chat);return render()}
+  if(t.id==='newChat'&&t.value){const [sd,rr]=t.value.split('|');U.chat=rr!=='student'&&U.role==='teacher'?famRoom(sd,rr):t.value;if((D.hid||{})[t.value])setDoc(doc(db,'config','hid'),{[t.value]:0},{merge:true}).catch(()=>{});markRead(U.chat);return render()}
   if(t.id==='attDate'&&t.value){U.dayPick=t.value===homeDefault()?null:t.value;U.calM=curDay().slice(0,7);return render()}
   if(t.id==='hwLateN'){await updateDoc(doc(db,'config','main'),{hwLate:t.checked});hwSoon();return toast(t.checked?'기한 지난 숙제 학부모 알림 켬':'기한 지난 숙제 학부모 알림 끔')}
   if(t.id==='lateN'){await updateDoc(doc(db,'config','main'),{lateAlert:t.checked});return toast(t.checked?'등원 지연 안심 알림 켬':'등원 지연 안심 알림 끔')}
@@ -1486,7 +1557,7 @@ function lfStash(){const f=U.lf;if(!f)return;f.items=f.items||[lfPick(f)];f.item
 function lfOpen(i){const f=U.lf;lfStash();f.idx=i;Object.assign(f,f.items[i])}
 function initLf(sid,sj){const s=stu(sid);if(!sj){const l0=latest(sid);sj=l0?subjOf(l0):'수학'}const l=sortLogs(D.logs.filter(x=>x.sid===sid&&subjOf(x)===sj&&x.unit)).pop()||latestIn(sid,sj);const course=l?l.course:curCourse(s,sj);const unit=l&&l.unit?l.unit:null;const c=l?Math.round(ratioOf(l)/10)*10:50;const keep=U.lf&&U.lf.sid===sid?{cm:U.lf.cm,showCm:U.lf.showCm,sh:U.lf.sh}:{cm:'',showCm:false,sh:true};U.lf=Object.assign({sid,subj:sj,course,unit,c,p:100-c,ux:'',w:100,idx:0},keep);U.lf.items=[lfPick(U.lf)];U.logS=sid}
 
-const authErr=c=>({'auth/email-already-in-use':'이미 가입된 번호예요. 로그인해 주세요.','auth/invalid-credential':'번호나 비밀번호가 맞지 않아요.','auth/wrong-password':'번호나 비밀번호가 맞지 않아요.','auth/user-not-found':'가입되지 않은 번호예요.','auth/weak-password':'비밀번호는 6자리 이상이에요.','auth/too-many-requests':'잠시 후 다시 시도해 주세요.','auth/network-request-failed':'인터넷 연결을 확인해 주세요.'}[c]||'문제가 생겼어요 ('+c+')');
+const authErr=c=>({'auth/email-already-in-use':'이미 가입된 번호예요. 로그인해 주세요.','auth/invalid-credential':'번호나 비밀번호가 맞지 않아요.','auth/wrong-password':'번호나 비밀번호가 맞지 않아요.','auth/user-not-found':'가입되지 않은 번호예요.','auth/weak-password':'비밀번호는 6자리 이상이에요.','auth/too-many-requests':'잠시 후 다시 시도해 주세요.','auth/network-request-failed':'인터넷 연결을 확인해 주세요.'}[c]||AUTH_KO[c]||'처리하지 못했어요. 잠시 후 다시 해 주세요.'+errCode(c));
 
 let subBusy=0;
 app.addEventListener('submit',async e=>{
@@ -1508,7 +1579,7 @@ app.addEventListener('submit',async e=>{
     o.note=g('hwNote').trim();const photos=[];
     try{for(let i=0;i<o.files.length;i++){U.busy='올리는 중… '+(i+1)+'/'+o.files.length;render();photos.push(await uploadHwPhoto(auth,h.id,o.files[i]))}
       await updateDoc(doc(db,'hw',h.id),{st:'done',note:o.note,photos,subAt:now()});removeHwReminder(auth,h.id);
-    }catch(err){U.busy=false;render();return toast((err&&err.message)||'제출하지 못했어요. 다시 해 주세요')}
+    }catch(err){console.warn('hwSub',err);U.busy=false;render();return toast(koMsg(err,'제출하지 못했어요. 다시 해 주세요'))}
     U.busy=false;o.urls.forEach(u=>{try{URL.revokeObjectURL(u)}catch(x){}});U.hwSub=null;U.sheet=null;
     await msg(h.sid+'|student',h.sid,'o','[숙제 '+(h.redo?'다시 ':'')+'제출] '+h.title+' (사진 '+photos.length+'장)'+(o.note?' · '+o.note:''));push(['teacher'],'[숙제 '+(h.redo?'다시 ':'')+'제출] '+(stu(h.sid)||{}).name+': '+h.title+' · 사진 '+photos.length+'장',{tag:'hw'});
     return toast('원장님께 제출했어요')}
@@ -1541,7 +1612,7 @@ app.addEventListener('submit',async e=>{
     }catch(err){U.pendingSetup=false;U.authMsg=err.code==='permission-denied'?'이미 원장님 계정이 설정된 앱이에요.':authErr(err.code);if(auth.currentUser)await signOut(auth)}
     U.busy=false;return render()}
   if(fid==='sendF'&&U.role==='teacher'&&(U.mFiles||[]).length){if(U.mBusy)return;const t=g('msgIn').trim();const q=U.mFiles;const ch=U.chat;const [sid]=ch.split('|');TY.stop();let files=[];
-    try{for(let i=0;i<q.length;i++){U.mBusy='올리는 중 '+(i+1)+'/'+q.length;render();files.push(await uploadFile(auth,q[i],'m'))}}catch(er){U.mBusy=null;render();if(files.length)deleteFiles(auth,files.map(x=>x.k));return toast(er.message||'첨부를 올리지 못했어요')}
+    try{for(let i=0;i<q.length;i++){U.mBusy='올리는 중 '+(i+1)+'/'+q.length;render();files.push(await uploadFile(auth,q[i],'m'))}}catch(er){U.mBusy=null;render();if(files.length)deleteFiles(auth,files.map(x=>x.k));console.warn('msgFile',er);return toast(koMsg(er,'첨부를 올리지 못했어요. 다시 해 주세요'))}
     U.mBusy=null;U.mFiles=[];const mi=document.getElementById('msgIn');if(mi)mi.value='';const tx=t||msgAutoText(files);await msg(ch,sid,'t',tx,Object.assign({files},t?{}:{fa:true}));render();push([ch],t?t+' ('+msgAutoText(files)+')':tx,{title:TNAME()+' 메시지',tag:'m'+ch});return}
   if(fid==='sendF'){const t=g('msgIn').trim();if(!t)return;TY.stop();const [sid]=U.chat.split('|');document.getElementById('msgIn').value='';const th0=U.chat;await msg(th0,sid,U.role==='teacher'?'t':'o',t);if(U.role==='teacher')push([th0],t,{title:TNAME()+' 메시지',tag:'m'+th0});else push(['teacher'],t,{title:famName()+' 메시지',tag:'m'+th0});return}
   if(fid==='examF'){
@@ -1621,7 +1692,7 @@ app.addEventListener('submit',async e=>{
       const links=(U.bl||[]).concat(lu?[{name:'구글 드라이브 자료',url:lu}]:[]);
       if(U.bEdit){const old=D.notices.find(x=>x.id===U.bEdit)||{};const keep=U.bKeep||[];await updateDoc(doc(db,'notices',U.bEdit),{cat,title,body,at:g('bD')||old.at||TODAY,pin,to,files:keep.concat(files),links,edited:now()});const gone=(old.files||[]).filter(f=>!keep.some(k=>k.k===f.k)).map(f=>f.k);if(gone.length)await deleteFiles(auth,gone)}
       else await addDoc(collection(db,'notices'),{cat,title,body,at:g('bD')||TODAY,pin,reads:[],ts:now(),by:ME.uid,byName:TNAME(),to,files,links});
-    }catch(err){U.bBusy='';await deleteFiles(auth,files.map(x=>x.k));render();return toast(err.message||'올리지 못했어요')}
+    }catch(err){U.bBusy='';await deleteFiles(auth,files.map(x=>x.k));console.warn('notice',err);render();return toast(koMsg(err,'올리지 못했어요. 다시 해 주세요'))}
     if(noti)push(pushKeys(to,D.students),title,{title:catPush(cat),tag:'notice'});
     const wasEdit=!!U.bEdit;U.bBusy='';U.bf=[];U.bEdit=null;U.bKeep=[];U.bl=[];U.sheet=null;U.tab='comm';U.comm='notice';U.bcat='all';return toast(catLabel(cat)+(wasEdit?' 글을 수정했어요':' 글을 올렸어요')+(noti?' · 알림 보냄':' · 알림 없이'));
   }
@@ -1679,7 +1750,7 @@ if('serviceWorker' in navigator){
 try{U.noInstall=localStorage.getItem('tmm-noinst')==='1'}catch(e){}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();U.bip=e;render()});
 window.addEventListener('appinstalled',()=>{U.bip=null;toast('설치됐어요! 홈 화면에서 열어 주세요')});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&off(0)!==TODAY)return location.reload();if(document.visibilityState==='visible'){U.fresh=Date.now();if(U.role!=='teacher')render();U.wifiState=null;setTimeout(autoCheckin,500);if(U.reg)U.reg.update().catch(()=>{});if(U.chat)markRead(U.chat);autoPush();if(isOwnerMe())announceUpdate(db,auth)}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&off(0)!==TODAY)return location.reload();if(document.visibilityState==='visible'){U.fresh=Date.now();if(U.role!=='teacher')render();U.wifiState=null;setTimeout(autoCheckin,500);if(U.reg)U.reg.update().catch(()=>{});if(U.chat)markRead(U.chat);autoPush();outResume();if(isOwnerMe())announceUpdate(db,auth)}});
 window.addEventListener('focus',()=>{if(U.chat)markRead(U.chat)});
 setInterval(()=>{if(document.visibilityState!=='visible'||U.sheet||U.chat)return;if(off(0)!==TODAY)return location.reload();if(U.role&&U.role!=='teacher'&&U.screen==='app')sr()},60000);
 render();

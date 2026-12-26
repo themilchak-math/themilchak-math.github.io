@@ -3,7 +3,7 @@
 // - 이 기기만의 전용 계정으로 로그인 → 원장님이 관리자(설정 › 출결 태블릿)에서 연결 승인해야 쓸 수 있어요
 // - 전용 계정은 출결 기록과 학생 이름·수업 일정 읽기만 할 수 있어요 (firestore.rules isKiosk)
 // - 원장님 폰 앱·관리자 로그인과 섞이지 않게 Firebase 앱 이름을 따로 씀
-export const KIOSK_VERSION = '1.6.0';
+export const KIOSK_VERSION = '1.7.0';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -14,6 +14,7 @@ import { lessonSummary } from './subjects.js';
 import { testsNotice } from './tests.js';
 import { runAlerts } from './alerts.js';
 
+window.__kioskUp = true; // 파일을 모두 받아 실행이 시작됨 (kiosk.html의 '불러오는 중' 감시가 다시 열지 않게)
 const app = initializeApp(firebaseConfig, 'kiosk');
 const auth = getAuth(app);
 // 인터넷이 끊겨도 누른 기록을 태블릿에 저장해 두었다가 연결되면 자동으로 올라가게 (Firestore 로컬 저장)
@@ -205,14 +206,23 @@ async function commit(p, label) {
 // 저장이 0.8초 넘게 걸리면 '저장 중…'을 보여 줘요 (그동안 버튼은 안 눌림)
 function savingSoon(s) { clearTimeout(V.timer); return setTimeout(() => { if (!V.busy) return; V.ov = { t: 'info', name: s.name, msg: '저장 중…\n잠시만 기다려 주세요' }; render(); }, 800); }
 // 평가 결과 알림: PC·폰과 같은 문구가 되게, 다른 날 본 시험의 '오답 다시 풀기'는 원래 시험을 한 건씩 읽어 날짜를 붙여요 (2초 안에 못 읽으면 예전처럼 날짜 없이)
-async function testsOut(s, day) {
-  const mine = (D.tests || []).filter(x => x.sid === s.id && x.date === day); if (!mine.length) return;
-  const have = new Set(mine.map(x => x.id)); const need = [...new Set(mine.map(x => x.of).filter(id => id && !have.has(id)))].slice(0, 10);
-  let all = mine;
+// 등원하기 전에 넣은 평가는 저장할 때 이미 알림이 갔어요 → 하원 때는 '그날 등원 시각 뒤에 저장된(ts) 평가'만 보내요 (PC·폰과 같은 규칙)
+// 등원 시각 at은 "HH:MM", 새벽 3시 전이면 영업일 다음 날 새벽으로 봐요. 시각을 알 수 없으면 null
+function inMs(day, at) {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day || ''), m = /^(\d{1,2}):(\d{2})$/.exec(at || ''); if (!d || !m) return null;
+  return new Date(+d[1], +d[2] - 1, +d[3] + (+m[1] < DAY_CUT ? 1 : 0), +m[1], +m[2]).getTime();
+}
+async function testsOut(s, day, at) {
+  const today = (D.tests || []).filter(x => x.sid === s.id && x.date === day);
+  const t0 = inMs(day, at);
+  // 등원 시각이나 저장 시각을 모르는 예외는 빠뜨리지 않게 예전처럼 보냄
+  const mine = t0 == null ? today : today.filter(x => typeof x.ts !== 'number' || x.ts >= t0); if (!mine.length) return;
+  const have = new Set(today.map(x => x.id)); const need = [...new Set(mine.map(x => x.of).filter(id => id && !have.has(id)))].slice(0, 10);
+  let all = today; // 원래 시험 찾기용: 오늘 등원 전에 넣은 것도 포함
   if (need.length) {
     try {
       const got = await Promise.race([Promise.all(need.map(id => getDoc(doc(db, 'tests', id)).then(d => d.exists() ? Object.assign({ id: d.id }, d.data()) : null).catch(() => null))), new Promise(z => setTimeout(() => z([]), 2000))]);
-      all = mine.concat(got.filter(x => x && x.sid === s.id));
+      all = today.concat(got.filter(x => x && x.sid === s.id));
     } catch (e) { console.warn('tests', e); }
   }
   const tn = testsNotice(mine, s.name, all);
@@ -227,11 +237,11 @@ async function doIn(s) {
   return t;
 }
 async function doOut(s) {
-  const t = hm(); const day = D.day;
+  const t = hm(); const day = D.day; const at0 = (D.att[s.id] || {}).at; // 오늘 등원 시각 (평가 결과 알림 거르기용)
   await commit(updateDoc(doc(db, 'att', day + '_' + s.id), { out: t }), s.name + ' 하원 ' + t);
   const sm = lessonSummary(D.logs.filter(l => l.sid === s.id && l.date === day && l.sh));
   notify(s, '[하원 알림] ' + s.name + ' 학생이 ' + lateLabel(t) + '에 하원했습니다.' + (sm ? '\n' + sm : ''), '[하원] ' + s.name + ' 학생 ' + lateLabel(t) + ' 하원 (출결 태블릿)');
-  if (!(D.cfg && D.cfg.autoNotify === false)) testsOut(s, day).catch(e => console.warn('tests', e));
+  if (!(D.cfg && D.cfg.autoNotify === false)) testsOut(s, day, at0).catch(e => console.warn('tests', e));
   return t;
 }
 

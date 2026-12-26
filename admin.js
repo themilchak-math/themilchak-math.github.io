@@ -27,12 +27,12 @@ import { clearHwPhotos, hwPhotosHtml, syncHwReminders, cleanHwOrphans, HW_GRADES
 import { applyCard, approveApply, backupAll, backupDownload, bkAlert, bkBtn, bkWhen, joinText, kioskCard, mealCardAdm, pPeople, purgeAlert, purgeStudent } from './adm-students.js';
 import { cpPaint, defaultsFor, logCount, logKeys, logPaint, myIp, opt, pAtt, pLog, realSid, wPaint, wVals, wifiAutoSync, wifiSection } from './adm-abs.js';
 import { evKind, hwTable, kindChip, onDay, pExam, pHw, saveTest, tfDom, tfKeep, tfLive, tfMissing, tfPickStu, tfState } from './adm-tests.js';
-import { BOOK_URL, LOGIC, PAYK, adoptRemote, autoDisc, billOf, billSoon, bookText, clone, dateOf, daysIn, enrollLead, finCur, finNewMonth, finOpen, finT, finTouch, formOf, formSmsText, formUrl, isLong, leadDash, leadDelWhen, leadExpired, newTok, numOr, pFin, pLeads, won, ymLabel, ymOf } from './adm-lead.js';
+import { BOOK_URL, LOGIC, PAYK, adoptRemote, autoDisc, billOf, billSoon, bookText, clone, dateOf, daysIn, enrollLead, finCur, finNewMonth, finOpen, finSet, finT, finTouch, formOf, formSmsText, formUrl, isLong, leadDash, leadDelWhen, leadExpired, newTok, numOr, pFin, pLeads, won, ymLabel, ymOf } from './adm-lead.js';
 import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from './adm-roster.js';
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.90.0';
+const ADMIN_VERSION = '2.91.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -80,7 +80,9 @@ const PREL = ['father', 'mother'];
 const famKeys = k => { const [sid, r] = k.split('|'); return PREL.includes(r) ? famSids(sid).flatMap(x => [x + '|' + r, x + '|parent']) : r === 'parent' ? famSids(sid).map(x => x + '|parent') : [k]; };
 // 대화방은 앱에 가입(승인 대기 포함)한 사람만. 미가입·차단은 목록에서 빼요
 const joined = m => m && m.uid && (m.st === 'ok' || m.st === 'pending');
-const parKeys = sid => { const f = famSids(sid); return PREL.filter(r => D.members.some(m => f.includes(m.sid) && m.rel === r && joined(m))).map(r => sid + '|' + r); };
+// 가족 대화방 = 그 관계(아버님·어머님)의 번호가 등록된 형제 중 이름순 첫째의 방 — 그분이 실제로 읽을 수 있는 방이에요 (가입한 번호 먼저, 퇴원생 방은 뒤로). 그런 형제가 없으면 이름순 첫째
+const famRoom = (sid, r) => { const f0 = famSids(sid); const live = f0.filter(x => !stu(x).left); const f = live.length ? live : f0; const pick = t => f.find(x => D.members.some(m => m.sid === x && m.rel === r && t(m))); return (pick(joined) || pick(() => true) || f[0] || sid) + '|' + r; };
+const parKeys = sid => { const f = famSids(sid); return PREL.filter(r => D.members.some(m => f.includes(m.sid) && m.rel === r && joined(m))).map(r => famRoom(sid, r)); };
 const stuKey = sid => joined(D.members.find(m => m.sid === sid && m.rel === 'student')) ? [sid + '|student'] : [];
 const fthread = k => famKeys(k).flatMap(x => thread(x)).sort((a, b) => (a.ts || 0) - (b.ts || 0));
 const mPending = () => D.members.filter(m => m.st === 'pending');
@@ -274,14 +276,14 @@ function pDash() {
       if (!notYet.length) return ''; // 예정된 학생이 다 오면 숨김 (보충 추가는 아래 출결 제목 옆으로)
       exAddHtml = '';
       return '<section class="card' + (notYet.length ? ' hl' : '') + '"><h2>' + (day < off(0) ? '오지 않은 학생' : '아직 안 온 학생') + (notYet.length ? ' ' + notYet.length + '명' : '') + ' <span class="sub">' + dayLbl + ' 수업 예정' + (ex.length ? ' · 보충 ' + ex.length + '명' : '') + '</span></h2>' +
-        '<p>' + (notYet.length ? (() => { const rg = notYet.filter(x => !exSet.has(x.id)), sp = notYet.filter(x => exSet.has(x.id)); return rg.map(x => '<b>' + esc(x.name) + '</b>' + noshowBtn(x, day)).join(' · ') + (sp.length ? (rg.length ? '<span style="margin:0 10px"></span>' : '') + chip('보충', 'pri') + ' ' + sp.map(x => '<b>' + esc(x.name) + '</b>' + noshowBtn(x, day) + ' <button class="btn xs ghost" data-a="exDel" data-id="' + x.id + '" title="보충 취소">×</button>').join(' · ') : ''); })() : '<span class="sub">' + (exp ? (D.exams.some(e => evKind(e) === 'off' && onDay(e, day)) ? '교습소 휴무일이에요' : '예정된 학생이 모두 왔어요') : (isOwnerMe() ? '정산 메뉴에' : '원장님이 정산 메뉴에') + ' 등원 요일을 넣으면 예정 학생이 보여요') + '</span>') + '</p>' +
+        '<p>' + (notYet.length ? (() => { const rg = notYet.filter(x => !exSet.has(x.id)), sp = notYet.filter(x => exSet.has(x.id)); return rg.map(x => '<b>' + esc(x.name) + '</b>' + noshowBtn(x, day)).join(' · ') + (sp.length ? (rg.length ? '<span style="margin:0 10px"></span>' : '') + chip('보충', 'pri') + ' ' + sp.map(x => '<b>' + esc(x.name) + '</b>' + noshowBtn(x, day) + ' <button class="btn xs ghost" data-a="exRm" data-id="' + x.id + '" title="보충 취소">×</button>').join(' · ') : ''); })() : '<span class="sub">' + (exp ? (D.exams.some(e => evKind(e) === 'off' && onDay(e, day)) ? '교습소 휴무일이에요' : '예정된 학생이 모두 왔어요') : (isOwnerMe() ? '정산 메뉴에' : '원장님이 정산 메뉴에') + ' 등원 요일을 넣으면 예정 학생이 보여요') + '</span>') + '</p>' +
         (cand.length ? '<div class="bar" style="margin:10px 0 0"><select id="exSel" style="width:auto"><option value="">보충 올 학생 선택</option>' + cand.map(x => '<option value="' + x.id + '">' + esc(x.name) + ' (' + esc(x.grade) + ')</option>').join('') + '</select><button class="btn sm" data-a="exAdd">+ 보충 학생 추가</button></div>' : '') + '</section>'; })(), (isOwnerMe() && D.staff.some(x => x.st === 'pending') ? '<section class="card hl"><h2>부원장 가입 승인</h2><table><tbody>' + D.staff.filter(x => x.st === 'pending').map(x => '<tr><td><b>' + esc(x.name || '') + ' 부원장</b></td><td>' + esc(fmtP(x.phone)) + '</td><td class="r"><button class="btn sm ghost" data-a="stRej" data-id="' + x.id + '">거절</button> <button class="btn sm" data-a="stOk" data-id="' + x.id + '">승인</button></td></tr>').join('') + '</tbody></table></section>' : ''), (pending().length || mPending().length ? '<div class="grid2">' + (pending().length ? '<section class="card hl"><h2>등원 승인 대기</h2>' + reqRows() + '</section>' : '') + (mPending().length ? '<section class="card hl"><h2>가입 승인 대기</h2>' + joinRows() + '</section>' : '') + '</div>' : ''), (() => { const l = st.filter(s => a[s.id] && a[s.id].st !== '결석' && !a[s.id].out && D.logs.some(g => g.sid === s.id && g.date === day));
       // 수업 기록을 아직 안 올린 학생도 밤 9시가 넘으면(지난 날짜는 항상) 여기 같이 보여요 — 하원 처리 전에 수업 기록부터 (평가 결과가 있으면 수업 기록 칸에 미리 채워져 있어요)
       const late = day < off(0) || new Date().getHours() >= 21 || new Date().getHours() < 3;
       const l2 = late ? st.filter(s => a[s.id] && a[s.id].st !== '결석' && !a[s.id].out && !D.logs.some(g => g.sid === s.id && g.date === day)) : [];
       if (!l.length && !l2.length) return '';
       return '<section class="card hl"><h2>하원 체크 안 한 학생 ' + (l.length + l2.length) + '명</h2>' +
-        (l.length ? '<p style="margin:0"><span class="sub">학습 기록 올림 →</span> ' + l.map(s => '<b>' + esc(s.name) + '</b> <span class="sub">등원 ' + esc(a[s.id].at || '') + '</span> <button class="btn xs" data-a="outNow" data-id="' + s.id + '" data-v="' + day + '">하원 처리</button>').join('<span style="margin:0 10px"></span>') + '</p>' : '') +
+        (l.length ? '<p style="margin:0"><span class="sub">수업 기록 올림 →</span> ' + l.map(s => '<b>' + esc(s.name) + '</b> <span class="sub">등원 ' + esc(a[s.id].at || '') + '</span> <button class="btn xs" data-a="outNow" data-id="' + s.id + '" data-v="' + day + '">하원 처리</button>').join('<span style="margin:0 10px"></span>') + '</p>' : '') +
         (l2.length ? '<p style="margin:' + (l.length ? '10px' : '0') + ' 0 0"><span class="sub">수업 기록 아직 →</span> ' + l2.map(s => { const n = D.tests.filter(t => t.sid === s.id && t.date === day && !t.of).length; return '<b>' + esc(s.name) + '</b> <span class="sub">등원 ' + esc(a[s.id].at || '') + (n ? ' · 평가 ' + n + '건 입력됨' : '') + '</span>' + (day === off(0) ? ' <button class="btn xs ghost" data-a="fOut" data-id="' + s.id + '" title="자습만 하고 가는 학생: 하원 알림만 보내요">자습 하원</button>' : ''); }).join('<span style="margin:0 10px"></span>') + ' <button class="btn xs" data-a="go" data-v="log">수업 기록 쓰러 가기</button> <span class="sub">(저장하면 하원 처리 버튼이 생겨요 · 자습만 했으면 [자습 하원])</span></p>' : '') + '</section>'; })(),
     mealCardAdm(day), absSection(), applyCard(false),
     toCheck.length ? '<section class="card"><h2>확인할 숙제 ' + toCheck.length + '</h2>' + hwTable(V.dashHwAll ? toCheck : toCheck.slice(0, 5)) + (toCheck.length > 5 ? '<button class="btn sm ghost" style="width:100%;margin-top:8px" data-a="dashHwAll">' + (V.dashHwAll ? '5개만 보기 ▴' : '나머지 ' + (toCheck.length - 5) + '개 더보기 ▾') + '</button>' : '') + '</section>' : '',
@@ -353,9 +355,12 @@ function stackTables() {
     [...t.tBodies].forEach(b => [...b.rows].forEach(r => { let i = 0; [...r.cells].forEach(c => { c.dataset.l = c.colSpan > 1 ? '' : (lab[i] || ''); i += c.colSpan || 1; }); }));
   });
 }
+// 화면을 그릴 때의 원래 값 (input은 value 속성, select는 selected로 그려진 항목) — 사용자가 손댄 칸인지 가릴 때 써요
+const defVal = el => el.tagName === 'SELECT' ? (([...el.options].find(o => o.defaultSelected) || el.options[0] || {}).value ?? '') : el.defaultValue;
 function render() {
   const keep = {}; let focusId = null;
-  app.querySelectorAll('input[id],textarea[id],select[id]').forEach(el => { keep[el.id] = el.type === 'checkbox' ? { c: el.checked } : { v: el.value }; });
+  // 학생명부(data-rs)·재학 학교(sc_) 칸은 손대지 않았으면(o) 되살리지 않아요 → 다른 기기에서 바꾼 값(퇴원 등)이 바로 보이고, 옛 값으로 다시 저장되지 않음
+  app.querySelectorAll('input[id],textarea[id],select[id]').forEach(el => { keep[el.id] = el.type === 'checkbox' ? { c: el.checked } : { v: el.value }; if (el.dataset.rs !== undefined || el.id.startsWith('sc_')) keep[el.id].o = el.value === defVal(el); });
   const hw = {}; app.querySelectorAll('input[name=hwS],input[name=schCk]').forEach(el => hw[el.value] = el.checked);
   V.keep = keep;
   const cd0 = (() => { try { return curDay(); } catch (e) { return ''; } })(); const dayCh = V._cd !== cd0; V._cd = cd0; if (dayCh && V.tf && V.tf.v) delete V.tf.v.tD;
@@ -377,7 +382,7 @@ function render() {
   const same = app.dataset.p === V.page + V.screen;
   app.innerHTML = html; app.dataset.p = V.page + V.screen;
   stackTables();
-  Object.entries(keep).forEach(([id, k]) => { const el = document.getElementById(id); if (!el || el.disabled || id.startsWith('fn_') || id === 'dashD' || id === 'exSel' || (id === 'tD' && dayCh) || (ROWK.includes(id) && k.rk !== rowKey(el))) return; if ('c' in k) { if (id !== 'autoN' && id !== 'hwLateN' && id !== 'lateN') el.checked = k.c; } else { el.value = k.v; if (el.tagName === 'SELECT' && el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0; } });
+  Object.entries(keep).forEach(([id, k]) => { const el = document.getElementById(id); if (!el || el.disabled || k.o || id.startsWith('fn_') || id === 'dashD' || id === 'exSel' || (id === 'tD' && dayCh) || (ROWK.includes(id) && k.rk !== rowKey(el))) return; if ('c' in k) { if (id !== 'autoN' && id !== 'hwLateN' && id !== 'lateN') el.checked = k.c; } else { el.value = k.v; if (el.tagName === 'SELECT' && el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0; } });
   if (document.querySelector('.cps,.wbar')) logPaint();
   app.querySelectorAll('input[name=hwS],input[name=schCk]').forEach(el => { if (el.value in hw) el.checked = hw[el.value]; });
   { const lf = document.getElementById('leadF'); if (lf && V.modal === 'lead' && !V.editId) window.__leadV(lf); }
@@ -493,6 +498,11 @@ const push = (targets, text, opts) => { sendPush(db, auth, targets, text, Object
 // 자동 알림은 어머님·아버님 대화방에 각각 따로 → 읽음도 각자. 푸시는 '학생id|parent'로 한 번(두 분 기기 모두 받음)
 const PTH = sid => PREL.map(r => sid + '|' + r);
 const sysP = (sid, t) => Promise.all(PTH(sid).map(th => msg(th, sid, 's', t)));
+// 하원 때 함께 보내는 평가 결과 = 저장할 때 '하원할 때 함께'로 미뤄 둔 것만: 그날(새벽 3시 기준) 등원 시각 이후에 저장한 평가 (r: 그 학생의 그날 출결 기록)
+// 등원 전에 넣은 평가·나중에 지난 날짜로 넣은 평가는 저장할 때 바로 보냈으니 다시 보내지 않아요 (tests 문서에 '보냄' 표시를 둘 수 없어 시각으로 가려요)
+const inTs = (d, at) => { const [h, m] = String(at).split(':').map(Number); const x = new Date(d + 'T00:00'); if (h < DAY_CUT) x.setDate(x.getDate() + 1); x.setHours(h || 0, m || 0, 0, 0); return x.getTime(); };
+const dueTests = (sid, d, r) => { if (!r || r.st === '결석') return []; const t0 = r.at ? inTs(d, r.at) : 0; return D.tests.filter(x => x.sid === sid && x.date === d && (x.ts || 0) >= t0 && (!x.ts || ds(new Date(x.ts - DAY_CUT * 36e5)) === d)); };
+const outTests = (sid, d, r, nm) => { const tn = testsNotice(dueTests(sid, d, r), nm, D.tests); return d === off(0) ? tn : tn.replace(' 오늘 평가 결과예요', ' ' + fmtD(d) + ' 평가 결과예요'); };
 // 입력 중 표시 (상대 화면에 ● ● ●): 학부모 대화는 형제 방 이름으로도 같이 써요
 const TY = createTyping({ db, doc, setDoc, onSnapshot, myF: () => 't', writeKeys: k => { const [sid, r] = k.split('|'); return r === 'student' ? [k] : famSids(sid).map(x => x + '|' + r); } });
 document.addEventListener('input', e => { if (e.target && e.target.id === 'tT') tfLive(); });
@@ -620,7 +630,7 @@ app.addEventListener('click', async e => {
     if (a === 'close') { if (el.tagName !== 'BUTTON' && modalDirty() && !confirm('적던 내용이 사라져요. 닫을까요?')) return; V.modal = null; V.editId = null; V.bulk = null; return render(); }
     if (a === 'calM') { let [y, m] = V.calM.split('-').map(Number); m += +v; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } V.calM = y + '-' + pad(m); return render(); }
     if (a === 'hideTh') { await setDoc(doc(db, 'config', 'hid'), { [v]: now() }, { merge: true }); if (V.chat === v) V.chat = null; render(); return toast('목록에서 닫았어요 · [+ 새 대화 시작]에서 다시 열 수 있어요'); }
-    if (a === 'open') { const [sd, rr] = v.split('|'); V.chat = rr !== 'student' ? famSids(sd)[0] + '|' + rr : v; V.mFiles = []; markRead(V.chat); return render(); }
+    if (a === 'open') { const [sd, rr] = v.split('|'); V.chat = rr !== 'student' ? famRoom(sd, rr) : v; V.mFiles = []; markRead(V.chat); return render(); }
     if (a === 'bulkCheck') { V.bulk = parseBulk(document.getElementById('bulkIn').value); return render(); }
     if (a === 'mOk') { const m = D.members.find(x => x.id === id); if (!m || !m.uid) return; const all = D.members.filter(x => x.uid === m.uid && x.st === 'pending'); const b = writeBatch(db); all.forEach(x => linkUser(b, x)); await b.commit(); for (const x of all) if (x.rel !== 'student') await msg(thsOf(x.sid, x.rel).pop(), x.sid, 's', '[가입 승인] ' + mLabel(x) + '으로 연결되었어요. 환영합니다!'); push([...new Set(all.flatMap(x => thsOf(x.sid, x.rel)))], '[가입 승인] 더밀착수학 앱 이용이 승인됐어요. 앱을 열어 주세요.'); return toast(all.map(mLabel).join(', ') + ' 승인 완료'); }
     if (a === 'mRej') { const m = D.members.find(x => x.id === id); const all = D.members.filter(x => x.uid && x.uid === m.uid && x.st === 'pending'); const b = writeBatch(db); all.forEach(x => b.update(doc(db, 'members', x.id), { st: 'none', uid: deleteField() })); await b.commit(); return toast(mLabel(m) + ' 가입을 거절했어요'); }
@@ -666,11 +676,12 @@ app.addEventListener('click', async e => {
       if (D.logs.some(l => l.sid === id && l.date === d)) { el.dataset.v = d; a = 'outNow'; }
       else { const t = hm(); await updateDoc(doc(db, 'att', d + '_' + id), { out: t, self: true });
         const on = !(D.cfg && D.cfg.autoNotify === false); if (on) { const tx = '[하원 알림] ' + nm + ' 학생이 ' + lateLabel(t) + '에 하원했습니다.'; push([id + '|parent'], tx); await sysP(id, tx).catch(() => { }); }
-        return toast(nm + ' 강제 하원 ' + t + (on ? ' · 하원 알림만 발송' : '') + ' · 수업 기록 목록에서 빠져요'); } }
-    if (a === 'outNow') { const d = el.dataset.v; let t = d === off(0) ? hm() : prompt('하원 시각 (예: 22:00)', '22:00'); if (!t) return; t = t.trim(); if (!/^\d{1,2}:\d\d$/.test(t)) return toast('시각을 22:00 처럼 적어 주세요'); t = t.padStart(5, '0'); await updateDoc(doc(db, 'att', d + '_' + id), { out: t }); const nm = (stu(id) || {}).name || ''; const on = !(D.cfg && D.cfg.autoNotify === false);
+        const tn = on ? outTests(id, d, r, nm) : ''; if (tn) { push([id + '|parent'], tn); await sysP(id, tn).catch(() => { }); } // 등원 뒤에 넣어 '하원할 때 함께'로 미뤄 둔 평가 결과
+        return toast(nm + ' 자습 하원 ' + t + (on ? (tn ? ' · 하원 알림·평가 결과 알림 발송' : ' · 하원 알림만 발송') : '') + ' · 수업 기록 목록에서 빠져요'); } }
+    if (a === 'outNow') { const d = el.dataset.v; const r0 = (D.att[d] || {})[id]; let t = d === off(0) ? hm() : prompt('하원 시각 (예: 22:00)', '22:00'); if (!t) return; t = t.trim(); if (!/^\d{1,2}:\d\d$/.test(t)) return toast('시각을 22:00 처럼 적어 주세요'); t = t.padStart(5, '0'); await updateDoc(doc(db, 'att', d + '_' + id), { out: t }); const nm = (stu(id) || {}).name || ''; const on = !(D.cfg && D.cfg.autoNotify === false);
       // 학생 앱·출결 태블릿에서 하원한 것과 똑같이: 하원 알림(+오늘 수업 내용) → 평가 결과 순서 · 지난 날짜를 나중에 채울 땐 '하원했습니다' 알림은 안 보내요
       let ho = false; if (on && d === off(0)) { const sm = lessonSummary(D.logs.filter(l => l.sid === id && l.date === d && l.sh)); const hx = '[하원 알림] ' + nm + ' 학생이 ' + lateLabel(t) + '에 하원했습니다.' + (sm ? '\n' + sm : ''); push([id + '|parent'], hx); await sysP(id, hx).catch(() => { }); ho = true; }
-      const tn = on ? testsNotice(D.tests.filter(x => x.sid === id && x.date === d), nm, D.tests) : ''; if (tn) { push([id + '|parent'], tn); await sysP(id, tn).catch(() => { }); } return toast(nm + ' 하원 처리했어요 (' + t + ')' + (ho ? ' · 하원 알림' : '') + (tn ? (ho ? '·' : ' · ') + '평가 결과 알림' : '')); }
+      const tn = on ? outTests(id, d, r0, nm) : ''; if (tn) { push([id + '|parent'], tn); await sysP(id, tn).catch(() => { }); } return toast(nm + ' 하원 처리했어요 (' + t + ')' + (ho ? ' · 하원 알림' : '') + (tn ? (ho ? '·' : ' · ') + '평가 결과 알림' : '')); }
     if (a === 'leadClean') { if (!isOwnerMe()) return toast('원장님만 할 수 있어요'); const old = D.leads.filter(leadExpired); if (!old.length || !confirm('등록하지 않고 1년이 지난 진단 기록 ' + old.length + '건을 영구 삭제할까요?')) return; const b = writeBatch(db); old.forEach(l => { b.delete(doc(db, 'leads', l.id)); if (l.tok) b.delete(doc(db, 'forms', l.tok)); if (l.share) b.delete(doc(db, 'shares', l.share)); if (l.sharePend && l.sharePend !== l.share) b.delete(doc(db, 'shares', l.sharePend)); }); await b.commit(); return toast(old.length + '건을 정리했어요'); }
     if (a === 'formNew') { const l = D.leads.find(x => x.id === id); if (!l) return; const tok = newTok();
       const b = writeBatch(db); b.set(doc(db, 'forms', tok), { st: 'open', lead: id, name: l.name || '', school: l.school || '', grade: l.grade || '', pMother: l.pMother || '', pFather: l.pFather || '', pStudent: l.pStudent || '', src: l.src || '', ts: Date.now(), up: Date.now() }); b.update(doc(db, 'leads', id), { tok, up: TODAY }); await b.commit();
@@ -714,7 +725,7 @@ app.addEventListener('click', async e => {
       V.confirmPurge = null; toast(s.name + ' 정보를 지우는 중…');
       try { const n = await purgeStudent(id); return toast(s.name + ' 학생 정보를 영구 삭제했어요 (' + n + '건)'); } catch (e) { return toast('삭제하지 못했어요: ' + (e.code || e.message)); }
     }
-    if (a === 'exAdd' || a === 'exDel') { const day = V.dashD || dashDefault(); const sid = a === 'exAdd' ? (document.getElementById('exSel') || {}).value : id; if (!sid) return toast('보충 올 학생을 골라 주세요'); await setDoc(doc(db, 'extra', day), { date: day, sids: a === 'exAdd' ? arrayUnion(sid) : arrayRemove(sid) }, { merge: true }); return toast((stu(sid) || {}).name + (a === 'exAdd' ? ' 보충 추가 (' + fmtD(day) + ')' : ' 보충 취소')); }
+    if (a === 'exAdd' || a === 'exRm') { const day = V.dashD || dashDefault(); const sid = a === 'exAdd' ? (document.getElementById('exSel') || {}).value : id; if (!sid) return toast('보충 올 학생을 골라 주세요'); await setDoc(doc(db, 'extra', day), { date: day, sids: a === 'exAdd' ? arrayUnion(sid) : arrayRemove(sid) }, { merge: true }); return toast((stu(sid) || {}).name + (a === 'exAdd' ? ' 보충 추가 (' + fmtD(day) + ')' : ' 보충 취소')); }
     if (a === 'dashM') { const d = new Date((V.dashD || dashDefault()) + 'T00:00'); d.setDate(d.getDate() + +v); V.dashD = ds(d) === dashDefault() ? null : ds(d); V.calM = curDay().slice(0, 7); return render(); }
     if (a === 'dashT') { V.dashD = null; V.calM = curDay().slice(0, 7); return render(); }
     if (a === 'logAll') { V.logAll = !V.logAll; return render(); }
@@ -955,32 +966,50 @@ app.addEventListener('submit', async e => {
       if (!isAbs && !at) return toast('등원 시각을 넣어 주세요'); if (!isAbs && out && tMin(out) < tMin(at)) return toast('하원 시각이 등원보다 빨라요 (새벽 3시 전까지는 다음 날 새벽으로 봐요)');
       const rec = isAbs ? { sid, date: d, st: '결석', at: '', by: 'admin' } : { sid, date: d, st: '출석', at, by: 'admin', logged: D.logs.some(l => l.sid === sid && l.date === d) };
       if (!isAbs && out) rec.out = out;
+      const prev = (D.att[d] || {})[sid]; // 고치기 전 기록: 평가 결과는 이 기록의 등원 시각 뒤에 넣은 것만 함께 보내요 (기록이 없었으면 평가는 저장할 때 이미 갔어요)
       await setDoc(doc(db, 'att', d + '_' + sid), rec);
       const q = D.req.find(x => x.sid === sid && x.st === 'pending' && x.date === d); if (q && !isAbs) await updateDoc(doc(db, 'reqs', q.id), { st: 'ok' });
       const noti = !!(document.getElementById('atNoti') || {}).checked; const nm = (stu(sid) || {}).name || '';
-      if (noti) { const t = isAbs ? '[출결 알림] ' + nm + ' 학생이 ' + fmtD(d) + ' 결석으로 처리되었습니다.' : '[등·하원 알림] ' + nm + ' 학생 ' + fmtD(d) + ' 등원 ' + at + (out ? ' · 하원 ' + out : '') + (out ? (sm => sm ? '\n' + sm : '')(lessonSummary(D.logs.filter(l => l.sid === sid && l.date === d && l.sh))) : ''); push([sid + '|parent'], t); await sysP(sid, t).catch(e => console.warn(e)); if (out && !isAbs) { const tn = testsNotice(D.tests.filter(x => x.sid === sid && x.date === d), nm, D.tests); if (tn) { push([sid + '|parent'], tn); await sysP(sid, tn).catch(() => { }); } } }
+      if (noti) { const t = isAbs ? '[출결 알림] ' + nm + ' 학생이 ' + fmtD(d) + ' 결석으로 처리되었습니다.' : '[등·하원 알림] ' + nm + ' 학생 ' + fmtD(d) + ' 등원 ' + at + (out ? ' · 하원 ' + out : '') + (out ? (sm => sm ? '\n' + sm : '')(lessonSummary(D.logs.filter(l => l.sid === sid && l.date === d && l.sh))) : ''); push([sid + '|parent'], t); await sysP(sid, t).catch(e => console.warn(e)); if (out && !isAbs) { const tn = outTests(sid, d, prev, nm); if (tn) { push([sid + '|parent'], tn); await sysP(sid, tn).catch(() => { }); } } }
       V.modal = null; return toast(nm + ' ' + fmtD(d) + ' 출결을 저장했어요' + (noti ? ' · 학부모 알림 발송' : ''));
     }
-    if (f === 'finSetF') { const meal = +digits(g('fsMeal')), cap1 = +digits(g('fsCap1')), cap2 = +digits(g('fsCap2')); if (!meal || !cap1) return toast('숫자를 확인해 주세요'); await setDoc(doc(db, 'fin', 'settings'), { meal, cap1, cap2: cap2 || 0, sibPct: digits(g('fsSib')) === '' ? 10 : Math.min(100, +digits(g('fsSib'))), longAmt: digits(g('fsLong')) === '' ? 40000 : +digits(g('fsLong')) }); return toast('설정을 저장했어요'); }
+    if (f === 'finSetF') { const meal = +digits(g('fsMeal')), cap1 = +digits(g('fsCap1')), cap2 = +digits(g('fsCap2')); if (!meal || !cap1) return toast('숫자를 확인해 주세요');
+      const o = finSet(), sibPct = digits(g('fsSib')) === '' ? 10 : Math.min(100, +digits(g('fsSib'))), longAmt = digits(g('fsLong')) === '' ? 40000 : +digits(g('fsLong'));
+      // 형제 %·장기 금액을 바꾸면: 이번 달과 그 뒤 달에서 형제·장기가 체크된 줄의 할인을 새 값으로 다시 계산할지 물어봐요
+      // (할인 금액을 직접 적은 줄은 체크가 풀려 있어 빠지고, 지난 달과 이미 원비를 낸 줄은 그대로 둬요 · 체크 여부는 설정을 바꾸기 전 기준)
+      const plan = []; let nRow = 0, nPaid = 0;
+      if (o.sibPct !== sibPct || o.longAmt !== longAmt) Object.keys(D.fin || {}).filter(ym => ym >= ymOf(TODAY)).sort().forEach(ym => { const cur = finCur(); const m = clone(cur && cur.ym === ym ? cur : D.fin[ym]); let k = 0;
+        (m.rows || []).forEach(r => { const sib = !!r.sib, lng = isLong(r); if (!sib && !lng) return; const v = (sib ? Math.round((+r.price || 0) * sibPct / 100) : 0) + (lng ? longAmt : 0);
+          if ((+r.disc || 0) === v) return; if (r.paidFee || r.paid) { nPaid++; return; } r.lng = lng; r.disc = v ? v : ''; k++; });
+        if (k) { plan.push(m); nRow += k; } });
+      await setDoc(doc(db, 'fin', 'settings'), { meal, cap1, cap2: cap2 || 0, sibPct, longAmt });
+      if (plan.length && confirm('형제 할인 ' + o.sibPct + '% → ' + sibPct + '%, 장기수강 할인 ' + won(o.longAmt) + '원 → ' + won(longAmt) + '원으로 바꿨어요.\n\n' + plan.map(m => ymLabel(m.ym)).join(', ') + ' 정산에서 형제·장기가 체크된 ' + nRow + '줄의 할인 금액도 새 값으로 다시 계산할까요?\n\n[취소]를 누르면 이미 들어간 할인 금액은 그대로 둬요.\n(직접 적은 할인 금액, 지난 달 정산' + (nPaid ? ', 이미 원비를 낸 ' + nPaid + '줄' : '') + '은 바꾸지 않아요)')) {
+        for (const m of plan) { const cur = finCur(); if (cur && cur.ym === m.ym) { V.finEdit = m; finTouch(); } else await setDoc(doc(db, 'fin', 'm_' + m.ym), m); }
+        return toast('설정을 저장하고 ' + nRow + '줄의 할인을 다시 계산했어요'); }
+      return toast('설정을 저장했어요' + (plan.length ? ' · 이미 체크된 줄의 할인 금액은 그대로 뒀어요' : (nPaid ? ' · 이미 원비를 낸 줄의 할인은 그대로예요' : ''))); }
     if (f === 'rosterF') {
-      const b = writeBatch(db); let n = 0, auto = false;
+      // 사용자가 실제로 바꾼 칸(화면을 그릴 때 값과 다른 칸)만 저장해요 — 띄워 둔 사이 다른 기기에서 바꾼 값을 옛 화면 값으로 덮지 않게
+      const b = writeBatch(db); let n = 0, auto = false; const ch = x => !!x && x.value !== defVal(x);
       for (const s of D.students) { const P = 'rs_' + s.id + '_'; const el = id => document.getElementById(P + id); if (!el('birth')) continue; const si = D.sinfo[s.id] || {};
         const phones = { ...(si.phones || {}) }; let pch = false;
-        for (const rel of ['student', 'mother', 'father']) { const inp = el('p_' + rel); if (!inp) continue; const p = digits(inp.value);
+        for (const rel of ['student', 'mother', 'father']) { const inp = el('p_' + rel); if (!ch(inp)) continue; const p = digits(inp.value);
           if (p && (p.length < 10 || p.length > 11)) return toast(s.name + ' ' + REL[rel] + ' 휴대폰번호를 확인해 주세요');
           if (p === digits(phoneOf(s, rel))) continue;
           const m = memberOf(s.id, rel);
           if (!s.left) { if (m && !p) b.delete(doc(db, 'members', m.id)); else if (m) b.update(doc(db, 'members', m.id), { phone: p }); else if (p) auto = addMember(b, s.id, rel, p, s.name, s.grade) || auto; }
           if (p) phones[rel] = p; else delete phones[rel]; pch = true; n++; }
         if (pch) b.set(doc(db, 'sinfo', s.id), { phones }, { mergeFields: ['phones'] });
-        const birth = el('birth').value, joined = el('joined').value, memo = el('memo').value.trim(), school = el('school').value.trim(), grade = el('grade').value, left = el('st').value === '퇴원';
-        if ((si.birth || '') !== birth || (si.joined || '') !== joined || (si.memo || '') !== memo) { b.set(doc(db, 'sinfo', s.id), { birth, joined, memo, kind: kindOf(grade) }, { merge: true }); n++; }
-        if ((s.school || '') !== school || s.grade !== grade || !!s.left !== left) { b.update(doc(db, 'students', s.id), Object.assign({ school, grade, left }, left && !s.left ? { leftAt: TODAY } : !left && s.left ? { leftAt: deleteField() } : {})); n++; } }
+        const school = el('school').value.trim(), grade = el('grade').value, left = el('st').value === '퇴원';
+        const up = {}; [['birth', el('birth').value], ['joined', el('joined').value], ['memo', el('memo').value.trim()]].forEach(([k, v]) => { if (ch(el(k)) && (si[k] || '') !== v) up[k] = v; });
+        const su = {}; if (ch(el('school')) && (s.school || '') !== school) su.school = school; if (ch(el('grade')) && s.grade !== grade) su.grade = grade;
+        if (ch(el('st')) && !!s.left !== left) { su.left = left; su.leftAt = left ? TODAY : deleteField(); }
+        if (Object.keys(up).length) { b.set(doc(db, 'sinfo', s.id), Object.assign(up, { kind: kindOf(su.grade || s.grade) }), { merge: true }); n++; }
+        if (Object.keys(su).length) { b.update(doc(db, 'students', s.id), su); n++; } }
       if (!n) return toast('바뀐 내용이 없어요'); await b.commit(); return toast('학생명부를 저장했어요' + (auto ? ' · 형제 부모님 계정에 자동 연결' : ''));
     }
     if (f === 'schF') {
-      const b = writeBatch(db); let n = 0;
-      document.querySelectorAll('input[data-sid]').forEach(el => { const s = stu(el.dataset.sid); const v = el.value.trim(); if (s && (s.school || '') !== v) { b.update(doc(db, 'students', s.id), { school: v }); n++; } });
+      const b = writeBatch(db); let n = 0; // 손댄 칸만 저장 (학생명부와 같음)
+      document.querySelectorAll('input[data-sid]').forEach(el => { const s = stu(el.dataset.sid); const v = el.value.trim(); if (s && el.value !== defVal(el) && (s.school || '') !== v) { b.update(doc(db, 'students', s.id), { school: v }); n++; } });
       if (!n) return toast('바뀐 내용이 없어요'); await b.commit(); return toast(n + '명 학교를 저장했어요');
     }
     if (f === 'schBulkF') {
@@ -1015,6 +1044,7 @@ app.addEventListener('submit', async e => {
       const b = writeBatch(db); let auto = false; let newSid = null;
       if (V.editId) {
         const sid = V.editId; b.update(doc(db, 'students', sid), { name, grade, school: g('sSc').trim(), course: g('sC') || stu(sid).course });
+        { const o = stu(sid); if (isOwnerMe() && D.finLoaded && o && o.name && o.name !== name) finRenameAll(b, sid, o.name, name); }
         for (const rel of ['student', 'father', 'mother']) {
           const m = memberOf(sid, rel); const p = ph[rel];
           if (m && m.st !== 'none') continue;
@@ -1061,6 +1091,18 @@ setTimeout(async () => { const v = await serverAdminVer(); if (v && v !== ADMIN_
 setInterval(() => { if (off(0) === TODAY || V.modal || window.__bankBusy || V.finDirty || document.visibilityState !== 'visible') return; const ae = document.activeElement; if (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return; location.reload(); }, 60000);
 render();
 
+// 학생 이름을 고치면 모든 달 정산 줄의 이름과 식대 출석표의 이름표도 같이 옮겨요 (식대는 이름으로 찾아서, 안 옮기면 다음 달 '전월 식대'가 0회가 됨)
+// 그 달에 새 이름과 같은 줄·식대표가 이미 따로 있으면(동명이인) 그 달은 건드리지 않아요
+function finRenameAll(b, sid, oldN, newN) {
+  const fix = m => { const ml = m.meals || {}; let ch = false;
+    (m.rows || []).forEach(r => { if (!(r.sid === sid || (!r.sid && r.name === oldN)) || (r.name === newN && r.sid === sid)) return;
+      if (r.name !== newN && ((m.rows || []).some(x => x !== r && x.name === newN) || ml[newN])) return;
+      if (r.name !== newN && ml[r.name]) { ml[newN] = ml[r.name]; delete ml[r.name]; }
+      r.name = newN; r.sid = sid; ch = true; });
+    return ch; };
+  Object.keys(D.fin || {}).forEach(ym => { const m = clone(D.fin[ym]); if (fix(m)) b.set(doc(db, 'fin', 'm_' + ym), m); });
+  if (V.finEdit && V.finDirty) fix(V.finEdit); // 저장 대기 중인 정산 화면이 옛 이름으로 덮지 않게
+}
 function finField(t) {
   const m = finCur(); if (!m) return; const r = m.rows[+t.dataset.fi]; if (!r) return; const k = t.dataset.k;
   if (k === 'd') { r.d = r.d || [0, 0, 0, 0, 0, 0]; r.d[+t.dataset.day] = t.checked ? 1 : 0; }

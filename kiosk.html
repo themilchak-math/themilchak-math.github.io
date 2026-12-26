@@ -88,7 +88,38 @@ footer span{margin-left:auto}
 </style>
 </head>
 <body>
-<div id="app"><div class="pair"><div class="box"><p>불러오는 중…</p></div></div></div>
+<div id="app"><div class="pair"><div class="box" id="boot"><p>불러오는 중…</p></div></div></div>
+<script>
+// 15초 안에 화면이 안 뜨면(파일 하나를 못 받은 경우 등) 인터넷이 될 때 자동으로 다시 열어요.
+// 계속 다시 열리지 않게 1분에 한 번까지만(sessionStorage), 그래도 안 되면 안내와 [다시 열기] 버튼을 보여 줘요. 화면이 뜨면 그만둬요.
+(function () {
+  var KEY = 'tmm-kiosk-boot', t0 = Date.now(), tm = null;
+  function up() { return !!window.__kioskUp || !document.getElementById('boot'); }
+  function stop() { clearInterval(tm); window.removeEventListener('online', onUp); }
+  function auto() {
+    var now = Date.now(), last = 0;
+    if (!navigator.onLine) return false;
+    try {
+      last = +sessionStorage.getItem(KEY) || 0;
+      if (last && now >= last && now - last < 60000) return false;
+      sessionStorage.setItem(KEY, String(now));
+      if (+sessionStorage.getItem(KEY) !== now) return false;
+    } catch (e) { return false; } // 기록해 둘 수 없으면 자동으로는 다시 열지 않음
+    location.reload(); return true;
+  }
+  function check() {
+    if (up() || auto()) return stop();
+    var b = document.getElementById('boot');
+    if (b && !b.getAttribute('data-fail')) {
+      b.setAttribute('data-fail', '1');
+      b.innerHTML = '<p><b>화면을 불러오지 못했어요</b></p><p>인터넷 연결을 확인하고 아래 버튼을 눌러 주세요.</p><button class="no" style="width:100%;margin-top:14px" onclick="location.reload()">다시 열기</button>';
+    }
+  }
+  function onUp() { if (Date.now() - t0 >= 15000) setTimeout(check, 3000); }
+  tm = setInterval(check, 15000);
+  window.addEventListener('online', onUp);
+})();
+</script>
 <script type="module" src="./kiosk.js"></script>
 </body>
 </html>

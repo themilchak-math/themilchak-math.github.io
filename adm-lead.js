@@ -86,6 +86,17 @@ function finSync(m) {
   for (const r of [...m.rows]) { const s = r.sid ? stu(r.sid) : null; if (s && s.left && m.ym > String(s.leftAt || TODAY).slice(0, 7) && !r.paid && !r.paidFee && !r.paidMeal && !r.paidBook) { m.rows.splice(m.rows.indexOf(r), 1); ch = true; } }
   return ch;
 }
+// 학생 이름을 고치기 전에 만든 지난달 정산: 줄 이름이 지금 학생 이름과 다르면 '전월 식대'를 이름으로 못 찾아 0회가 돼요
+// → 이번 달(또는 그 뒤 달) 정산을 열 때 바로 앞 달의 줄 이름과 식대 출석표 이름표를 지금 이름으로 맞춰 저장 (횟수·금액은 그대로 · 같은 이름이 이미 따로 있으면 안 건드림 · 달마다 한 번만 시도)
+const healed = {};
+function finHealPrev(m) {
+  const pk = prevYm(m.ym), p0 = D.fin[pk]; if (!p0 || !D.finLoaded || m.ym < ymOf(TODAY) || healed[pk]) return;
+  const renamed = r => { const s = r.sid && stu(r.sid); return s && r.name && s.name && s.name !== r.name ? s : null; };
+  if (!(p0.rows || []).some(renamed)) return;
+  healed[pk] = 1; const p = clone(p0), ml = p.meals || {}; let ch = false;
+  (p.rows || []).forEach(r => { const s = renamed(r); if (!s || (p.rows || []).some(x => x !== r && x.name === s.name) || ml[s.name]) return; if (ml[r.name]) { ml[s.name] = ml[r.name]; delete ml[r.name]; } r.name = s.name; ch = true; });
+  if (ch) setDoc(doc(db, 'fin', 'm_' + pk), p).catch(e => console.warn('finHeal', e));
+}
 /* ---------- 진단·상담 (무료 정밀진단 → 등록) ---------- */
 const CONSULT = 'https://themilchak-math.github.io/consult.html';
 const formOf = l => (l && l.tok && D.forms[l.tok]) || null;
@@ -237,7 +248,7 @@ function pFin() {
   if (!isOwnerMe()) return '<h1>정산</h1><section class="card"><p class="empty">원장님만 볼 수 있어요</p></section>';
   const ms = finMonths(); const set = finSet();
   if (!V.ym || (!D.fin[V.ym] && !finCur())) { if (ms.length) finOpen(ms.includes(ymOf(TODAY)) ? ymOf(TODAY) : ms[0]); }
-  const m = finCur(); if (m) { const filled = finFill(m), synced = finSync(m); if (filled || synced) finTouch(); }
+  const m = finCur(); if (m) { const filled = finFill(m), synced = finSync(m); if (filled || synced) finTouch(); finHealPrev(m); }
   const head = '<h1>정산' + tip('원비 = 정가 − 할인 (교습소 수입) · 식대는 별도 사업자 청구 · 학부모 총 납부액 = 이번 달 원비(선불) + 전월 식대(후불)') + '</h1>' +
     '<div class="bar">' + ms.map(ym => '<button class="btn sm ' + (ym === V.ym ? '' : 'ghost') + '" data-a="finYm" data-v="' + ym + '">' + ymLabel(ym) + '</button>').join(' ') +
     ' <button class="btn sm" data-a="finNew">+ 새 달 만들기</button><span style="flex:1"></span><a class="btn sm" href="' + PAYSSAM_URL + '" target="_blank" rel="noopener" style="background:#007a5c;border-color:#007a5c">💳 결제선생 열기</a> <label class="btn sm ghost" style="cursor:pointer">엑셀 불러오기<input type="file" id="xlIn" accept=".xlsx" hidden></label> <button class="btn sm ghost" data-a="xlOut">엑셀로 내보내기</button></div>';
