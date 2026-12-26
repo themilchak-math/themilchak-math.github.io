@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.27.2';
+const APP_VERSION = '2.27.3';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -256,7 +256,7 @@ function famDay(sid){const biz=off(0),cal=ds(new Date());if(cal===biz)return biz
 function regOf(day,fb){ // 정산 등원 요일(원장님만) → 정규 예정 학생 id · fb: 그 달 정산이 아직 없으면 가장 최근 달 요일로
   if((D.exams||[]).some(e=>evKind(e)==='off'&&onDay(e,day)))return [];
   let m=(D.fin||{})[day.slice(0,7)];if(fb&&!(m&&(m.rows||[]).length)){const ks=Object.keys(D.fin||{}).filter(k=>((D.fin[k]||{}).rows||[]).length).sort();m=ks.length?D.fin[ks[ks.length-1]]:null}if(!m||!(m.rows||[]).length)return null;const w=new Date(day+'T00:00').getDay();if(w===0)return [];
-  return D.students.filter(s=>(m.rows||[]).some(r=>(r.sid===s.id||(!r.sid&&r.name===s.name))&&(r.d||[])[w-1])).map(s=>s.id)}
+  return D.students.filter(s=>!(((D.sinfo[s.id]||{}).joined||'')>day)&&(m.rows||[]).some(r=>(r.sid===s.id||(!r.sid&&r.name===s.name))&&(r.d||[])[w-1])).map(s=>s.id)}
 const attGrp=(r,planned)=>r&&r.st!=='결석'?(r.out?0:1):!r&&planned?2:3;
 function dayPlan(day){
   const a=D.att[day]||{};const reg=regOf(day);const ex=((D.extra[day]||{}).sids||[]).filter(id=>stu(id)&&!(reg||[]).includes(id));
@@ -988,7 +988,7 @@ setInterval(()=>{if(U.role!=='teacher'||!D.attLoaded||!D.students.length||!D.sch
     late:async(s,u,tx)=>{await notifyParent(s.id,tx)},noout:async(l,tx)=>{await sendPush(db,auth,['teacher'],tx,{tag:'noout'})}})},60000);
 // 저녁 식사 알림 날짜 동기화 (원장님 폰): 앞으로 2주 월~금 예정 인원(정산 요일 − 미등원·결석 통보 + 보충)
 setInterval(()=>{if(U.role!=='teacher'||!isOwnerMe()||!U.finLoaded||!D.students.length)return;const m={};nextWeekdays(TODAY,14).forEach(d=>{const ids=new Set([...(regOf(d,true)||[]),...(((D.extra[d]||{}).sids)||[]).filter(id=>stu(id))]);D.abs.filter(x=>x.date===d).forEach(x=>ids.delete(x.sid));if(ids.size)m[d]=ids.size});syncDinner(db,auth,m,nextWeekdays(TODAY,14))},30000);
-let schedT=null;const schedSoon=()=>{clearTimeout(schedT);schedT=setTimeout(()=>syncSched(db,{students:D.students,fin:isOwnerMe()?D.fin:null,extra:D.extra,sched:D.sched,owner:isOwnerMe()&&!!U.finLoaded,today:TODAY,att:D.attLoaded?D.att:null}),1500)};
+let schedT=null;const schedSoon=()=>{clearTimeout(schedT);schedT=setTimeout(()=>syncSched(db,{students:D.students,fin:isOwnerMe()?D.fin:null,extra:D.extra,sched:D.sched,owner:isOwnerMe()&&!!U.finLoaded,today:TODAY,att:D.attLoaded?D.att:null,sinfo:D.sinfoLoaded?D.sinfo:null}),1500)};
 function subTeacher(){
   resetD();
   L(collection(db,'students'),s=>{D.students=docs(s).filter(x=>!x.left);sortStu();if(!stu(U.logS))U.logS=D.students[0]?D.students[0].id:null;sr()});
@@ -1016,7 +1016,7 @@ function subTeacher(){
   D.sched=null;L(collection(db,'sched'),s=>{D.sched=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));schedSoon()});
   L(query(collection(db,'extra'),where('date','>=',off(-60))),s=>{D.extra={};s.docs.forEach(d=>{D.extra[d.id]=d.data()});schedSoon();sr()});
   if(isOwnerMe())L(collection(db,'apply'),s=>{D.apply=docs(s).filter(x=>x.st==='new');sr()});
-  if(isOwnerMe())L(collection(db,'sinfo'),s=>{D.sinfo={};s.docs.forEach(d=>{D.sinfo[d.id]=d.data()});sr()});
+  if(isOwnerMe())L(collection(db,'sinfo'),s=>{D.sinfo={};s.docs.forEach(d=>{D.sinfo[d.id]=d.data()});D.sinfoLoaded=true;schedSoon();sr()});
   if(isOwnerMe())L(collection(db,'fin'),s=>{D.fin={};s.docs.forEach(d=>{if(d.id.startsWith('m_'))D.fin[d.id.slice(2)]=d.data()});U.finLoaded=true;schedSoon();sr()});
 }
 function subFamily(){
