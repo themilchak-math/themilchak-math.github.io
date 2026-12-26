@@ -29,7 +29,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.27.3';
+const APP_VERSION = '2.27.4';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -766,7 +766,7 @@ function sheetHtml(){
     '<div class="f"><span>과목 <small class="sub" style="font-weight:400">'+((f.items||[]).length>1?((f.idx||0)+1)+'번 항목의 과목':'오늘 수업한 과목')+'</small></span><div class="pills" style="margin:0">'+SUBJS.map(x=>'<button type="button" data-act="lfSj" data-v="'+x+'" class="'+(x===f.subj?'on':'')+'">'+x+'</button>').join('')+'</div></div>'+
     (f.subj===ACT?'':'<label class="f"><span>① 진도 과정 <small class="sub" style="font-weight:400">'+esc(s.grade)+' 학생</small></span><select id="lfCourse">'+GROUPS[f.subj].map(([g,cs])=>'<optgroup label="'+g+'">'+cs.map(c=>'<option'+(c===f.course?' selected':'')+'>'+c+'</option>').join('')+'</optgroup>').join('')+'</select></label>')+
     '<div class="f"><span>'+(f.subj===ACT?'오늘 한 활동':'② 단원')+'</span><div class="ck">'+us.map(u=>{const l=lastOf(f.sid,f.course,u);return '<button type="button" class="uc'+(f.unit===u?' on':'')+'" data-act="lfU" data-v="'+esc(u)+'">'+(l?'• ':'')+esc(u)+'</button>'}).join('')+'<button type="button" class="uc'+(f.unit==='__x'?' on':'')+'" data-act="lfU" data-v="__x">+ 직접 입력</button><button type="button" class="uc'+(f.unit==='__none'?' on':'')+'" data-act="lfU" data-v="__none">단원 없이 (메모 필수)</button></div>'+(f.unit==='__none'?'<p class="sub" style="margin:6px 0 0;color:var(--acc)">시험 대비처럼 여러 단원을 풀었다면 아래 메모에 오늘 한 내용을 꼭 적어 주세요.</p>':'')+(f.unit==='__x'?'<input id="lfUx" style="margin-top:8px" placeholder="단원명 입력" value="'+esc(f.ux||'')+'">':'')+'</div>'+
-    ((f.items||[]).length>1?'<div class="f"><span>③ 오늘 전체 수업 중 이 항목 비중 <small class="sub" style="font-weight:400">모든 항목 합 100%</small></span>'+'<div class="pg">'+[10,20,30,40,50,60,70,80,90].map(v=>'<button type="button" data-act="lfW" data-v="'+v+'" class="'+(f.w===v?'on':'')+'">'+v+'</button>').join('')+'</div></div>':'')+
+    ((f.items||[]).length>1?'<div class="f"><span>③ 오늘 전체 수업 중 이 항목 비중 <small class="sub" style="font-weight:400">모든 항목 합 100%</small></span>'+'<div class="pg">'+[...new Set([10,20,30,40,50,60,70,80,90,Math.floor(100/f.items.length),+f.w||10])].sort((a,b)=>a-b).map(v=>'<button type="button" data-act="lfW" data-v="'+v+'" class="'+(f.w===v?'on':'')+'">'+v+'</button>').join('')+'</div></div>':'')+
     (f.unit&&f.subj!==ACT?'<div class="f"><span>'+((f.items||[]).length>1?'④':'③')+' 개념·문제풀이 비중 <small class="sub" style="font-weight:400">개념을 고르면 문제풀이는 자동</small></span>'+chips('lfC',f.c)+(f.c!=null?'<div style="margin-top:8px">'+splitBar(f.c)+'</div>':'')+'</div>':f.subj===ACT?'':'<p class="sub" style="margin:0 0 12px">단원을 고르면 오늘 개념·문제풀이 비중을 고를 수 있어요.</p>')+
     (f.showCm?'<label class="f"><span>특별 메모 '+((f.items||[]).some(it=>it.unit==='__none')?'<b style="color:var(--acc)">(필수)</b>':'(선택)')+'</span><textarea id="lgM" placeholder="결석 보충, 컨디션, 시험 대비 등 (단원 없이 기록하면 필수)">'+esc(f.cm||'')+'</textarea></label>':'<button type="button" class="btn sm ghost" style="margin-bottom:12px" data-act="lfCm">+ 특별한 일이 있으면 메모 추가</button>')+
     '<label class="sw" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="lgSh" '+(f.sh?'checked':'')+'>학부모·학생에게 공유</label>';
@@ -1465,7 +1465,7 @@ app.addEventListener('change',async e=>{
 });
 app.addEventListener('input',e=>{if(!U.lf)return;if(e.target.id==='lgM')U.lf.cm=e.target.value;if(e.target.id==='lfUx'){U.lf.ux=e.target.value;lfStash()}});
 const LF_KEYS=['subj','course','unit','c','ux','w'];
-function lfEven(){const f=U.lf;const n=f.items.length;const b=Math.floor(100/n/10)*10;f.items.forEach((it,k)=>it.w=b);f.items[n-1].w=100-b*(n-1);f.w=f.items[f.idx||0].w}
+function lfEven(){const f=U.lf;const n=f.items.length;f.items.forEach((it,k)=>it.w=Math.floor(100/n)+(k<100%n?1:0));f.w=f.items[f.idx||0].w}
 const lfPick=f=>{const o={};LF_KEYS.forEach(k=>o[k]=f[k]);return o};
 function lfStash(){const f=U.lf;if(!f)return;f.items=f.items||[lfPick(f)];f.items[f.idx||0]=lfPick(f)}
 function lfOpen(i){const f=U.lf;lfStash();f.idx=i;Object.assign(f,f.items[i])}

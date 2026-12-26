@@ -125,7 +125,9 @@ function cpSlider(key, c, off) {
     '<span class="cpp">문제 <b>' + (100 - c) + '</b>%</span><input type="hidden" id="lpp_' + key + '" value="' + (100 - c) + '"' + (off ? ' disabled' : '') + '></div>';
 }
 function cpPaint(el) { const w = el.closest('.cps'); if (!w) return; const c = +el.value || 0; w.style.setProperty('--v', c + '%'); w.querySelector('.cpl b').textContent = c; w.querySelector('.cpp b').textContent = 100 - c; const h = document.getElementById(el.id.replace('lpc_', 'lpp_')); if (h) h.value = String(100 - c); }
-// 항목 비중: 한 막대를 줄 수만큼 나누고, 경계를 끌어서 10% 단위로 조정 (값은 각 줄의 숨김 lw_ 칸에)
+// 항목 비중: 한 막대를 줄 수만큼 나누고, 경계를 끌어서 5% 단위로 조정 (값은 각 줄의 숨김 lw_ 칸에)
+// 처음엔 똑같이 나눔: 2줄 50·50, 4줄 25씩. 딱 안 나뉘면(3줄 등) 남는 1%씩 앞줄부터 (34·33·33)
+const evenW = (n, k) => Math.floor(100 / n) + (k < 100 % n ? 1 : 0);
 const CIRC = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧'];
 function wBar(sid, n) { return '<div class="wbar" data-sid="' + sid + '">' + Array.from({ length: n }, (_, i) => '<div class="wseg w' + (i % 4) + '"><b>' + CIRC[i] + '</b> <span class="wnm"></span> <i></i></div>').join('') + Array.from({ length: n - 1 }, (_, i) => '<div class="wh" data-i="' + i + '"></div>').join('') + '</div>'; }
 function wVals(sid) { return logKeys(sid).map(k => +(document.getElementById('lw_' + k) || {}).value || 0); }
@@ -137,7 +139,7 @@ function wPaint(bar) {
 // 화면을 다시 그릴 때 줄 수가 바뀌었는데(평가 결과로 채운 줄이 늘거나 줄어듦 등) 예전 비중 값이 남아 합이 100이 아니면 → 고르게 다시 나눔
 function wFix(bar) {
   const ks = logKeys(bar.dataset.sid); const v = wVals(bar.dataset.sid); if (v.reduce((a, b) => a + b, 0) === 100 && v.every(x => x >= 10)) return;
-  const n = ks.length, wb = Math.floor(100 / n / 10) * 10; ks.forEach((k, i) => { const el = document.getElementById('lw_' + k); if (el) el.value = String(wb + (i < (100 - wb * n) / 10 ? 10 : 0)); });
+  const n = ks.length; ks.forEach((k, i) => { const el = document.getElementById('lw_' + k); if (el) el.value = String(evenW(n, i)); });
 }
 function logPaint() { document.querySelectorAll('.cpr').forEach(cpPaint); document.querySelectorAll('.wbar').forEach(b => { wFix(b); wPaint(b); }); }
 
@@ -151,9 +153,9 @@ function pLog() {
   const shown = active().filter(s => (V.logAll || inT(s)) && (V.logDone || !saved.includes(s))); const hidden = active().length - active().filter(inT).length;
   const rows = shown.map(s => {
     const done = D.logs.filter(l => l.sid === s.id && l.date === day); const came = a[s.id] && a[s.id].st !== '결석'; const keys = logKeys(s.id);
-    const nK = keys.length, wb = Math.floor(100 / nK / 10) * 10;
+    const nK = keys.length;
     return keys.map((key, k) => {
-      const wDef = wb + (k < (100 - wb * nK) / 10 ? 10 : 0); // 고르게 나누고 남는 10%는 앞줄부터
+      const wDef = evenW(nK, k);
       const kv = id => V.keep && V.keep[id + key] && V.keep[id + key].v;
       const pre = !done.length ? logPre(s.id, day)[k] : null; const kj = kv('lj_') || (pre && pre.subj); const d = defaultsFor(s, SUBJS.includes(kj) ? kj : null);
       if (pre && !kv('lc_') && !kv('lu_')) { d.course = pre.course; d.unit = pre.unit; d.c = 30; d.pp = 70; } const kc = kv('lc_'); if (kc && CUR[kc] !== undefined && kc !== d.course && Object.keys(BY_SUBJ[d.subj]).includes(kc)) { d.course = kc; d.unit = null; }
