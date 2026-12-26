@@ -35,7 +35,7 @@ import { isMealDay, mealPeople, mealDone, mealAte, saveMeal, mealCardHtml } from
 import { CALL_HOURS, callOpen, hh, rangeTxt, callsHtml, scheduleRemind, cancelRemind } from './calls.js';
 import { PUSH_URL, pushState, enablePush, sendPush, pushErrorText, announceUpdate, isIOS as pushIOS, syncTeacherSubs, remindLater, remindCancel, syncOwnerSub } from './push.js';
 
-const APP_VERSION = '2.30.0';
+const APP_VERSION = '2.31.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -413,10 +413,12 @@ const payYms=()=>{const c=billYm();return [ymPrev(c),c]};
 const payYm=()=>payYms().includes(U.payYm)?U.payYm:billYm();
 const payPre=ym=>ds(new Date())<=ym+'-04';
 const payWord=ym=>payPre(ym)?'납부 전':'미납';
+// 첫 달 원비는 첫 등원 전날까지 → 아직 첫 등원 전인 새 학생은 4일이 지나도 '납부 전'
+const payPreS=(sid,ym)=>payPre(ym)||(j=>j.slice(0,7)===ym&&j>ds(new Date()))(((D.sinfo||{})[sid]||{}).joined||'');
 const moA=ym=>(+ym.slice(5))+'월';
 // 앞 달은 그 달 정산이 있을 때만 (없으면 다른 달 금액을 베껴 보여 주지 않아요)
 function payList(ym){ym=ym||billYm();if(!D.finAll||!D.fin)return null;const has=!!D.fin[ym];return {ym,has,list:has||ym===billYm()?computeBills({fin:D.finAll,settings:D.finSetAll,students:D.students,ym}).map(x=>({...x.data,st:stu(x.data.sid)})).filter(x=>x.st&&x.items.length):[]}}
-const payUn=ym=>{const p=payList(ym);return p&&p.has?p.list.filter(x=>x.items.some(i=>!i.paid)).length:0};
+const payUn=ym=>{const p=payList(ym);return p&&p.has?p.list.filter(x=>x.items.some(i=>!i.paid)&&(payPre(ym)||!payPreS(x.sid,ym))).length:0};
 const payN=()=>payUn(billYm());
 // 납부 탭 숫자: 기한 전에는 앞 달에 아직 안 낸 학생 수(진짜 미납), 기한이 지나면 이번 청구 달 미납
 const payDot=()=>payPre(billYm())?payUn(ymPrev(billYm())):payN();
@@ -430,9 +432,9 @@ function tPay(){
   return header('납부 확인',m+'월 청구 · 결제선생에서 들어온 것 체크')+'<div class="body">'+months+
     (pre?'<p class="sub" style="margin:0 0 10px">'+m+'월분은 '+m+'월 4일까지 내는 돈이라 아직 미납이 아니에요.</p>':'')+
     (!p.has?'<div class="card" style="border-color:var(--warn)"><h3>'+m+'월 정산이 아직 없어요</h3><p class="sub" style="margin:0">PC 관리자 › 정산에서 '+m+'월을 만들면 여기서 납부 체크를 할 수 있어요. 아래는 지난달 기준 예상 금액이에요.</p></div>':'')+
-    '<div class="stats"><div><b>'+un.length+'<small style="font-size:13px;color:var(--sub);margin-left:4px">/ '+p.list.length+'명</small></b><span>'+pw+'</span></div><div><b style="font-size:18px">'+wonA(sum)+'</b><span>'+pw+' 합계(원)</span></div></div>'+
+    '<div class="stats"><div><b>'+un.filter(x=>pre||!payPreS(x.sid,ym)).length+'<small style="font-size:13px;color:var(--sub);margin-left:4px">/ '+p.list.length+'명</small></b><span>'+pw+'</span></div><div><b style="font-size:18px">'+wonA(sum)+'</b><span>'+pw+' 합계(원)</span></div></div>'+
     '<div class="pills"><button data-act="payAll" data-v="0" class="'+(all?'':'on')+'">'+pw+'만</button><button data-act="payAll" data-v="1" class="'+(all?'on':'')+'">전체</button></div>'+
-    (rows.length?rows.map(x=>'<div class="card"><h3 style="margin-bottom:6px">'+esc(x.st.name)+' <small>'+wonA(x.total)+'원</small></h3><div class="btnrow">'+x.items.map(i=>'<button class="paytg'+(i.paid?' on':'')+'" data-act="payTg" data-id="'+x.sid+'" data-v="'+i.k+'" data-ym="'+ym+'"'+(!i.paid&&pre?' style="border-color:var(--line);background:var(--scr)"':'')+(p.has?'':' disabled')+'><b>'+(i.paid?'✓ ':'')+i.l+'</b><span>'+esc(i.sub)+' · '+wonA(i.amt)+'원</span>'+(i.paid?'<small>'+esc(String(i.paid).slice(5).replace('-','/'))+' 납부</small>':'<small'+(pre?' style="color:var(--sub)"':'')+'>'+pw+'</small>')+'</button>').join('')+'</div></div>').join(''):'<p class="todo0">✅ '+(p.list.length?(pre?m+'월분은 모두 납부했어요':m+'월 미납이 없어요'):m+'월 청구가 없어요')+'</p>')+
+    (rows.length?rows.map(x=>'<div class="card"><h3 style="margin-bottom:6px">'+esc(x.st.name)+' <small>'+wonA(x.total)+'원</small></h3><div class="btnrow">'+x.items.map(i=>'<button class="paytg'+(i.paid?' on':'')+'" data-act="payTg" data-id="'+x.sid+'" data-v="'+i.k+'" data-ym="'+ym+'"'+(!i.paid&&payPreS(x.sid,ym)?' style="border-color:var(--line);background:var(--scr)"':'')+(p.has?'':' disabled')+'><b>'+(i.paid?'✓ ':'')+i.l+'</b><span>'+esc(i.sub)+' · '+wonA(i.amt)+'원</span>'+(i.paid?'<small>'+esc(String(i.paid).slice(5).replace('-','/'))+' 납부</small>':'<small'+(payPreS(x.sid,ym)?' style="color:var(--sub)"':'')+'>'+(payPreS(x.sid,ym)?'납부 전':'미납')+'</small>')+'</button>').join('')+'</div></div>').join(''):'<p class="todo0">✅ '+(p.list.length?(pre?m+'월분은 모두 납부했어요':m+'월 미납이 없어요'):m+'월 청구가 없어요')+'</p>')+
     '<p class="sub" style="text-align:center">할인·금액 수정과 식대·교재비 입력은 PC 정산에서 해요</p></div>';
 }
 
@@ -583,7 +585,7 @@ function weakA(sid){
 const stuBadges=s=>{const un=['mother','father','student'].reduce((a,r)=>a+fthread(s.id+'|'+r).filter(m=>m.f==='o'&&!m.r).length,0);
   const hw=D.hw.filter(h=>h.sid===s.id&&h.st==='done').length;const late=D.hw.filter(h=>h.sid===s.id&&h.st==='todo'&&h.due<TODAY).length;
   const p=isOwnerMe()&&payList();const unpaid=p&&p.has&&p.list.some(x=>x.sid===s.id&&x.items.some(i=>!i.paid));
-  return (un?'<span class="chip c-bad">💬 '+un+'</span>':'')+(hw?'<span class="chip c-pri">숙제 확인 '+hw+'</span>':'')+(late?'<span class="chip c-warn">숙제 지남 '+late+'</span>':'')+(unpaid?(payPre(p.ym)?'<span class="chip">납부 전</span>':'<span class="chip c-bad">미납</span>'):'')};
+  return (un?'<span class="chip c-bad">💬 '+un+'</span>':'')+(hw?'<span class="chip c-pri">숙제 확인 '+hw+'</span>':'')+(late?'<span class="chip c-warn">숙제 지남 '+late+'</span>':'')+(unpaid?(payPreS(s.id,p.ym)?'<span class="chip">납부 전</span>':'<span class="chip c-bad">미납</span>'):'')};
 function tStu(){
   if(U.stuD&&stu(U.stuD))return stuDetail(stu(U.stuD));
   const a=D.att[TODAY]||{};const ex=new Set(dayPlan(TODAY).exp.map(x=>x.id));const list=D.students.filter(s=>!s.left).sort((x,y)=>(attGrp(a[x.id],ex.has(x.id))-attGrp(a[y.id],ex.has(y.id)))||(x.grade||'').localeCompare(y.grade||'','ko')||x.name.localeCompare(y.name,'ko'));
@@ -617,7 +619,7 @@ function stuDetail(s){
   const weak=!own?'':!D.bankIdx?'<button class="btn sm ghost" data-act="bankLoadA"'+(U.bankBusy?' disabled':'')+'>'+(U.bankBusy?'불러오는 중…':'취약 단원·유형 보기')+'</button>':!W||!W.tot?'<p class="sub" style="margin:0">아직 채점한 출제 문제가 없어요</p>':'<p class="sub" style="margin:0 0 6px">채점한 '+W.tot+'문항 중 '+W.bad+'개 틀림</p>'+W.list.slice(0,8).map(x=>'<div class="row"><div class="grow"><div class="nm" style="font-size:13px">'+esc(x.u)+'</div><div class="sub">'+esc(x.t||'')+'</div></div><span class="chip '+(x.w/x.n>=0.5?'c-bad':'c-warn')+'">'+x.w+'/'+x.n+'</span></div>').join('')+'<p class="sub" style="margin:8px 0 0">맞춤 문제 출제는 PC [문제 출제]에서 해요</p>';
   // 납부
   const p=own&&payList();const bill=p&&p.list.find(x=>x.sid===s.id);
-  const pay=!own?'':!p?'<p class="sub" style="margin:0">불러오는 중…</p>':!bill?'<p class="sub" style="margin:0">'+(+p.ym.slice(5))+'월 청구가 없어요</p>':'<div class="sub" style="margin-bottom:6px">'+(+p.ym.slice(5))+'월 · '+wonA(bill.total)+'원</div><div class="btnrow">'+bill.items.map(i=>'<button class="paytg'+(i.paid?' on':'')+'" data-act="payTg" data-id="'+s.id+'" data-v="'+i.k+'"'+(p.has?'':' disabled')+'><b>'+(i.paid?'✓ ':'')+esc(i.l)+'</b><span>'+esc(i.sub||'')+' · '+wonA(i.amt)+'원</span><small'+(!i.paid&&payPre(p.ym)?' style="color:var(--sub)"':'')+'>'+(i.paid?esc(String(i.paid).slice(5).replace('-','/'))+' 납부':payWord(p.ym))+'</small></button>').join('')+'</div>';
+  const pay=!own?'':!p?'<p class="sub" style="margin:0">불러오는 중…</p>':!bill?'<p class="sub" style="margin:0">'+(+p.ym.slice(5))+'월 청구가 없어요</p>':'<div class="sub" style="margin-bottom:6px">'+(+p.ym.slice(5))+'월 · '+wonA(bill.total)+'원</div><div class="btnrow">'+bill.items.map(i=>'<button class="paytg'+(i.paid?' on':'')+'" data-act="payTg" data-id="'+s.id+'" data-v="'+i.k+'"'+(p.has?'':' disabled')+'><b>'+(i.paid?'✓ ':'')+esc(i.l)+'</b><span>'+esc(i.sub||'')+' · '+wonA(i.amt)+'원</span><small'+(!i.paid&&payPreS(s.id,p.ym)?' style="color:var(--sub)"':'')+'>'+(i.paid?esc(String(i.paid).slice(5).replace('-','/'))+' 납부':(payPreS(s.id,p.ym)?'납부 전':'미납'))+'</small></button>').join('')+'</div>';
   return header(s.name,[s.grade,s.school].filter(Boolean).join(' · '),true).replace('<div class="hdr">','<div class="hdr chat">')+'<div class="body">'+
     '<div class="card"><div class="btnrow">'+(talk||'<span class="sub">연결된 앱 계정이 없어요</span>')+'</div>'+(lastMsg?'<div style="margin-top:8px">'+lastMsg+'</div>':'')+'</div>'+
     '<div class="card"><h3>오늘 '+attChip(r)+' <small>'+esc(line)+'</small></h3><div class="btnrow">'+act+'</div><p class="sub" style="margin:8px 0 0">최근 4주 등원 '+c[0]+' · 결석 '+c[1]+'</p></div>'+
@@ -634,7 +636,7 @@ function stuDetail(s){
 function pcView(){
   const own=isOwnerMe();const p=own&&payList();
   const fin=!p?'<p class="sub" style="margin:0">불러오는 중…</p>':(()=>{const tot=p.list.reduce((a,x)=>a+x.total,0),un=p.list.filter(x=>x.items.some(i=>!i.paid)),uns=un.reduce((a,x)=>a+x.items.filter(i=>!i.paid).reduce((b,i)=>b+i.amt,0),0);
-    return '<div class="stats"><div><b style="font-size:18px">'+wonA(tot)+'</b><span>'+(+p.ym.slice(5))+'월 청구(원)</span></div><div><b style="font-size:18px">'+wonA(tot-uns)+'</b><span>납부</span></div><div data-act="go" data-tab="pay" style="cursor:pointer"><b'+(payPre(p.ym)?'':' style="color:var(--bad)"')+'>'+un.length+'</b><span>'+payWord(p.ym)+' 학생 ›</span></div></div>'+(p.has?'':'<p class="sub" style="margin:0">'+(+p.ym.slice(5))+'월 정산은 아직 PC에서 안 만들었어요(예상 금액)</p>')})();
+    return '<div class="stats"><div><b style="font-size:18px">'+wonA(tot)+'</b><span>'+(+p.ym.slice(5))+'월 청구(원)</span></div><div><b style="font-size:18px">'+wonA(tot-uns)+'</b><span>납부</span></div><div data-act="go" data-tab="pay" style="cursor:pointer"><b'+(payPre(p.ym)?'':' style="color:var(--bad)"')+'>'+un.filter(x=>payPre(p.ym)||!payPreS(x.sid,p.ym)).length+'</b><span>'+payWord(p.ym)+' 학생 ›</span></div></div>'+(p.has?'':'<p class="sub" style="margin:0">'+(+p.ym.slice(5))+'월 정산은 아직 PC에서 안 만들었어요(예상 금액)</p>')})();
   const sets=(D.drSets||[]).slice().sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,12);
   const dr=sets.length?sets.map(x=>{const rs=(D.drRes||[]).filter(r=>r.set===x.id);return '<div class="row"><div class="grow"><div class="nm" style="font-size:14px">'+esc(x.title||'출제')+'</div><div class="sub">'+esc(x.date||'')+' · '+(x.qids||[]).length+'문항 · '+esc((x.sids||[]).map(id=>(stu(id)||{}).name||'').filter(Boolean).join(', '))+'</div></div>'+(x.pending?'<span class="chip">처리 대기</span>':'<span class="chip '+(rs.length>=(x.sids||[]).length?'c-ok':'c-warn')+'">채점 '+rs.length+'/'+(x.sids||[]).length+'</span>')+'</div>'}).join(''):'<p class="sub" style="margin:0">출제한 문제가 없어요</p>';
   const B=D.bankIdx;const bank=!B?'<button class="btn sm ghost" data-act="bankLoadA"'+(U.bankBusy?' disabled':'')+'>'+(U.bankBusy?'불러오는 중…':'문제은행 현황 불러오기')+'</button>':(()=>{const n=k=>B.filter(k).length;
@@ -676,7 +678,7 @@ function pHome(){
   const s=stu(U.me);const fd=famDay(s.id);const a=(D.att[fd]||{})[s.id];
   const hs=D.hw.filter(h=>h.sid===s.id);const doneRate=hs.length?Math.round(hs.filter(h=>h.st!=='todo').length/hs.length*100):0;
   const last=sortLogs(D.logs.filter(x=>x.sid===s.id&&x.sh)).pop();
-  const bills=(ME.sids||[]).map(id=>billCardHtml((D.bills||{})[id],(ME.sids||[]).length>1?(stu(id)||{}).name:'')).join('');
+  const bills=(ME.sids||[]).map(id=>billCardHtml((D.bills||{})[id],(ME.sids||[]).length>1?(stu(id)||{}).name:'',undefined,((D.sched||{})[id]||{}).start||'')).join('');
   return header(s.name+' '+myRel(),s.grade+' · '+nowLabel(s))+'<div class="body">'+pushCard()+bills+examCard(s)+
   '<div class="card"><h3>오늘 출결 <small>'+fmtD(fd)+'</small></h3><div class="row"><div class="grow nm">'+esc(s.name)+'</div>'+(()=>{const pl=plannedOn((D.sched||{})[s.id],fd,(D.exams||[]).some(e=>evKind(e)==='off'&&onDay(e,fd)));return (pl==='extra'?'<span class="chip c-pri">보충</span> ':'')+(a?attChip(a):absOf(s.id,fd)?'<span class="chip c-bad">결석 통보</span>':!U.attReady?'<span class="chip">확인 중…</span>':pl===false?'<span class="chip">오늘은 수업 없는 날</span>':attChip(a))})()+'</div></div>'+
   (last?'<div class="card"><h3>최근 수업</h3><div class="log">'+logBody(last)+'</div></div>':'')+
@@ -1369,7 +1371,7 @@ app.addEventListener('click',async e=>{
   if(a==='billSentA'){await updateDoc(doc(db,'leads',el.dataset.id),{billSent:TODAY,up:TODAY});return toast('청구서 보냄 · 결제가 들어오면 [✓ 납부 완료 → 등록]을 눌러요')}
   if(a==='leadPaidA'){if(!isOwnerMe())return toast('원장님만 할 수 있어요');const l=(D.leads||[]).find(x=>x.id===el.dataset.id);if(!l)return;
     if(D.students.some(x=>x.name===l.name&&!x.left)&&!confirm('이미 '+l.name+' 학생이 있어요. 그래도 새로 등록할까요?'))return;
-    if(!confirm(l.name+' 학생 첫 달 교습비 납부를 확인했나요?\n\n확인을 누르면 입학신청서 내용으로 학생 등록 · 앱 연결 번호 · 학생명부 · 이번 달 정산(원비 납부 ✓)이 한 번에 처리돼요.'))return;
+    if(!confirm(l.name+' 학생 첫 달 교습비 납부를 확인했나요?\n\n확인을 누르면 입학신청서 내용으로 학생 등록 · 앱 연결 번호 · 학생명부 · '+(st=>st?(+st.slice(5,7))+'월 정산(첫 등원 '+(+st.slice(5,7))+'/'+(+st.slice(8))+')':(+TODAY.slice(5,7))+'월 정산(입학 희망일이 비었거나 지난 날짜라 오늘 기준)')((s0=>/^\d{4}-\d\d-\d\d$/.test(s0)&&s0>TODAY?s0:'')(((formOfA(l)||{}).apply||{}).start||''))+'에 원비 납부 ✓가 한 번에 처리돼요.'))return;
     if(U.busy)return;U.busy=true;try{const r=await enrollLead(db,l,formOfA(l),{members:D.members,today:TODAY,paid:true});toast(r.name+' 등록 완료'+(r.auto?' · 형제 부모님 계정에 자동 연결':'')+' · 학생 관리에서 설치 안내 문자를 보내 주세요')}catch(e){console.warn(e);toast('등록에 실패했어요. 다시 눌러 주세요')}U.busy=false;return render()}
   if(a==='payTg'){if(!isOwnerMe())return;const ym=payYms().includes(el.dataset.ym)?el.dataset.ym:billYm();/* 누른 버튼이 보여 주던 달에만 체크 (이번 청구 달·앞 달) */const m=D.fin&&D.fin[ym];if(!m)return toast(moA(ym)+' 정산을 PC에서 먼저 만들어 주세요');
     const rows=JSON.parse(JSON.stringify(m.rows||[]));const r=rows.find(x=>x.sid===el.dataset.id);if(!r)return;const k=PAYK_A[el.dataset.v];

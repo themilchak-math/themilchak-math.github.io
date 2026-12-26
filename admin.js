@@ -32,7 +32,7 @@ import { exportXlsx, importMathpro, importXlsx, kindOf, phoneOf, xlCommit } from
 import { modalHtml, pMsg, pNotice, pStaff, staffInvite } from './adm-staff.js';
 { const st = document.createElement('style'); st.textContent = BOARD_CSS + MSG_FILE_CSS + TYPING_CSS + '.msg.deld,.m.deld{border:1.5px dashed #f0a3a5!important;background:#fff7f7!important;color:#6b6f86!important}.delt{display:block;font-size:11px;color:#e5484d;font-weight:700;margin-bottom:3px}' + '#bF .bq{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}#bF .bq li{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px}#bF .bq li span.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bF.drag{outline:3px dashed var(--pri);outline-offset:6px}.notice p{white-space:pre-wrap}'; document.head.appendChild(st); }
 
-const ADMIN_VERSION = '2.91.0';
+const ADMIN_VERSION = '2.92.0';
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = getFirestore(fb);
@@ -666,12 +666,12 @@ app.addEventListener('click', async e => {
     if (a === 'leadDel') { if (!isOwnerMe()) return toast('삭제는 원장님만 할 수 있어요'); { const l0 = D.leads.find(x => x.id === id); const why = l0 && leadDelWhen(l0); if (why) return toast(why); } if (V.confirmLeadDel !== id) { V.confirmLeadDel = id; render(); setTimeout(() => { if (V.confirmLeadDel === id) { V.confirmLeadDel = null; render(); } }, 4000); return; } V.confirmLeadDel = null; { const l = D.leads.find(x => x.id === id); if (l && l.tok && l.st !== 'enrolled') await deleteDoc(doc(db, 'forms', l.tok)).catch(() => { }); if (l && l.share) await deleteDoc(doc(db, 'shares', l.share)).catch(() => { }); if (l && l.sharePend && l.sharePend !== l.share) await deleteDoc(doc(db, 'shares', l.sharePend)).catch(() => { }); } await deleteDoc(doc(db, 'leads', id)); V.modal = null; V.editId = null; render(); return toast('진단 기록을 삭제했어요'); }
     if (a === 'mealT') { const k = el.dataset.k; if (V.mealNo.has(k)) V.mealNo.delete(k); else V.mealNo.add(k); return render(); }
     if (a === 'mealSave') { const day = curDay(); V.mealBusy = true; render(); try { const n = await saveMeal(db, day, mealPeople(D.students, D.att[day] || {}), V.mealNo); toast(fmtD(day) + ' 저녁 식대 ' + n + '명 저장했어요 · 고칠 땐 정산 › 식대 출석표에서'); } catch (e) { fail(e); } V.mealBusy = false; return render(); }
-    // 강제 등원·하원 (자습하러 온 학생 등): 등·하원 알림만. 수업 기록이 있으면 하원은 평소처럼(수업 내용·평가 결과 함께)
+    // 등원 처리·하원 (자습하러 온 학생 등): 등·하원 알림만. 수업 기록이 있으면 하원은 평소처럼(수업 내용·평가 결과 함께)
     if (a === 'fIn') { const d = off(0); if ((D.att[d] || {})[id]) return toast('이미 출결 기록이 있어요'); const t = hm(); const nm = (stu(id) || {}).name || '';
       await setDoc(doc(db, 'att', d + '_' + id), { sid: id, date: d, st: '출석', at: t, by: 'admin', logged: D.logs.some(l => l.sid === id && l.date === d), forced: true });
       const q = D.req.find(x => x.sid === id && x.st === 'pending' && x.date === d); if (q) await updateDoc(doc(db, 'reqs', q.id), { st: 'ok' });
       const on = !(D.cfg && D.cfg.autoNotify === false); if (on) { const tx = '[등원 알림] ' + nm + ' 학생이 ' + t + '에 등원했습니다.'; push([id + '|parent'], tx); await sysP(id, tx).catch(() => { }); }
-      return toast(nm + ' 강제 등원 ' + t + (on ? ' · 등원 알림 발송' : '')); }
+      return toast(nm + ' 등원 처리 ' + t + (on ? ' · 등원 알림 발송' : '')); }
     if (a === 'fOut') { const d = off(0); const r = (D.att[d] || {})[id]; if (!r || r.st === '결석' || r.out) return; const nm = (stu(id) || {}).name || '';
       if (D.logs.some(l => l.sid === id && l.date === d)) { el.dataset.v = d; a = 'outNow'; }
       else { const t = hm(); await updateDoc(doc(db, 'att', d + '_' + id), { out: t, self: true });
@@ -708,7 +708,7 @@ app.addEventListener('click', async e => {
       const l = D.leads.find(x => x.id === id); if (!l) return; const paid = a === 'leadPaid';
       if (!l.pMother && !l.pFather && !l.pStudent && !(formOf(l) && formOf(l).apply && formOf(l).apply.gPhone) && !confirm('연락처가 없어요. 번호 없이 학생만 등록할까요?')) return;
       if (D.students.some(s => s.name === l.name && !s.left) && !confirm('이미 ' + l.name + ' 학생이 있어요. 그래도 새로 등록할까요?')) return;
-      if (!confirm(paid ? l.name + ' 학생 첫 달 원비 납부를 확인했나요?\n\n확인을 누르면 입학신청서 내용으로 학생 등록 · 앱 연결 번호 · 학생명부 · 이번 달 정산(원비 납부 ✓)이 한 번에 처리돼요.' : l.name + ' 학생을 ' + (formOf(l) && formOf(l).apply ? '결제 확인 없이 ' : '') + '등록할까요? 학생·앱 연결 번호·학생명부(진단 결과 메모 포함)·이번 달 정산 줄이 만들어져요.')) return;
+      if (!confirm(paid ? l.name + ' 학생 첫 달 원비 납부를 확인했나요?\n\n확인을 누르면 입학신청서 내용으로 학생 등록 · 앱 연결 번호 · 학생명부 · ' + (st => st ? (+st.slice(5, 7)) + '월 정산(첫 등원 ' + (+st.slice(5, 7)) + '/' + (+st.slice(8)) + ')' : (+TODAY.slice(5, 7)) + '월 정산(입학 희망일이 비었거나 지난 날짜라 오늘 기준)')((s0 => /^\d{4}-\d\d-\d\d$/.test(s0) && s0 > TODAY ? s0 : '')(((formOf(l) || {}).apply || {}).start || '')) + '에 원비 납부 ✓가 한 번에 처리돼요.' : l.name + ' 학생을 ' + (formOf(l) && formOf(l).apply ? '결제 확인 없이 ' : '') + '등록할까요? 학생·앱 연결 번호·학생명부(진단 결과 메모 포함)·이번 달 정산 줄이 만들어져요.')) return;
       const r = await enrollLead(l, paid);
       V.page = 'students'; V.modal = 'invite'; V.inviteSids = [r.sid]; V.invQR = null; render(); return toast(l.name + (paid ? ' 납부 확인 · 등록 완료' : ' 등록 완료') + (r.auto ? ' · 형제 부모님 계정에 자동 연결' : '') + ' · 설치 안내 문자를 보내 주세요');
     }

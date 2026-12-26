@@ -13,17 +13,20 @@ const won = n => (+n || 0).toLocaleString('ko-KR') + '원';
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // 학부모 앱 카드: 다 냈으면 안내 기간(말일~4일)에만 '납부 완료', 그 뒤엔 숨김
-export function billCardHtml(b, name, d = new Date()) {
+// start: 아직 첫 등원 전인 새 학생의 첫 등원일(sched.start). 첫 달 원비는 첫 등원 전날까지라, 그 달 안내는 4일이 지나도 '기한 지남'이 아니에요
+export function billCardHtml(b, name, d = new Date(), start = '') {
   if (!b || !b.items || !b.items.length) return '';
-  const unpaid = b.items.filter(x => !x.paid), phase = billPhase(d), late = phase === 'late' && unpaid.length;
+  const first = /^\d{4}-\d\d-\d\d$/.test(start || '') && start.slice(0, 7) === b.ym && start > d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const dd = first ? new Date(+start.slice(0, 4), +start.slice(5, 7) - 1, +start.slice(8) - 1) : null, due = dd ? (dd.getMonth() + 1) + '월 ' + dd.getDate() + '일' : '';
+  const unpaid = b.items.filter(x => !x.paid), phase = first ? 'notice' : billPhase(d), late = phase === 'late' && unpaid.length;
   if (!unpaid.length && phase !== 'notice') return '';
   const left = unpaid.reduce((a, x) => a + (+x.amt || 0), 0);
   const col = late ? '#e5484d' : !unpaid.length ? '#1fbf75' : 'var(--pri,#3348e8)';
   return '<div class="card" style="border:1.5px solid ' + col + (late ? ';background:light-dark(#fff1f1,#3a181c)' : '') + '"><h3 style="display:flex;align-items:center;gap:6px">💳 ' + mo(b.ym) + ' 납부 안내' + (name ? ' <small class="sub" style="font-weight:400">' + esc(name) + '</small>' : '') +
-    '<span style="margin-left:auto;font-size:13px;font-weight:700;color:' + col + '">' + (!unpaid.length ? '납부 완료 ✓' : late ? '납부 기한 지남' : '4일까지') + '</span></h3>' +
+    '<span style="margin-left:auto;font-size:13px;font-weight:700;color:' + col + '">' + (!unpaid.length ? '납부 완료 ✓' : late ? '납부 기한 지남' : first ? due + '까지' : '4일까지') + '</span></h3>' +
     b.items.map(x => '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line,#eef0f6)"><span style="flex:1">' + esc(x.l) + (x.sub ? ' <small class="sub">' + esc(x.sub) + '</small>' : '') + '</span><b>' + won(x.amt) + '</b>' + (x.paid ? '<span style="font-size:12px;color:#1fbf75;font-weight:700;min-width:44px;text-align:right">납부 ✓</span>' : '<span style="font-size:12px;color:' + (late ? '#e5484d' : 'var(--sub,#8a8fa3)') + ';font-weight:700;min-width:44px;text-align:right">미납</span>') + '</div>').join('') +
     (unpaid.length ? '<div style="display:flex;align-items:baseline;margin-top:8px"><span>' + (unpaid.length < b.items.length ? '남은 금액' : '합계') + '</span><b style="margin-left:auto;font-size:20px;color:' + col + '">' + won(left) + '</b></div>' +
-      '<p class="sub" style="margin:8px 0 0;' + (late ? 'color:#e5484d' : '') + '">' + (late ? '매월 4일까지 납부예요. 결제선생 청구서로 납부해 주세요. 이미 내셨다면 확인 후 바로 반영할게요.' : '결제선생 청구서로 4일까지 납부해 주세요.') + '</p>' : '<p class="sub" style="margin:8px 0 0">감사합니다.</p>') + '</div>';
+      '<p class="sub" style="margin:8px 0 0;' + (late ? 'color:#e5484d' : '') + '">' + (late ? '매월 4일까지 납부예요. 결제선생 청구서로 납부해 주세요. 이미 내셨다면 확인 후 바로 반영할게요.' : first ? '결제선생 청구서로 첫 등원 전날(' + due + ')까지 납부해 주세요.' : '결제선생 청구서로 4일까지 납부해 주세요.') + '</p>' : '<p class="sub" style="margin:8px 0 0">감사합니다.</p>') + '</div>';
 }
 
 // 새 달로 넘길 때 납부 표시(원비·식대·교재비, 예전 paid)와 지난달에 발생한 교재비 금액은 지워요: 새 달은 미납·교재비 0원으로 시작
